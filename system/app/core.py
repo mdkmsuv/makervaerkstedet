@@ -877,6 +877,8 @@ class Queue:
             return 'printing', None
         active = self.active(printer['id'])
         if active and active['status'] != 'workflow_wait':
+            if active['status'] == 'preparing' and self._physically_cleared(printer):
+                return 'preparing', None
             return 'blocked', None
         workflow = self.db.execute("""SELECT * FROM jobs WHERE printer_id=? AND workflow IS NOT NULL
             AND workflow_complete=0 AND status IN ('done','failed','cancelled') LIMIT 1""",

@@ -93,7 +93,13 @@ class QueueWorkflowTests(unittest.TestCase):
 
     def test_done_collect_clear_blocks_legacy_release_until_workflow_clear(self):
         job = self.job(); self.authorize(job); prepared = self.q.reserve(); self.assertIsNotNone(prepared)
-        self.assertTrue(self.q.begin_dispatch(job['id'])); self.q.dispatched(job['id'])
+        plate, = self.q.plates()['plates']
+        self.assertEqual((plate['status'], plate['token']), ('preparing', ''))
+        with self.assertRaises(ConfigConflict): self.q.confirm_plate('p1s', 'a' * 32)
+        self.assertTrue(self.q.begin_dispatch(job['id']))
+        plate, = self.q.plates()['plates']
+        self.assertEqual((plate['status'], plate['token']), ('blocked', ''))
+        self.q.dispatched(job['id'])
         self.q.update_report('p1s', state='RUNNING', task=prepared['remote_name'], progress=50)
         self.q.update_report('p1s', state='FINISH', task=prepared['remote_name'], progress=100)
         self.assertEqual(self.q.get_job(job['id'])['status'], 'done')

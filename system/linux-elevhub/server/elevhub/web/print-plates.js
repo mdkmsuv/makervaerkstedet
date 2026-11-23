@@ -4,6 +4,7 @@ const cards = new Map();
 const labels = {
   waiting: 'Afventer en tom plade',
   clear: 'Pladen er frigivet',
+  preparing: 'Klargør næste print',
   printing: 'Printeren arbejder',
   offline: 'Ingen forbindelse til printeren',
   blocked: 'Afventer kontrol i læreroversigten'
