@@ -7,10 +7,16 @@ lokale admin-login, også mens et værksted har fokus. Log ind med den allerede
 oprettede lokale administrators adgangskode. Genvejen opretter ingen konto
 og ændrer ingen adgangskode; lærerens aktive pause spærrer genvejen.
 
-I den lokale grafiske adminsession betyder **Ctrl+Alt+B** det samme som
-**Log ud**: adminsessionen afsluttes, og den eksisterende returvej viser
-elevskærmen igen. Et åbent elevværksted og dets arbejde bevares. Brug elevens
-**Til start** og det normale gem-/afslutningsvalg for at gå til startsiden.
+Der er ingen Admin-knap på elevbjælken. **Ctrl+Alt+B** går til elevens
+startside via samme gem-/afslutningsvalg som **Til start**. Vælger eleven
+at fortsætte, eller svarer værkstedet ikke, forbliver arbejdet åbent.
+
+I den lokale grafiske adminsession afslutter **Ctrl+Alt+B** adminsessionen
+som **Log ud** og vender tilbage til elevskærmen med samme anmodning om
+startsiden. Et åbent elevværksted får først det normale gem-/afslutningsvalg.
+En fejl i anmodningen spærrer ikke administratorens retur til elevskærmen.
+På den almindelige konsols loginprompt, før login, bruges konsollens
+eksisterende **Ctrl+Alt+F1** til at vende tilbage til elevskærmen.
 Den faktiske login- og skærmskiftefunktion skal prøves på en Linux-testmaskine;
 en WSL/Xvfb-test efterviser kun genvejshåndteringen.
 

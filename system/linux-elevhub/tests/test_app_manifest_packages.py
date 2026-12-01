@@ -42,6 +42,14 @@ class PackageManifests(unittest.TestCase):
                 if package == 'makervaerkstedet-elev':
                     self.assertIn('usr/share/makervaerkstedet/templates/chromium-politik.json.j2',
                                   {entry['path'] for entry in lock['files']})
+                    files={entry['path']:entry for entry in lock['files']}
+                    for target,source in (
+                            ('usr/local/bin/elevhub-local-update-gui','elevhub-local-update-gui.py'),
+                            ('usr/local/sbin/elevhub-admin-return','elevhub-admin-return.py')):
+                        entry=files[target]
+                        self.assertEqual(entry['mode'],0o755)
+                        self.assertEqual(Path(entry['source']),ROOT/'system/linux-elevhub/ansible/roles/adminkonto/files'/source)
+                    self.assertIn('usr/local/lib/elevhub/admin_shortcuts.py',files)
                     self.assertFalse(any('system' in Path(entry['path']).parts for entry in lock['files']))
                     self.assertFalse(any(Path(entry['source']).is_relative_to(ROOT/'apps') for entry in lock['files']))
                 entries = {entry['path']: entry for entry in lock['files'] if entry['path'].startswith('usr/share/makervaerkstedet/apps/')}
@@ -93,11 +101,11 @@ class ScratchInventory(unittest.TestCase):
 
 @unittest.skipUnless(hasattr(os, 'geteuid') and os.geteuid() == 0, 'build workflow requires Linux root')
 class BuildWorkflow(unittest.TestCase):
-    def run_workflow(self, release_set, app=None):
+    def run_workflow(self, release_set, app=None, *, new_matchbox=False):
         from tests.test_build_source_export import run_workflow_case
         temporary=tempfile.TemporaryDirectory(prefix='mkv-source-workflow-')
         self.addCleanup(temporary.cleanup)
-        result,work,calls=run_workflow_case(Path(temporary.name),release_set,app)
+        result,work,calls=run_workflow_case(Path(temporary.name),release_set,app,new_matchbox=new_matchbox)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(json.loads((work/'report/source.json').read_text(encoding='utf-8'))['mode'],'git')
         release=json.loads((work/'debian/release-build.json').read_text(encoding='utf-8'))
@@ -111,8 +119,15 @@ class BuildWorkflow(unittest.TestCase):
     def test_default_base_has_exactly_three_packages_and_no_app_build(self):
         work,calls,release=self.run_workflow('base')
         self.assertEqual(set(release['packages']),{'makervaerkstedet-elev','makervaerkstedet-updater','makervaerkstedet-matchbox'})
+        self.assertEqual((work/'debian/makervaerkstedet-matchbox_1_amd64.deb').read_bytes(),b'synthetic pinned Matchbox')
         self.assertFalse(any(call['script']=='prepare_app_inputs.py' for call in calls))
         self.assertFalse((work/'scratch-baseline').exists())
+
+    def test_base_builds_new_matchbox_from_explicit_binary_without_previous_archive(self):
+        work,calls,_=self.run_workflow('base',new_matchbox=True)
+        prepare=next(call['args'] for call in calls if call['script']=='prepare_inputs.py')
+        self.assertEqual(Path(prepare[prepare.index('--matchbox')+1]),work.parent/'candidate matchbox')
+        self.assertEqual((work/'debian/makervaerkstedet-matchbox_1_amd64.deb').read_bytes(),b'built makervaerkstedet-matchbox')
 
     def test_build_workflow_produces_scratch_instead_of_copying_old_archive(self):
         work,calls,release=self.run_workflow('app','scratch')

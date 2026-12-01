@@ -2156,6 +2156,12 @@ wm_make_new_client(Wm *w, Window win)
 
    base_client_process_name(c);
 
+   /* The protected pupil container shares the dock's navigation/finish UI.
+    * Decide only after type/transiency detection; other apps and dialogs
+    * retain their theme's visible titlebar and close button. */
+   if (client_close_blocked(c))
+     c->flags |= CLIENT_TITLE_HIDDEN_FLAG;
+
    dbg("%s() calling configure method for new client\n", __func__);
    
    c->configure(c); 		/* Size up the client */

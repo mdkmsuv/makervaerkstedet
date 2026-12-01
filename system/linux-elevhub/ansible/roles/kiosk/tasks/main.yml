@@ -406,6 +406,22 @@
   when: kiosk_lokale_apps_enabled | bool
   tags: [lokale_apps]
 
+- name: Installér elevbjælkens og projektpakkens fælles skoleprofil
+  ansible.builtin.copy:
+    src: "{{ kiosk_lokal_package_src }}/{{ item }}"
+    dest: "{{ kiosk_lokal_package_dest }}/{{ item | basename }}"
+    remote_src: "{{ elevhub_firstboot | default(false) | bool }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - student_appearance.py
+    - ../../app/school_appearance.py
+  notify:
+    - Genstart kiosk
+    - Genstart lokal elevapp-service
+  tags: [lokale_apps]
+
 - name: Installer hele den lokale projektpakke
   ansible.builtin.copy:
     src: "{{ kiosk_lokal_package_src }}/"
@@ -419,18 +435,6 @@
   notify:
     - Genindlæs systemd
     - Genstart lokal elevapp-service
-  tags: [lokale_apps]
-
-- name: Fælles validering af privat skoleudseende til projektpakken
-  ansible.builtin.copy:
-    src: "{{ kiosk_lokal_package_src }}/../../app/school_appearance.py"
-    dest: "{{ kiosk_lokal_package_dest }}/school_appearance.py"
-    remote_src: "{{ elevhub_firstboot | default(false) | bool }}"
-    owner: root
-    group: root
-    mode: "0644"
-  when: kiosk_lokale_apps_enabled | bool
-  notify: Genstart lokal elevapp-service
   tags: [lokale_apps]
 
 - name: Globale admin-genveje til elevsessionen
@@ -903,6 +907,15 @@
   ansible.builtin.copy:
     src: workshop_launcher.py
     dest: /usr/local/lib/elevhub/workshop_launcher.py
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Genstart kiosk
+
+- name: Elevbjælkens Tk-udseende
+  ansible.builtin.copy:
+    src: toolbar_style.py
+    dest: /usr/local/lib/elevhub/toolbar_style.py
     owner: root
     group: root
     mode: "0644"

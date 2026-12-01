@@ -933,7 +933,7 @@ def verify_installed(root,manifest,appearance_overrides=None):
             if name.startswith(prefix): checks[destination+name[len(prefix):]]=expected
     for name in ['elevhub_klient.py','elevhub-regler.py','workshop_launcher.py','pause_overlay.py',
             'pause_safety.py','browser_close_guard.py','startup_screen.py','proxy_policy.py',
-            'elevbjaelke.py','update_status.py','power_controls.py']:
+            'elevbjaelke.py','toolbar_style.py','update_status.py','power_controls.py']:
         key='linux-elevhub/ansible/roles/kiosk/files/'+name
         if key in manifest['files']: checks['/usr/local/lib/elevhub/'+name]=manifest['files'][key]
     admin_installed={

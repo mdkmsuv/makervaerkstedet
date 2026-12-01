@@ -57,8 +57,12 @@ bash system/linux-elevhub/packaging/build_from_source.sh \
 Brug `--release-set app --app idebog` eller `--release-set migration`
 efter behov. Kilden skal være committet Git eller en verificeret offentlig
 eksport. Den portable eksport medtager kun det valgte systems/appens
-kildeinputs. Tidligere-pakker-mappen leverer den præcise genbrugte
-Matchbox-pakke og dens inputkvittering samt Scratch-baseline ved behov.
+kildeinputs. `--matchbox-binary /sti/til/matchbox-window-manager` angiver
+den nye binær fra `kiosk-window-guard/build.sh`, når de oprindelige
+byggeinput indeholder en ældre udgave. Byggeren kontrollerer binærens
+SHA-256 og bygger Matchbox-pakken. Findes den præcise pakke og dens
+kvittering allerede i tidligere-pakker-mappen, genbruges de.
+Samme mappe leverer Scratch-baseline ved behov.
 Der installeres intet på byggemaskinen.
 
 Placér den nye arbejdsmappe på WSL's Linux-filsystem, eksempelvis under
@@ -67,9 +71,8 @@ OneDrive-mappe via `/mnt/c` kan afvise den med `Invalid argument`. Inputs må
 stadig ligge på Windows-drevet. Kopiér de færdige pakker og kvitteringer til
 Windows, hvis den lokale signer skal bruge dem.
 
-Den genbrugte Matchbox-pakkes dokumentation havde CRLF ved udgivelsen.
-Inputproducenten genskaber præcis disse hashfastlåste bytes i en stagingmappe
-fra både LF- og CRLF-kilde; patchen og det låste program ændres ikke.
+Matchbox-pakkens byggeopskrift, patch og licenstekster pakkes med
+LF-linjeskift fra både Linux- og Windows-checkout.
 
 Gaten kræver Debian 13 amd64/root og eksisterende native værktøjer.
 `check_install.py` kører reel `apt-get update` og

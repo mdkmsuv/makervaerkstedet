@@ -80,7 +80,7 @@ def make_source(parent):
     return root
 
 
-def run_workflow_case(parent, release_set, app=None):
+def run_workflow_case(parent, release_set, app=None, *, new_matchbox=False):
     """Real Git/export guards; bounded package-builder stubs never invoke apt."""
     source=make_source(parent)
     packaging=source/'system/linux-elevhub/packaging';packaging.mkdir(parents=True)
@@ -94,8 +94,9 @@ def run_workflow_case(parent, release_set, app=None):
     subprocess.run(['git','-C',str(source),'-c','user.name=Synthetic QA','-c','user.email=qa@example.invalid',
                     'commit','-qm','Synthetic packaging interfaces'],check=True,capture_output=True)
     released=parent/'released';released.mkdir()
-    (released/'makervaerkstedet-matchbox_1_amd64.deb').write_bytes(b'synthetic pinned Matchbox')
-    (released/'makervaerkstedet-matchbox_1_amd64.inputs.json').write_text(json.dumps({'files':[]}),encoding='utf-8')
+    if not new_matchbox:
+        (released/'makervaerkstedet-matchbox_1_amd64.deb').write_bytes(b'synthetic pinned Matchbox')
+        (released/'makervaerkstedet-matchbox_1_amd64.inputs.json').write_text(json.dumps({'files':[]}),encoding='utf-8')
     (released/'makervaerkstedet-matchbox_unrelated_amd64.deb').write_bytes(b'never select by wildcard')
     (released/'makervaerkstedet-scratch_15.1.1+local.20261104.1_all.inputs.json').write_text('{}',encoding='utf-8')
     scratch=json.loads((source/'apps/scratch/app.json').read_text(encoding='utf-8'))
@@ -137,11 +138,12 @@ else:
  assert len({s['package'] for s in specs})==expected
  assert {s['package'] for s in specs}>={'makervaerkstedet-elev','makervaerkstedet-updater','makervaerkstedet-matchbox'}
  if kind!='base':assert all(s['schema'].endswith('.v2') for s in specs if s['package'] not in ('makervaerkstedet-elev','makervaerkstedet-updater','makervaerkstedet-matchbox'))
- assert (out/'makervaerkstedet-matchbox_1_amd64.deb').read_bytes()==b'synthetic pinned Matchbox'
- assert json.loads((out/'makervaerkstedet-matchbox_1_amd64.inputs.json').read_text())=={'files':[]}
+ if (out/'makervaerkstedet-matchbox_1_amd64.deb').exists():
+  assert (out/'makervaerkstedet-matchbox_1_amd64.deb').read_bytes()==b'synthetic pinned Matchbox'
+  assert json.loads((out/'makervaerkstedet-matchbox_1_amd64.inputs.json').read_text())=={'files':[]}
  for spec in specs:
   path=out/(spec['package']+'_'+spec['version']+'_'+spec['architecture']+'.deb')
-  if spec['package']!='makervaerkstedet-matchbox':path.write_bytes(b'built '+spec['package'].encode())
+  if not path.exists():path.write_bytes(b'built '+spec['package'].encode())
  (out/'release-build.json').write_text(json.dumps({'test_only':True,'release_set':kind,'packages':sorted(s['package'] for s in specs)}))
 """,encoding='utf-8',newline='\n')
     stub.chmod(0o755)
@@ -150,6 +152,9 @@ else:
              str(parent/'inputs'),str(parent/'tools'),str(released),str(parent/'work')]
     if release_set!='base':command+=['--release-set',release_set]
     if app:command+=['--app',app]
+    if new_matchbox:
+        binary=parent/'candidate matchbox';binary.write_bytes(b'synthetic new Matchbox')
+        command+=['--matchbox-binary',str(binary)]
     result=subprocess.run(command,env=env,capture_output=True,text=True,timeout=60)
     return result,parent/'work',[json.loads(line) for line in (parent/'calls.jsonl').read_text(encoding='utf-8').splitlines()] if (parent/'calls.jsonl').exists() else []
 

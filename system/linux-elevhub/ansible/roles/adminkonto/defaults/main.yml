@@ -1,8 +1,8 @@
 # Lokal administratorkonto til fejlsøgning FORAN maskinen.
 #
 # Baggrund: kiosken logger kun elevkontoen automatisk ind på tty1. tty2-tty6
-# har helt almindelige Debian-loginprompter. Knappen Admin i elevbjælken
-# åbner tty2 uden at afslutte projekter; Ctrl+Alt+F1 går tilbage. Driftskontoen
+# har helt almindelige Debian-loginprompter. Ctrl+Alt+A i elevsessionen
+# åbner tty2. Ctrl+Alt+B afslutter den grafiske adminsession. Driftskontoen
 # "elevhub" kan ikke bruges der, fordi den bevidst har låst adgangskode og kun
 # SSH-nøgle. Uden denne rolle findes der derfor ingen måde at få en terminal på
 # maskinen, hvis netværket er nede, eller SSH ikke virker.

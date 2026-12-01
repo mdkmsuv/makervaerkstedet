@@ -1,17 +1,18 @@
 #!/bin/bash
 # Build an exact modular release from committed Git or a verified public export.
 # Usage: build_from_source.sh SOURCE INPUTS_LINUX TOOLS RELEASED NEW_WORK
-#        [--release-set base|app|migration] [--app ID]
+#        [--release-set base|app|migration] [--app ID] [--matchbox-binary FILE]
 # Debian 13 amd64/root install simulation is enforced by build_release.py.
 # No package, service, signing key or repository on this machine is changed.
 set -euo pipefail
 if [ "$#" -lt 5 ]; then sed -n '2,6p' "$0" >&2; exit 2; fi
 SRC="$1"; INPUTS="$2"; TOOLS="$3"; RELEASED="$4"; WORK="$5"; shift 5
-RELEASE_SET=base; APP=''
+RELEASE_SET=base; APP=''; MATCHBOX_BINARY=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --release-set) [ "$#" -ge 2 ] || exit 2; RELEASE_SET="$2"; shift 2 ;;
     --app) [ "$#" -ge 2 ] || exit 2; APP="$2"; shift 2 ;;
+    --matchbox-binary) [ "$#" -ge 2 ] || exit 2; MATCHBOX_BINARY=$(realpath -- "$2"); shift 2 ;;
     *) echo "ukendt argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -39,7 +40,7 @@ PACK="$WORK/source/system/linux-elevhub/packaging"
 export PYTHONPATH="$WORK/source/system:$WORK/source"
 COMMON=(--source-root "$WORK/source" --fallback-root "$WORK/source"
   --scratch "$INPUTS/scratch-gui-v15.1.1-local-projects-build"
-  --matchbox "$INPUTS/matchbox/matchbox-window-manager"
+  --matchbox "${MATCHBOX_BINARY:-$INPUTS/matchbox/matchbox-window-manager}"
   --legacy-manifest "$INPUTS/historical-public-manifest.json"
   --updater-source "$WORK/source" --shared-verifier "$WORK/source/system/app/simple_release.py"
   --minisign "$TOOLS/minisign-linux/minisign-linux/x86_64/minisign"
@@ -50,11 +51,11 @@ python3 -B "$PACK/prepare_inputs.py" --components core updater matchbox "${COMMO
 # Matchbox is selected by the generated lock's exact identity. build_release.py
 # verifies its reused .deb SHA, complete file inventory, version and dependencies.
 MATCHBOX=$(python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));print(s["package"]+"_"+s["version"]+"_"+s["architecture"]+".deb")' "$WORK/locks/makervaerkstedet-matchbox.json")
-[ -f "$RELEASED/$MATCHBOX" ] && [ -f "$RELEASED/${MATCHBOX%.deb}.inputs.json" ] || {
-  echo "præcis Matchbox-pakke og inputkvittering mangler: $MATCHBOX" >&2; exit 2;
-}
-cp -- "$RELEASED/$MATCHBOX" "$WORK/debian/$MATCHBOX"
-cp -- "$RELEASED/${MATCHBOX%.deb}.inputs.json" "$WORK/debian/${MATCHBOX%.deb}.inputs.json"
+if [ -e "$RELEASED/$MATCHBOX" ] || [ -e "$RELEASED/${MATCHBOX%.deb}.inputs.json" ]; then
+  cp -- "$RELEASED/$MATCHBOX" "$RELEASED/${MATCHBOX%.deb}.inputs.json" "$WORK/debian/"
+fi
+# With no previous archive for this version, build_release uses the verified
+# binary and documents in the lock to produce its first .deb and receipt.
 LOCKS=("$WORK/locks/makervaerkstedet-matchbox.json" "$WORK/locks/makervaerkstedet-elev.json" "$WORK/locks/makervaerkstedet-updater.json")
 for selected in "${APPS[@]}"; do
   EXTRA=()

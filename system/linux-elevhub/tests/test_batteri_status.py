@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+from unittest.mock import patch
 import tempfile
 import unittest
 import os
@@ -129,37 +131,85 @@ class BatteriStatusTest(unittest.TestCase):
 @unittest.skipUnless(_Xvfb is not None and shutil.which('Xvfb') and sys.platform.startswith('linux'),
                      'private Xvfb is required')
 class BatteriLayoutX11Test(unittest.TestCase):
-    def test_status_warning_usb_and_admin_stay_inside_1366px_bar(self):
-        import tkinter as tk
+    def test_real_bar_profile_changes_and_busy_layout(self):
+        import power_controls
+        from contextlib import ExitStack
+        with _Xvfb(), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            root = Path(directory)
+            config = {'computer': 'test', 'computer_visning': 'Kiosk med langt navn', 'theme': 'green'}
+            (root/'admin-login.json').write_text('{}')
+            stack.enter_context(patch('admin_shortcuts.GlobalShortcut'))
+            stack.enter_context(patch('workshop_launcher.attach'))
+            stack.enter_context(patch.object(ELEVBAELKE.Bjaelke, 'meld'))
+            stack.enter_context(patch.object(ELEVBAELKE.Bjaelke, 'tjek_vinduer'))
+            bar = ELEVBAELKE.Bjaelke(config, config_path=root/'kiosk.json')
+            stack.callback(bar.rod.destroy)
+            bar.rod.geometry('1024x60+0+0')
+            bar.rod.update()
+            self.assertEqual(bar.ramme.cget('bg'), ELEVBAELKE.THEME_COLORS['green'][0])
 
-        with _Xvfb():
-            root = tk.Tk(className='elevbjaelke-layout-test')
-            root.geometry('1366x60+0+0')
-            root.configure(bg='white')
-            frame = tk.Frame(root, bg='white')
-            frame.pack(fill='both', expand=True)
-            tk.Button(frame, text='⌂  Til start', width=12).pack(side='left', padx=(10, 16))
-            tk.Label(frame, text='Værksted 01', font=('Metrophobic', 14)).pack(side='left')
-            battery = tk.Frame(frame, bg='white', width=190, height=42)
-            battery.pack_propagate(False)
-            tk.Label(battery, text='Batteri 18 % · På batteri', font=('Metrophobic', 13),
-                     anchor='e', justify='right', wraplength=190).pack(fill='x')
-            tk.Label(battery, text='Lavt · tilslut strøm', font=('Metrophobic', 11),
-                     fg='#8a5700', anchor='e', justify='right', wraplength=190).pack(fill='x')
-            battery.pack(side='right', padx=(8, 10))
-            tk.Button(frame, text='Admin', width=9).pack(side='right', padx=(8, 10))
-            usb_text = tk.Label(frame, text='Dine filer gemmes på USB-nøglen «ElevUSB»', font=('Metrophobic', 14))
-            usb_text.pack(side='right')
-            tk.Button(frame, text='Tag USB-nøglen ud', width=18).pack(side='right', padx=(8, 12))
-            root.update_idletasks()
-            try:
-                for widget in (battery, *frame.winfo_children()):
-                    left = widget.winfo_rootx()
-                    right = left + widget.winfo_width()
-                    self.assertGreaterEqual(left, 0, widget)
-                    self.assertLessEqual(right, 1366, widget)
-            finally:
-                root.destroy()
+            base = root/'local-appearance'
+            base.mkdir()
+            manifest = base/'manifest.json'
+            for accent, ink in [('#80364c', '#ffffff'), ('#fff3a1', '#000000')]:
+                manifest.write_text(json.dumps({'schemaVersion':1, 'theme':'red', 'school_name':'Testskole',
+                                                'brand':accent, 'brand_dark':'#542033', 'style':{}}))
+                bar.tjek_tema()
+                self.assertEqual(bar.ramme.cget('bg'), accent)
+                self.assertEqual(bar.batteri_status.cget('fg'), ink)
+                self.assertEqual(bar.power.accent, accent)
+            manifest.write_text('{')
+            bar.tjek_tema()
+            self.assertEqual(bar.ramme.cget('bg'), '#fff3a1')
+
+            with patch.object(ELEVBAELKE, 'usb_noegler', return_value=[('/dev/test','/media/elev/Min-projektmappe')]), \
+                 patch.object(ELEVBAELKE, 'batteri_status', return_value=ELEVBAELKE.BatteriStatus(4, False, False, True)), \
+                 patch.object(ELEVBAELKE, 'message', return_value='OPDATERING FEJLEDE · GENDANNELSE KRÆVER HJÆLP · BED LÆREREN OM HJÆLP'):
+                bar.tjek_usb()
+                bar.tjek_batteri()
+                bar.tjek_opdatering()
+                bar.rod.update_idletasks()
+            controls = [bar.start, bar.usb_knap, *bar.power.buttons]
+            for name, accent in [('dark', '#80364c'), ('light', '#fff3a1')]:
+                manifest.write_text(json.dumps({'schemaVersion':1, 'theme':'red', 'school_name':'Testskole',
+                                                'brand':accent, 'brand_dark':'#542033', 'style':{}}))
+                bar.tjek_tema()
+                bar.rod.update_idletasks()
+                for control in controls:
+                    self.assertTrue(control.winfo_ismapped())
+                    self.assertGreaterEqual(control.winfo_height(), 44)
+                    self.assertGreaterEqual(control.winfo_width(), control.winfo_reqwidth())
+                    self.assertGreaterEqual(control.winfo_rootx(), 0)
+                    self.assertLessEqual(control.winfo_rootx()+control.winfo_width(), 1024)
+                    self.assertTrue(control.cget('takefocus'))
+                for label in (bar.batteri_status, bar.batteri_advarsel, bar.opdateringsstatus):
+                    self.assertTrue(label.winfo_ismapped())
+                    self.assertGreaterEqual(label.winfo_height(), label.winfo_reqheight(),
+                                            (label.cget('text'), label.winfo_width(), label.cget('wraplength')))
+                for control, following in zip(controls, controls[1:] + controls[:1]):
+                    self.assertEqual(str(control.tk_focusNext()), str(following))
+                if os.environ.get('ELEVHUB_TOOLBAR_RENDER_DIR'):
+                    from PIL import ImageGrab
+                    target = Path(os.environ['ELEVHUB_TOOLBAR_RENDER_DIR'])
+                    target.mkdir(parents=True, exist_ok=True)
+                    ImageGrab.grab().save(target / ('toolbar-' + name + '.png'))
+            with patch.object(power_controls, 'read_status', return_value=None), \
+                 patch.object(power_controls, 'request_power') as request:
+                trigger = bar.power.buttons[0]
+                trigger.focus_force()
+                bar.rod.update()
+                trigger.event_generate('<space>')
+                bar.rod.update()
+                self.assertIsNotNone(bar.power.dialog)
+                bar.power.dialog.event_generate('<Escape>')
+                bar.rod.update()
+                self.assertIsNone(bar.power.dialog)
+                self.assertEqual(bar.rod.focus_get(), trigger)
+                trigger.event_generate('<Tab>')
+                bar.rod.update()
+                self.assertEqual(bar.rod.focus_get(), bar.power.buttons[1])
+                request.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -18,7 +18,7 @@ def request_power(action, run=subprocess.run):
 
 
 class PowerControls:
-    def __init__(self, root, parent, paused=lambda: False, before_power=None, accent=DEFAULT_ACCENT):
+    def __init__(self, root, parent, paused=lambda: False, before_power=None, accent=DEFAULT_ACCENT, button_factory=None):
         import tkinter as tk
         self.accent, self.accent_dark = accent
         self.tk, self.root, self.paused = tk, root, paused
@@ -31,24 +31,30 @@ class PowerControls:
         self.frame.pack(side='right', padx=(6, 10), fill='y', pady=8)
         self.buttons = []
         for action, (label, _) in ACTIONS.items():
-            button = tk.Button(self.frame, text=label, command=lambda a=action: self.ask(a),
-                               font=('Metrophobic', 12), bg='white', fg='#333333',
-                               activebackground='#eaeaea', relief='solid', bd=1,
-                               padx=10, cursor='hand2')
+            def ask(selected=action):
+                self.ask(selected)
+            if button_factory is None:
+                button = tk.Button(self.frame, text=label, command=ask, font=('Metrophobic', 12),
+                                   bg='white', fg='#333333', activebackground='#eaeaea',
+                                   relief='solid', bd=1, padx=10, cursor='hand2')
+            else:
+                button = button_factory(self.frame, 'Power', text=label, command=ask)
             button.pack(side='left', fill='y', padx=3)
             self.buttons.append(button)
 
     def ask(self, action):
         if action not in ACTIONS or self.paused() or self.pending:
             return
+        if self.dialog is not None:
+            self.dialog.lift()
+            return
+        self.trigger = self.buttons[tuple(ACTIONS).index(action)]
         status = read_status(STATUS_PATH, boot_id=current_boot_id())
         if blocks_power(status):
             self._show_blocked(message(status))
             return
-        if self.dialog is not None:
-            self.dialog.lift()
-            return
         tk = self.tk
+        from toolbar_style import contrast_ink
         label, verb = ACTIONS[action]
         dialog = self.dialog = tk.Toplevel(self.root)
         dialog.title(label + ' computeren')
@@ -67,7 +73,7 @@ class PowerControls:
                  'Næste gang starter du på en frisk. Dine gemte filer bliver bevaret.',
                  bg='white', fg='#444444', font=('Metrophobic', 13), justify='left',
                  wraplength=480, anchor='w').pack(fill='x', pady=(14, 18))
-        self.status = tk.Label(frame, text='', bg='white', fg=self.accent,
+        self.status = tk.Label(frame, text='', bg='white', fg=self.message_colour(),
                                font=('Metrophobic', 12), wraplength=480, justify='left')
         self.status.pack(fill='x')
         choices = tk.Frame(frame, bg='white')
@@ -78,8 +84,8 @@ class PowerControls:
         self.cancel_button.pack(side='left')
         self.confirm_button = tk.Button(choices, text='Ja, ' + label.lower(),
                                        command=lambda: self.confirm(action),
-                                       font=('Metrophobic', 13), bg=self.accent, fg='white',
-                                       activebackground=self.accent_dark, activeforeground='white',
+                                       font=('Metrophobic', 13), bg=self.accent, fg=contrast_ink(self.accent),
+                                       activebackground=self.accent_dark, activeforeground=contrast_ink(self.accent_dark),
                                        relief='flat', padx=18, pady=10)
         self.confirm_button.pack(side='right')
         dialog.update_idletasks()
@@ -101,12 +107,13 @@ class PowerControls:
         dialog.transient(self.root)
         dialog.attributes('-topmost', True)
         dialog.protocol('WM_DELETE_WINDOW', self.cancel)
+        dialog.bind('<Escape>', lambda _event: self.cancel())
         frame = tk.Frame(dialog, bg='white', padx=26, pady=24)
         frame.pack(fill='both', expand=True)
         tk.Label(frame, text='Vent med at slukke eller genstarte', bg='white', fg='#222222',
                  font=('Metrophobic', 21), anchor='w').pack(fill='x')
         tk.Label(frame, text=text or 'Opdateringen kører. Lad computeren være tændt.',
-                 bg='white', fg=self.accent, font=('Metrophobic', 13, 'bold'),
+                 bg='white', fg=self.message_colour(), font=('Metrophobic', 13, 'bold'),
                  justify='left', wraplength=480, anchor='w').pack(fill='x', pady=(14, 18))
         self.cancel_button = tk.Button(frame, text='Luk besked', command=self.cancel,
                                        font=('Metrophobic', 13), bg='#eaeaea', fg='#333333',
@@ -119,13 +126,23 @@ class PowerControls:
         dialog.grab_set()
         self.cancel_button.focus_set()
 
-    def cancel(self):
+    def message_colour(self):
+        from toolbar_style import contrast_ink
+        return self.accent if contrast_ink(self.accent) == '#ffffff' else '#292524'
+
+    def cancel(self, restore_focus=True):
         if self.pending:
             return
         if self.dialog is not None:
             self.dialog.grab_release()
             self.dialog.destroy()
             self.dialog = None
+            if restore_focus:
+                # X11 can give focus back to Chromium when the transient is
+                # destroyed. Restore it for this explicit return to the dock.
+                # Use Tk's own idle command so closing the whole kiosk in the
+                # meantime cannot leave a registered Python callback behind.
+                self.root.tk.call('after', 'idle', ('catch', ('focus', '-force', str(self.trigger))))
 
     def confirm(self, action):
         if self.pending or self.dialog is None:
@@ -158,7 +175,7 @@ class PowerControls:
         if result.get('state') == 'completed':
             return
         self.pending = False
-        self.cancel()
+        self.cancel(restore_focus=False)
         for button in self.buttons:
             button.configure(state='normal')
 

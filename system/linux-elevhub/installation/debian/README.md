@@ -47,8 +47,11 @@ see OVERGANG-OG-VEDLIGEHOLDELSE.md. Normal apt updates never delete projects.
 never by the image builder/tests. It installs signed exact package versions,
 creates the local kiosk session and boot links, and does not start services in
 the installer. No destructive purge or migration of existing data is provided.
-The generic local OS account has a locked password; this recipe adds no remote
-administration service or replacement admin/login model.
+The generic pupil account has a locked password. The base ISO leaves local
+administrator provisioning to the school. On a kiosk with the existing
+Ansible local administrator configured, Ctrl+Alt+A opens the tty2 login
+prompt. Ctrl+Alt+B exits the graphical admin session and returns to the
+pupil home flow. Updating the core preserves that account and its permissions.
 
 Build evidence records hashes, package versions, native dependency simulation,
 BIOS/UEFI records, initrd/preseed/diskguard and read-back payload checks. Those

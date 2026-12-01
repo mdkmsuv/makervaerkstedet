@@ -38,21 +38,19 @@ class DebianPackages(unittest.TestCase):
             M.build(self.spec, self.root / "retired.deb")
         self.assertFalse((self.root / "retired.deb").exists())
 
-    def test_matchbox_documents_reproduce_published_receipt_from_lf_and_crlf_sources(self):
+    def test_matchbox_documents_reproduce_pinned_linux_bytes_from_lf_and_crlf_sources(self):
         sys.path.insert(0,str(SOURCE.parent));import prepare_inputs
         original=SOURCE.parents[1]/'kiosk-window-guard'
-        expected={'COPYING':'498d32907f132c2cd7d3ae269f304aed87156293f63e724b83d9f62ed787d55a',
-                  'README.md':'aa48a6e275073c41c3893147e3111b43edd578254d3f4928d48d7f46ef0150cf',
-                  'build.sh':'f368b96e69b06df35b49c299860da7aca8349fd47193fd650207aadfb2efb2e4',
-                  'debian-copyright':'d1df51cadd3a071466a29249b847bb46d1cf250eac0df3c9c4d9e2c191c1f554',
-                  'matchbox-close-guard.patch':'963c952bc80fa286c36e5889490a2935c6491ab7342c1c95ba058afddb704dca'}
+        expected={'COPYING':'edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6',
+                  'README.md':'c83a96f90cabcca1939e9b210abd6f6403ad4a8f092fca0517ee87cc1e942a43',
+                  'build.sh':'d2ce680d87d76a06acfa5dd07f44061cbe278115a6ca0ae5c2f1e66fe226ea2b',
+                  'debian-copyright':'ec33ae32f7a0155993394b9f4ed5a27511d64f702bcb03a99b73679c80316b0c',
+                  'matchbox-close-guard.patch':'0bd8840ce2624b85f07d4332c64b7ea506aa1be7158bdc972bb4f9a6bdf6a230'}
         for variant in ('lf','crlf'):
             source=self.root/variant;source.mkdir()
             for name in expected:
-                data=(original/name).read_bytes()
-                if name!='matchbox-close-guard.patch':
-                    data=data.replace(b'\r\n',b'\n')
-                    if variant=='crlf':data=data.replace(b'\n',b'\r\n')
+                data=(original/name).read_bytes().replace(b'\r\n',b'\n')
+                if variant=='crlf':data=data.replace(b'\n',b'\r\n')
                 (source/name).write_bytes(data)
             before={p.name:p.read_bytes() for p in source.iterdir()}
             documents=prepare_inputs.matchbox_documents(source,self.root/(variant+'-staged'))
@@ -86,7 +84,8 @@ class DebianPackages(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn(command, session)
                 self.assertIn(package, names)
-        self.assertIn("makervaerkstedet-matchbox (= 1.2.2+git20200512+guard.20261105.1)", dependencies)
+        matchbox_version = prepare_inputs.SPECS["matchbox"][1]
+        self.assertIn(f"makervaerkstedet-matchbox (= {matchbox_version})", dependencies)
         # The patched binary still loads Debian's theme, keyboard config and
         # icon at startup. Library-only dependencies let it exit immediately
         # on a clean machine, leaving Chromium covering the toolbar.

@@ -47,7 +47,9 @@
     name: elevhub-lokal
     state: restarted
     daemon_reload: true
-  when: not ansible_check_mode
+  when:
+    - kiosk_lokale_apps_enabled | bool
+    - not ansible_check_mode
 
 - name: Genstart lokal designtjeneste
   ansible.builtin.systemd_service:

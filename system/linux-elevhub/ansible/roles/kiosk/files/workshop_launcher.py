@@ -263,3 +263,12 @@ def attach(workshop, toolbar):
         toolbar.rod.after(150, drain)
     toolbar.rod.after(150, drain)
     return server
+
+
+if __name__ == '__main__':
+    import sys
+    # Fixed local helper for the authenticated admin return. It is run with
+    # the pupil's uid/home, never as root and never with a supplied command.
+    if sys.argv[1:] != ['--request-home']:
+        raise SystemExit(2)
+    raise SystemExit(0 if request_navigation() else 1)

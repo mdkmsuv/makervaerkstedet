@@ -102,9 +102,10 @@ Private adresser, SSH-fingeraftryk og skoleprofiler er lokale inputs.
 ## Bygning på administrationscomputeren
 
 En privat maskinprofil kan indeholde `local_admin` med `username` (fx `makeradmin`)
-og `password_hash` (SHA-512 eller yescrypt). Så oprettes den lokale administratorkonto
-og Admin-knappen under installationen. Brug kun hashen her, aldrig klar adgangskode.
-Admin åbner en lokal terminal med login; Ctrl+Alt+F1 vender tilbage til værkstedet.
+og `password_hash` (SHA-512 eller yescrypt). Installationen bruger hashen til at
+oprette den lokale administratorkonto. **Ctrl+Alt+A** åbner kontoens lokale
+loginprompt fra elevskærmen. **Ctrl+Alt+B** afslutter den grafiske adminsession
+og vender tilbage til elevskærmen.
 
 `build.py bundle` laver en genbrugelig softwarepakke uden credentials.
 Filoversigten er eksplicit: projektets rod, serverhemmeligheder og private

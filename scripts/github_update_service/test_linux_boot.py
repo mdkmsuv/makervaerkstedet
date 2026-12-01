@@ -164,19 +164,21 @@ class PublicLinuxBootTests(unittest.TestCase):
         put(self.root,'/proc/sys/kernel/random/boot_id','01234567-89ab-cdef-0123-456789abcdef\n'); installer.publish_status(self.root,'complete'); path=self.root/installer.STATUS_PATH.lstrip('/'); value=json.loads(path.read_text()); self.assertEqual(value['status'],'complete'); self.assertEqual(path.stat().st_mode&0o777,0o644); self.assertEqual(set(value),{'schema','status','phase','release','updated_at','boot_id'}); self.assertNotIn('token',path.read_text())
     def test_terminal_disarm_removes_only_operation_dependency(self):
         self.stage(); self.assertTrue(installer.dependency_path(self.root).exists()); self.assertEqual(installer.boot(self.root,TARGET,self.fake_run),'complete'); self.assertFalse(installer.dependency_path(self.root).exists())
-    def test_missing_or_changed_update_safety_helper_cannot_confirm_installation(self):
-        source='linux-elevhub/ansible/roles/kiosk/files/update_status.py'
-        target='/usr/local/lib/elevhub/update_status.py'
-        manifest={'files':{'assets/CaDoodle-Kloster.jar':hashlib.sha256(b'old jar').hexdigest(),
-                           source:hashlib.sha256(b'reviewed helper').hexdigest()}}
-        with self.assertRaises((ValueError,FileNotFoundError)):
-            installer.verify_installed(self.root,manifest)
-        put(self.root,target,b'wrong helper')
-        with self.assertRaises(ValueError):
-            installer.verify_installed(self.root,manifest)
-        put(self.root,target,b'reviewed helper')
-        self.assertEqual(installer.verify_installed(self.root,manifest)[target],
-                         hashlib.sha256(b'reviewed helper').hexdigest())
+    def test_missing_or_changed_toolbar_helper_cannot_confirm_installation(self):
+        for name in ('update_status.py', 'toolbar_style.py'):
+            with self.subTest(name=name):
+                source='linux-elevhub/ansible/roles/kiosk/files/'+name
+                target='/usr/local/lib/elevhub/'+name
+                expected=hashlib.sha256(b'reviewed helper').hexdigest()
+                manifest={'files':{'assets/CaDoodle-Kloster.jar':hashlib.sha256(b'old jar').hexdigest(),
+                                   source:expected}}
+                with self.assertRaises((ValueError,FileNotFoundError)):
+                    installer.verify_installed(self.root,manifest)
+                put(self.root,target,b'wrong helper')
+                with self.assertRaises(ValueError):
+                    installer.verify_installed(self.root,manifest)
+                put(self.root,target,b'reviewed helper')
+                self.assertEqual(installer.verify_installed(self.root,manifest)[target],expected)
     def test_restore_preserves_symlink_ownership(self):
         source=self.root/'saved-link'; target=self.root/'live-link'
         source.symlink_to('existing-target')

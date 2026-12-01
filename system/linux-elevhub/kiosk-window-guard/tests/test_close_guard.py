@@ -75,10 +75,12 @@ class CloseGuardProbe(unittest.TestCase):
                 process.stderr.close()
         cls.xserver.__exit__(None, None, None)
 
-    def client(self, instance=INSTANCE, class_name=CLASS, transient_for=None):
+    def client(self, instance=INSTANCE, class_name=CLASS, transient_for=None, dialog=False):
         args = CLIENT + ['--instance', instance, '--class-name', class_name]
         if transient_for is not None:
             args += ['--transient-for', str(transient_for)]
+        if dialog:
+            args += ['--dialog']
         process = subprocess.Popen(args, env=self.env, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True)
         line = process.stdout.readline().strip()
@@ -117,6 +119,62 @@ class CloseGuardProbe(unittest.TestCase):
             event = protocol.event.ClientMessage(window=window,
                 client_type=connection.intern_atom('_NET_CLOSE_WINDOW'), data=(32, [0, 2, 0, 0, 0]))
             connection.screen().root.send_event(event, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+            connection.sync()
+            connection.close()
+
+    def test_only_container_loses_titlebar_and_stays_below_pupil_dock(self):
+        from Xlib import X, Xatom, display
+        connection = display.Display(self.display)
+        root = connection.screen().root
+        dock = root.create_window(0, 0, root.get_geometry().width, 48, 0,
+                                  connection.screen().root_depth, X.InputOutput,
+                                  X.CopyFromParent, background_pixel=0xff0000)
+        dock.change_property(connection.intern_atom('_NET_WM_WINDOW_TYPE'), Xatom.ATOM, 32,
+                             [connection.intern_atom('_NET_WM_WINDOW_TYPE_DOCK')])
+        dock.change_property(connection.intern_atom('_NET_WM_STRUT'), Xatom.CARDINAL, 32,
+                             [0, 0, 48, 0])
+        dock.map()
+        connection.sync()
+        clients = []
+        try:
+            parent, parent_id = self.client()
+            clients.append(parent)
+            window = connection.create_resource_object('window', parent_id)
+            self.assertTrue(wait_until(lambda: window.get_geometry().height > 500))
+            geometry = window.get_geometry()
+            origin = root.translate_coords(window, 0, 0)
+            self.assertEqual(origin.y, 48, 'Container must start directly below the pupil dock')
+            self.assertEqual(geometry.height, root.get_geometry().height - 48)
+            # A real pointer query proves that the mapped dock is above the app,
+            # rather than merely reserving an otherwise covered rectangle.
+            root.warp_pointer(12, 12)
+            connection.sync()
+            self.assertEqual(root.query_pointer().child.id, dock.id)
+            for name, options in (
+                ('ordinary browser', {'instance': 'ordinary'}),
+                ('wrong class', {'class_name': 'OtherApp'}),
+                ('same-class dialog', {'transient_for': parent_id}),
+                ('same-class typed dialog', {'dialog': True}),
+            ):
+                with self.subTest(name=name):
+                    process, window_id = self.client(**options)
+                    clients.append(process)
+                    client_window = connection.create_resource_object('window', window_id)
+                    frame = client_window.query_tree().parent
+                    self.assertGreater(client_window.get_geometry().y, 0,
+                                       'Other app/dialog must retain its visible titlebar')
+                    self.assertGreater(frame.get_geometry().height, client_window.get_geometry().height)
+                    subprocess.run(['xdotool', 'mousemove', '--window', str(frame.id),
+                                    str(frame.get_geometry().width - 12), '10', 'click', '1'],
+                                   env=self.env, check=True, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.PIPE)
+                    self.assertTrue(wait_until(lambda: process.poll() is not None))
+        finally:
+            for process in clients:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=2)
+            dock.destroy()
             connection.sync()
             connection.close()
 

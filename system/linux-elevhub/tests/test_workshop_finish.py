@@ -1,6 +1,8 @@
 """Finish/navigation contracts without touching the real display or pupil files."""
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -44,6 +46,17 @@ class SessionClientTests(unittest.TestCase):
             self.assertTrue(launcher.consume_navigation_request())
             self.assertFalse(launcher.consume_navigation_request())
 
+    def test_fixed_home_cli_queues_one_request_and_rejects_other_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {**os.environ, 'HOME': directory, 'USERPROFILE': directory}
+            command = [sys.executable, str(Path(launcher.__file__)), '--request-home']
+            self.assertEqual(subprocess.run(command, env=env).returncode, 0)
+            with patch.object(launcher.Path, 'home', return_value=Path(directory)):
+                self.assertTrue(launcher.consume_navigation_request())
+                self.assertFalse(launcher.consume_navigation_request())
+            self.assertEqual(subprocess.run(command + ['unexpected'], env=env).returncode, 2)
+
+
 
 class ToolbarFinishTests(unittest.TestCase):
     def toolbar(self):
@@ -73,12 +86,40 @@ class ToolbarFinishTests(unittest.TestCase):
         self.run_finish(toolbar, action)
         action.assert_called_once()
 
+    def test_home_shortcut_preserves_cancelled_or_failed_work_and_only_navigates_after_save(self):
+        for state in ('cancelled', 'error', 'completed'):
+            with self.subTest(state=state):
+                toolbar = self.toolbar()
+                toolbar._til_start = Mock()
+                with patch.object(bar.threading, 'Thread') as thread, \
+                        patch.object(bar, 'xdo', return_value=['browser']), \
+                        patch.object(launcher, 'finish_web_sessions', return_value={'state': state}):
+                    thread.side_effect = lambda *, target, **_kwargs: SimpleNamespace(start=target)
+                    toolbar.til_start()
+                self.assertEqual(toolbar._til_start.call_count, int(state == 'completed'))
+
     def test_home_page_does_not_need_project_service(self):
         toolbar, action = self.toolbar(), Mock()
         toolbar.paa_start.return_value = True
         web = self.run_finish(toolbar, action)
         web.assert_not_called()
         action.assert_called_once()
+
+    def test_home_raises_the_editor_before_requesting_a_save_decision(self):
+        toolbar, events = self.toolbar(), []
+        toolbar.paa_start.side_effect = lambda window: window == 'home'
+        def xdo(*args, **kwargs):
+            if args[0] == 'search':
+                return ['home', 'editor']
+            events.append(args)
+        def finish(_reason):
+            events.append('save')
+            return {'state': 'cancelled'}
+        with patch.object(bar.threading, 'Thread') as thread, patch.object(bar, 'xdo', xdo), \
+                patch.object(launcher, 'finish_web_sessions', finish):
+            thread.side_effect = lambda *, target, **_kwargs: SimpleNamespace(start=target)
+            toolbar.til_start()
+        self.assertEqual(events, [('windowactivate', '--sync', 'editor'), 'save'])
 
     def test_repeated_click_and_screen_pause_do_not_start_another_finish(self):
         for busy, paused in ((True, False), (False, True)):

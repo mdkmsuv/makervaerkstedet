@@ -39,6 +39,9 @@ EOF
 
     mkdir build
     cd build
+    # Keep compiler debug/source paths stable across the random extraction
+    # directories, so the pinned binary can be reproduced with this toolchain.
+    CFLAGS="${CFLAGS:--g -O2} -ffile-prefix-map=$build_dir=/usr/src/makervaerkstedet-matchbox" \
     ../configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
         --disable-composite --enable-startup-notification --enable-expat
 

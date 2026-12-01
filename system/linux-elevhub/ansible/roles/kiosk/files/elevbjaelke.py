@@ -45,11 +45,12 @@ ANVENDT = '/run/elevhub/anvendt.json'
 APP_VINDUE = '^usr_local_share_elevhub_start[.]html$'  # Chromium --app=file:///.../start.html
 ALMINDELIGT_VINDUE = '^chromium$'      # almindelige browservinduer (internet)
 START_TITEL = 'Makerværkstedet · Værksteder'   # Ready title, shared with startup_screen.py.
-BRAND, BRAND_MOERK, INK, MUTED, LINJE = '#c62b2f', '#8c1d24', '#333333', '#666666', '#e1e1e1'
+BRAND, BRAND_MOERK = '#af1724', '#82101b'
+KIOSK_CONFIG = Path('/etc/elevhub/kiosk.json')
 THEME_COLORS = {
-    'red': ('#c62b2f', '#8c1d24'),
-    'yellow': ('#a36a00', '#704600'),
-    'green': ('#28734e', '#1a5037'),
+    'red': ('#af1724', '#82101b'),
+    'yellow': ('#765600', '#5a4000'),
+    'green': ('#256348', '#184b34'),
 }
 
 
@@ -69,14 +70,32 @@ def apply_theme(theme, brand=None, brand_dark=None):
     else:
         BRAND, BRAND_MOERK = THEME_COLORS.get(theme, THEME_COLORS['red'])
     return BRAND, BRAND_MOERK
-SKRIFT = 'Metrophobic'
+
+def toolbar_appearance(config_path, config):
+    # The Debian and Ansible layouts place the pupil profile reader here.
+    here = Path(__file__).resolve().parent
+    projects = Path(os.environ.get('ELEVHUB_PROJECT_PACKAGE', here / 'projekter'))
+    if not projects.is_dir() and here.parent.name == 'kiosk':
+        projects = here.parents[3] / 'projekter'
+    if str(projects) not in sys.path:
+        sys.path.append(str(projects))
+    try:
+        from student_appearance import read_appearance
+    except ModuleNotFoundError as error:
+        if error.name != 'student_appearance':
+            raise
+        return config  # Ansible can install the toolbar without local workshops.
+    return read_appearance(config_path, config=config)
+
+
 BATTERI_ROOT = '/sys/class/power_supply'
 BATTERI_LAVT = 20
 BATTERI_KRITISK = 5
 
 
-def xdo(*argumenter):
-    return subprocess.run(['xdotool', *argumenter], capture_output=True, text=True, timeout=5).stdout.split()
+def xdo(*argumenter, check=False):
+    return subprocess.run(['xdotool', *argumenter], capture_output=True, text=True,
+                          timeout=5, check=check).stdout.split()
 
 
 def anvendt_version(sti=ANVENDT, nu=None, maks_alder=15):
@@ -317,7 +336,7 @@ def lokal_status(konf, timeout=0.5):
 
 
 class Bjaelke:
-    def __init__(self, konf):
+    def __init__(self, konf, *, config_path=KIOSK_CONFIG):
         # Import only when the graphical process starts; status helpers/tests
         # must also work on headless controller/WSL environments.
         global tk
@@ -349,62 +368,108 @@ class Bjaelke:
         # open editor while a teacher temporarily closes the workshop.
         self.pause_overlay = PauseOverlay(self.rod)
 
-        ramme = tk.Frame(self.rod, bg='white', highlightthickness=0)
+        self.config_path = Path(config_path)
+        self.profile_stamp = None
+        self.ramme = ramme = tk.Frame(self.rod, bd=0, padx=12)
         ramme.pack(fill='both', expand=True)
-        tk.Frame(self.rod, bg=LINJE, height=1).place(relx=0, rely=1.0, relwidth=1, anchor='sw')
+        ramme.grid_rowconfigure(0, weight=1)
+        ramme.grid_columnconfigure(1, weight=1)
 
-        self.start = tk.Button(ramme, text='⌂  Til start', command=self.til_start, font=(SKRIFT, 17),
-                               bg=BRAND, fg='white', activebackground=BRAND_MOERK, activeforeground='white',
-                               relief='flat', bd=0, padx=26, cursor='hand2', highlightthickness=0)
-        self.start.pack(side='left', fill='y', padx=(10, 16), pady=8)
+        from toolbar_style import ToolbarStyle
+        self.style = ToolbarStyle(self.rod)
+        self.start = self.style.button(ramme, 'Home', text='  Til start', command=self.til_start)
+        self.start.grid(row=0, column=0, sticky='ns', pady=8, padx=(0, 16))
 
-        self.tekst = tk.Label(ramme, text=self.konf['computer_visning'], font=(SKRIFT, 14), bg='white', fg=MUTED)
-        self.tekst.pack(side='left')
-        self.update_band = tk.Frame(ramme, bg='white', width=390, height=58)
-        self.update_band.pack_propagate(False)
-        self.opdateringsstatus = tk.Label(self.update_band, text='', font=(SKRIFT, 12, 'bold'),
-                                          bg='white', fg=BRAND, anchor='w', justify='left',
-                                          wraplength=380)
+        # Device name, transient notices and update progress share the flexible
+        # slot, leaving room for the power controls even when a USB is present.
+        self.info = tk.Frame(ramme, width=1, height=HOEJDE)
+        self.info.grid_propagate(False)
+        self.info.grid(row=0, column=1, sticky='nsew', padx=(0, 8))
+        self.info.grid_columnconfigure(0, weight=1)
+        self.info.grid_rowconfigure(0, weight=1)
+        self.tekst = tk.Label(self.info, text=self.konf['computer_visning'], anchor='w', justify='left')
+        self.tekst.grid(row=0, column=0, sticky='nsew')
+        self.opdateringsstatus = tk.Label(self.info, anchor='w', justify='left')
+        self.info.bind('<Configure>', self._resize_status)
 
-        from power_controls import PowerControls
-        self.power = PowerControls(self.rod, ramme, paused=lambda: self.pause_overlay.paused,
-                                   before_power=self.afslut_foer, accent=(BRAND, BRAND_MOERK))
-
-        self.batteri = tk.Frame(ramme, bg='white', width=190, height=42)
-        self.batteri.pack_propagate(False)
-        self.batteri_status = tk.Label(self.batteri, text='', font=(SKRIFT, 13),
-                                       bg='white', fg=MUTED, anchor='e', justify='right',
-                                       wraplength=190)
-        self.batteri_status.pack(fill='x')
-        self.batteri_advarsel = tk.Label(self.batteri, text='', font=(SKRIFT, 11),
-                                         bg='white', fg=BRAND, anchor='e', justify='right',
-                                         wraplength=190)
+        self.usb_tekst = tk.Label(ramme, justify='left', anchor='w')
+        self.usb_knap = self.style.button(ramme, text='Tag USB ud', command=self.skub_ud)
+        self.usb_navn = ''
+        ramme.bind('<Configure>', lambda _event: self.vis_usb())
+        self.batteri = tk.Frame(ramme)
+        self.batteri_status = tk.Label(self.batteri, anchor='w')
+        self.batteri_status.pack(anchor='w')
+        self.batteri_advarsel = tk.Label(self.batteri, anchor='w')
+        self.deler = tk.Frame(ramme, width=1)
+        self.deler.grid(row=0, column=5, sticky='ns', pady=16, padx=(4, 10))
 
         from workshop_launcher import attach
         self.workshop_launcher = attach(None, self)
-
-        if Path('/etc/elevhub/admin-login.json').is_file():
-            self.admin_knap = tk.Button(ramme, text='Admin', command=self.admin_login, font=(SKRIFT, 13),
-                                        bg='white', fg=MUTED, activebackground='#f4f3f0', relief='flat', bd=0,
-                                        padx=18, cursor='hand2', highlightthickness=0)
-            self.admin_knap.pack(side='right', fill='y', padx=(8, 10), pady=8)
+        # Return uses the same save/continue flow as the visible Home button,
+        # including while another workshop or browser window owns focus.
+        from admin_shortcuts import GlobalShortcut
+        try:
+            self.home_shortcut = GlobalShortcut(self.rod, 'b', self.til_start)
+        except Exception as exc:
+            print(f'Ctrl+Alt+B: {exc}', file=sys.stderr)
+        if self.config_path.with_name('admin-login.json').is_file():
             try:
-                from admin_shortcuts import GlobalShortcut
                 self.admin_shortcut = GlobalShortcut(self.rod, 'a', self.admin_login)
             except Exception as exc:
                 print(f'Ctrl+Alt+A: {exc}', file=sys.stderr)
 
-        self.usb_knap = tk.Button(ramme, text='Tag USB ud', command=self.skub_ud, font=(SKRIFT, 13),
-                                  bg='white', fg=INK, activebackground='#f4f3f0', relief='solid', bd=1,
-                                  padx=16, cursor='hand2', highlightthickness=0)
-        self.usb_tekst = tk.Label(ramme, text='', font=(SKRIFT, 11), bg='white', fg=INK,
-                                  wraplength=145, justify='right')
+        from power_controls import PowerControls
+        self.power_slot = tk.Frame(ramme)
+        self.power_slot.grid(row=0, column=6, sticky='ns')
+        self.power = PowerControls(self.rod, self.power_slot, paused=lambda: self.pause_overlay.paused,
+                                   before_power=self.afslut_foer, button_factory=self.style.button)
+        self._style(self.konf)
+        self.tjek_tema()
 
         self.rod.after(500, self.meld)
         self.rod.after(1000, self.tjek_usb)
         self.rod.after(1000, self.tjek_batteri)
         self.rod.after(1000, self.tjek_opdatering)
         self.rod.after(2000, self.tjek_vinduer)
+
+    def _resize_status(self, event):
+        for label in (self.tekst, self.opdateringsstatus):
+            label.configure(wraplength=max(1, event.width - 6))
+
+    def _style(self, appearance):
+        from tkinter import font
+        from toolbar_style import contrast_ink, mix
+        bg, dark = apply_theme(appearance.get('theme'), appearance.get('brand'), appearance.get('brand_dark'))
+        ink = contrast_ink(bg)
+        family = {'manrope': 'Manrope', 'metrophobic': 'Metrophobic'}.get(appearance.get('font'), 'Manrope')
+        if family not in font.families(self.rod):
+            family = 'DejaVu Sans'
+        for frame in (self.ramme, self.info, self.batteri, self.power_slot, self.power.frame):
+            frame.configure(bg=bg)
+        self.deler.configure(bg=mix(bg, ink, .40))
+        for label in (self.tekst, self.opdateringsstatus, self.batteri_status, self.batteri_advarsel, self.usb_tekst):
+            label.configure(bg=bg, fg=ink, bd=0, padx=0, pady=0, font=(family, -14))
+        self.tekst.configure(font=(family, -16, 'bold'))
+        self.batteri_status.configure(font=(family, -14, 'bold'))
+        self.batteri_advarsel.configure(font=(family, -13))
+        self.power.accent, self.power.accent_dark = bg, dark
+        self.style.apply(bg, dark, family)
+
+    def tjek_tema(self):
+        manifest = self.config_path.parent / 'local-appearance' / 'manifest.json'
+        try:
+            try:
+                info = manifest.stat()
+                stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+            except FileNotFoundError:
+                stamp = ()
+            if stamp != self.profile_stamp:
+                self._style(toolbar_appearance(self.config_path, self.konf))
+                self.profile_stamp = stamp
+        except (OSError, ValueError):
+            # Keep the last working appearance while a profile is unavailable.
+            pass
+        self.rod.after(3000, self.tjek_tema)
 
     # --- start og beskeder --------------------------------------------------------------
     def admin_login(self):
@@ -466,14 +531,15 @@ class Bjaelke:
         def finish():
             from workshop_launcher import finish_web_sessions
             try:
-                result = {'state': 'completed'}
-                if result.get('state') == 'completed':
-                    windows = xdo('search', '--onlyvisible', '--classname', APP_VINDUE)
-                    # A genuine start page has no active web editor. It must
-                    # remain usable when the local project service is down.
-                    at_home = bool(windows) and all(self.paa_start(wid) for wid in windows)
-                    if not at_home:
-                        result = finish_web_sessions(reason)
+                windows = xdo('search', '--onlyvisible', '--classname', APP_VINDUE)
+                editor = next((wid for wid in reversed(windows) if not self.paa_start(wid)), None)
+                if editor and reason == 'home':
+                    # The global shortcut also works outside Chromium. Make
+                    # its save/continue question visible before waiting for it.
+                    xdo('windowactivate', '--sync', editor, check=True)
+                # The start page is available even when project services are down.
+                result = (finish_web_sessions(reason) if editor or not windows
+                          else {'state': 'completed'})
                 self.rod.after(0, lambda: deliver(result))
             except Exception:
                 self.rod.after(0, lambda: deliver({'state': 'error',
@@ -511,27 +577,29 @@ class Bjaelke:
         navn = subprocess.run(['xdotool', 'getwindowname', vindue], capture_output=True, text=True).stdout
         return navn.startswith(START_TITEL)
 
-    def besked(self, tekst, farve=None, sekunder=10):
-        if farve is None:
-            farve = BRAND
-        self.tekst.configure(text=tekst, fg=farve)
+    def besked(self, tekst, sekunder=10):
+        self.tekst.configure(text=tekst)
+        self.tekst.tkraise()
         if self.besked_timer:
             self.rod.after_cancel(self.besked_timer)
-        self.besked_timer = self.rod.after(sekunder * 1000, lambda: self.tekst.configure(
-            text=self.konf['computer_visning'], fg=MUTED))
+        def restore():
+            self.besked_timer = None
+            self.tekst.configure(text=self.konf['computer_visning'])
+            if self.opdateringsstatus.winfo_ismapped():
+                self.opdateringsstatus.tkraise()
+        self.besked_timer = self.rod.after(sekunder * 1000, restore)
 
     def tjek_opdatering(self):
         """Show only a current, local, root-owned update heartbeat."""
-        value = read_status(STATUS_PATH, boot_id=current_boot_id())
-        text = message(value)
+        text = message(read_status(STATUS_PATH, boot_id=current_boot_id()))
         if text:
-            self.opdateringsstatus.configure(text=text, fg=BRAND)
-            if not self.opdateringsstatus.winfo_ismapped():
-                self.update_band.pack(side='left', fill='y', padx=(18, 8), before=self.power.frame)
-                self.opdateringsstatus.pack(fill='both', expand=True)
-        elif self.opdateringsstatus.winfo_ismapped():
-            self.opdateringsstatus.pack_forget()
-            self.update_band.pack_forget()
+            self.opdateringsstatus.configure(text=text.capitalize())
+            self.opdateringsstatus.grid(row=0, column=0, sticky='nsew')
+            if not self.besked_timer:
+                self.opdateringsstatus.tkraise()
+        else:
+            self.opdateringsstatus.grid_remove()
+        self.vis_usb()
         self.rod.after(1000, self.tjek_opdatering)
 
     # --- melding til elevhubben ---------------------------------------------------------
@@ -634,33 +702,44 @@ class Bjaelke:
             # elevhub-regler peger Chromiums downloads på nøglen, så længe den sidder i.
             navn = os.path.basename(usb[0][1])
             navn = navn if len(navn) <= 18 else navn[:17] + '…'
-            self.usb_tekst.configure(text=f'Gemmer på USB\n«{navn}»')
-            self.usb_knap.pack(side='right', fill='y', padx=(8, 12), pady=10)
-            self.usb_tekst.pack(side='right')
+            self.usb_navn = navn
         else:
-            self.usb_knap.pack_forget()
-            self.usb_tekst.pack_forget()
+            self.usb_navn = ''
+        self.vis_usb()
         self.rod.after(2000, self.tjek_usb)
+
+    def vis_usb(self):
+        if not self.usb_navn:
+            self.usb_knap.grid_remove()
+            self.usb_tekst.grid_remove()
+            return
+        compact = self.ramme.winfo_width() < 1200
+        if compact:
+            self.usb_tekst.grid_remove()
+            text = 'Tag USB ud' if self.opdateringsstatus.winfo_manager() else f'Tag USB ud\n«{self.usb_navn}»'
+            self.usb_knap.configure(text=text)
+        else:
+            self.usb_tekst.configure(text=f'Gemmer på USB\n«{self.usb_navn}»')
+            self.usb_tekst.grid(row=0, column=2, padx=(0, 4))
+            self.usb_knap.configure(text='Tag USB ud')
+        self.usb_knap.grid(row=0, column=3, sticky='ns', pady=8, padx=(0, 8))
 
     def tjek_batteri(self):
         status = batteri_status()
         tekst = batteri_tekst(status)
         advarsel = batteri_advarsel(status)
         if not tekst:
-            self.batteri.pack_forget()
+            self.batteri.grid_remove()
         else:
-            self.batteri_status.configure(text=tekst)
-            self.batteri_advarsel.configure(
-                text='Kritisk · tilslut strøm nu' if advarsel and status.percent is not None and
-                status.percent <= BATTERI_KRITISK else 'Lavt · tilslut strøm' if advarsel else '',
-                fg=BRAND if status.percent is not None and status.percent <= BATTERI_KRITISK
-                else '#8a5700')
+            niveau, _, kilde = tekst.partition(' · ')
             if advarsel:
-                self.batteri_advarsel.pack(fill='x')
-            else:
-                self.batteri_advarsel.pack_forget()
-            if not self.batteri.winfo_ismapped():
-                self.batteri.pack(side='right', padx=(8, 10))
+                kategori, _, handling = advarsel.partition(' · ')
+                niveau = f'{kategori} · {status.percent} %'
+                kilde = handling
+            self.batteri_status.configure(text=niveau)
+            self.batteri_advarsel.configure(text=kilde)
+            self.batteri_advarsel.pack(anchor='w')
+            self.batteri.grid(row=0, column=4, padx=(4, 12))
         self.rod.after(10000, self.tjek_batteri)
 
     def skub_ud(self):
@@ -674,7 +753,7 @@ class Bjaelke:
                 return
             if forael:
                 subprocess.run(['udisksctl', 'power-off', '-b', f'/dev/{forael}'], capture_output=True)
-        self.besked('Nu kan du tage USB-nøglen ud.', farve='#3d694c')
+        self.besked('Nu kan du tage USB-nøglen ud.')
 
     def koer(self):
         self.rod.mainloop()
@@ -683,5 +762,4 @@ class Bjaelke:
 if __name__ == '__main__':
     with open('/etc/elevhub/kiosk.json', encoding='utf-8') as f:
         KONF = json.load(f)
-    apply_theme(KONF.get('theme'), KONF.get('brand'), KONF.get('brand_dark'))
     Bjaelke(KONF).koer()

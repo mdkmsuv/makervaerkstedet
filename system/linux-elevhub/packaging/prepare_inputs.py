@@ -14,21 +14,17 @@ _model3d_gate=build_gate('3dprint')
 validate_model3d_bundle=_model3d_gate.validate_model3d_bundle
 MODEL3D_OUTPUTS=_model3d_gate.MODEL3D_OUTPUTS
 
-CORE_VERSION = "2.1.0~20261118.1"
+CORE_VERSION = "2.1.0~20261201.3"
+MATCHBOX_VERSION = "1.2.2+git20200512+guard.20261201.1"
 UPDATER_VERSION = "1.1.0~20261115.2"
 SCRATCH_RECEIPT_SHA256 = "e6526962d7114eb8547b527c41cbed348f1cc8fb8c4d44c635dfb8cb0aa00677"
 
 SPECS = {
     "updater": (DEBIAN_COMPONENTS["updater"][0], UPDATER_VERSION, DEBIAN_COMPONENTS["updater"][1], ["python3 (>= 3.13)", "python3-jinja2", "apt", "dpkg", "makervaerkstedet-elev (>= 2.0.0~20261114.2)"]),
-    "core": (DEBIAN_COMPONENTS["studentcore"][0], CORE_VERSION, DEBIAN_COMPONENTS["studentcore"][1], ["python3 (>= 3.11)", "python3-pil", "python3-tk", "python3-xlib", "python3-affine", "python3-qrcode", "python3-shapely", "python3-typing-extensions", "chromium", "xserver-xorg-core", "xserver-xorg-input-libinput", "xinit", "x11-xserver-utils", "x11-xkb-utils", "x11-utils", "xdotool", "udiskie", "udisks2", "polkitd", "sudo", "makervaerkstedet-matchbox (= 1.2.2+git20200512+guard.20261104.1)"]),
+    "core": (DEBIAN_COMPONENTS["studentcore"][0], CORE_VERSION, DEBIAN_COMPONENTS["studentcore"][1], ["python3 (>= 3.11)", "python3-pil", "python3-tk", "python3-xlib", "python3-affine", "python3-qrcode", "python3-shapely", "python3-typing-extensions", "chromium", "xserver-xorg-core", "xserver-xorg-input-libinput", "xinit", "x11-xserver-utils", "x11-xkb-utils", "x11-utils", "xdotool", "udiskie", "udisks2", "polkitd", "sudo", f"makervaerkstedet-matchbox (= {MATCHBOX_VERSION})"]),
     "scratch": (DEBIAN_COMPONENTS["scratch"][0], "15.1.1+local.20261112.2", DEBIAN_COMPONENTS["scratch"][1], []),
-    "matchbox": (DEBIAN_COMPONENTS["matchbox"][0], "1.2.2+git20200512+guard.20261105.1", DEBIAN_COMPONENTS["matchbox"][1], ["libc6", "libmatchbox1", "libx11-6", "libxext6", "libxfixes3", "libstartup-notification0", "libexpat1"]),
+    "matchbox": (DEBIAN_COMPONENTS["matchbox"][0], MATCHBOX_VERSION, DEBIAN_COMPONENTS["matchbox"][1], ["libc6", "libmatchbox1", "libx11-6", "libxext6", "libxfixes3", "libstartup-notification0", "libexpat1"]),
 }
-# Core pins the same custom binary package; an incompatible package cannot be
-# silently selected by a release builder.
-SPECS["core"] = (SPECS["core"][0], CORE_VERSION, SPECS["core"][2],
-    [d if not d.startswith("makervaerkstedet-matchbox ") else
-     "makervaerkstedet-matchbox (= " + SPECS["matchbox"][1] + ")" for d in SPECS["core"][3]])
 # The patched executable uses Debian's installed default theme, keyboard
 # bindings and icon. Keep launching the patched path, not the distro binary.
 SPECS["core"][3].append("matchbox-window-manager (>= 1.2.2+git20200512-2)")
@@ -39,20 +35,15 @@ def text_sha(path):
 
 
 def matchbox_documents(source,directory):
-    """Reproduce the published guard package, independent of Git line endings.
-
-    Its four documentation files were published with CRLF; the patch was LF.
-    Keep their pinned bytes without changing the executable source checkout.
-    """
-    expected={'COPYING':'498d32907f132c2cd7d3ae269f304aed87156293f63e724b83d9f62ed787d55a',
-              'README.md':'aa48a6e275073c41c3893147e3111b43edd578254d3f4928d48d7f46ef0150cf',
-              'build.sh':'f368b96e69b06df35b49c299860da7aca8349fd47193fd650207aadfb2efb2e4',
-              'debian-copyright':'d1df51cadd3a071466a29249b847bb46d1cf250eac0df3c9c4d9e2c191c1f554',
-              'matchbox-close-guard.patch':'963c952bc80fa286c36e5889490a2935c6491ab7342c1c95ba058afddb704dca'}
+    """Stage pinned Matchbox sources and notices with native Linux line endings."""
+    expected={'COPYING':'edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6',
+              'README.md':'c83a96f90cabcca1939e9b210abd6f6403ad4a8f092fca0517ee87cc1e942a43',
+              'build.sh':'d2ce680d87d76a06acfa5dd07f44061cbe278115a6ca0ae5c2f1e66fe226ea2b',
+              'debian-copyright':'ec33ae32f7a0155993394b9f4ed5a27511d64f702bcb03a99b73679c80316b0c',
+              'matchbox-close-guard.patch':'0bd8840ce2624b85f07d4332c64b7ea506aa1be7158bdc972bb4f9a6bdf6a230'}
     prepared=[]
     for name,digest in expected.items():
-        data=(source/name).read_bytes()
-        if name!='matchbox-close-guard.patch':data=data.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')
+        data=(source/name).read_bytes().replace(b'\r\n',b'\n')
         if hashlib.sha256(data).hexdigest()!=digest:raise ValueError('matchbox_document_hash_mismatch:'+name)
         prepared.append((name,data))
     directory.mkdir(parents=True,exist_ok=True)
@@ -176,7 +167,7 @@ def main():
             add(source_path("linux-elevhub/packaging/updater-pins.json", args.updater_source),"usr/share/doc/"+package+"/BUILD-PINS.json")
             add(source_path("CREDITS.md", args.source_root),"usr/share/doc/"+package+"/CREDITS.md")
         elif kind == "matchbox":
-            add(args.matchbox, "usr/local/lib/elevhub/matchbox-window-manager", "1e12237a37a8e023dca7da641ba68f210c7922a277b4dcaa9b06a4d665802930", 0o755)
+            add(args.matchbox, "usr/local/lib/elevhub/matchbox-window-manager", "322bd1730076720a371fbf0b883b0f20babd4d1e2a367415c0a595e14966ddc8", 0o755)
             for name,path in matchbox_documents(source_path("linux-elevhub/kiosk-window-guard",args.source_root),
                                                 args.output_dir/'matchbox-docs'):
                 add(path, "usr/share/doc/" + package + "/" + name)
@@ -206,6 +197,11 @@ def main():
                 if not p.name.startswith("test_"):
                     target = "usr/local/sbin/elevhub-power" if p.name == "elevhub-power.py" else "usr/local/lib/elevhub/" + p.name
                     add(p, target, mode=0o755 if p.name == "elevhub-power.py" else 0o644)
+            # Keep both ends of the admin shortcut current on enrolled kiosks.
+            # Accounts, login configuration and sudo rights belong to provisioning.
+            admin = kiosk.parent / "adminkonto" / "files"
+            add(admin / "elevhub-local-update-gui.py", "usr/local/bin/elevhub-local-update-gui", mode=0o755)
+            add(admin / "elevhub-admin-return.py", "usr/local/sbin/elevhub-admin-return", mode=0o755)
             assets = source_path("linux-elevhub/server/elevhub/web/assets", root)
             for p in sorted(assets.iterdir()):
                 if p.is_file() and not p.name.startswith(("workshop-data-", "workshop-circuit-")):

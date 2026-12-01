@@ -3,6 +3,7 @@
 # Elevens skærm: elevbjælken øverst og browseren som app-vindue under den (uden adresselinje).
 # App-tilstand i stedet for --kiosk, fordi kiosktilstand dækker elevbjælken.
 # Internetvinduer (almindelige browservinduer) lukkes af elevbjælken, når Internet er lukket.
+export ELEVHUB_PROJECT_PACKAGE={{ kiosk_lokal_package_dest | default('/usr/local/lib/elevhub/projekter') | quote }}
 
 # BEGIN ELEVHUB STARTUP
 xsetroot -solid '#000000'
