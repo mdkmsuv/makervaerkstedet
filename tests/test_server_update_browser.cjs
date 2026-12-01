@@ -16,7 +16,7 @@ async function fixture(entry='kontrolpanel.html',viewport={width:1366,height:900
   const context=await browser.newContext({viewport});
   const page=await context.newPage(), sent=[], reads=[], errors=[], receipts=new Map();
   const state={schema:1,available:true,installed_version:'2.1.0-20261117.2',candidate:null,state:'idle',command_id:null,code:null,downloaded_bytes:0,total_bytes:0,updated_at:null,queues_paused:null};
-  const control={status:200,offline:false,drop:false,badReceipt:false,oldSnapshot:null,postStatus:202};
+  const control={status:200,offline:false,sessionOffline:false,drop:false,badReceipt:false,oldSnapshot:null,postStatus:202};
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const r=route.request(),u=new URL(r.url());
@@ -24,6 +24,7 @@ async function fixture(entry='kontrolpanel.html',viewport={width:1366,height:900
     if(u.pathname===endpoint && r.method()==='GET'){
       reads.push('server');
       if(control.offline)return route.abort();
+      if(control.status===503)return route.fulfill({status:503,contentType:'text/html',body:'Service unavailable'});
       return route.fulfill({status:control.status,json:control.status===200?(control.oldSnapshot||state):{error:'authentication_required'}});
     }
     if(u.pathname.startsWith(endpoint+'/') && r.method()==='POST'){
@@ -41,7 +42,7 @@ async function fixture(entry='kontrolpanel.html',viewport={width:1366,height:900
     if(u.pathname.startsWith('/api/') && r.method()!=='GET')throw Error('Unexpected write: '+u.pathname);
     if(u.pathname==='/api/admin/updates')return route.fulfill({json:{schema:1,revision:1,catalog:[],devices:[],catalog_errors:[],unbound_devices:[]}});
     if(u.pathname==='/api/admin/updates/source')return route.fulfill({json:{schema:1,enabled:false,state:'idle'}});
-    if(options.realAuth && u.pathname==='/api/laerer/session')return route.fulfill({json:{logget_ind:true,kode_valgt:true,lokal:false}});
+    if(options.realAuth && u.pathname==='/api/laerer/session')return control.sessionOffline?route.abort():route.fulfill({json:{logget_ind:true,kode_valgt:true,lokal:false}});
     if(options.realAuth && u.pathname==='/api/laerer/oversigt')return route.fulfill({json:{computere:[],apps:[],pause:{paused:false}}});
     if(options.realAuth && u.pathname==='/api/makerspace/state')return route.fulfill({json:{sources:{printers:'ok'},inventory:[]}});
     if(options.realAuth && ['/kontrolpanel.js','/laerer.js'].includes(u.pathname))return route.fulfill({contentType:'application/javascript',body:read(u.pathname.slice(1))});
@@ -80,6 +81,7 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       assert.equal(f.sent.length,1);assert.equal(f.sent[0].path,endpoint+'/check');
       await f.available();await f.page.locator('#server-update-install').click();
       assert.equal(await f.page.evaluate(()=>document.activeElement.id),'server-update-confirm-cancel');
+      assert.match(await f.page.locator('#server-update-confirm').innerText(),/Luk Elevhub skoleadmin på hovedserveren før start/);
       assert.match(await f.page.locator('#server-update-confirm').innerText(),/køerne.*pause/is);
       assert.match(await f.page.locator('#server-update-confirm').innerText(),/ikke.*genstartes/is);
       await f.page.locator('#server-update-confirm-cancel').click();
@@ -112,6 +114,48 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       const original=structuredClone(f.sent[0]);await f.load();await f.activate();await f.page.locator('#server-update-retry').waitFor();await f.page.locator('#server-update-retry').click();
       await f.page.locator('#server-update-retry').waitFor({state:'hidden'});assert.deepEqual(f.sent[1],original);assert.equal(f.receipts.size,1);
     }finally{await f.context.close();}
+  });
+  await check('School admin lock explains how to retry only after confirmed preflight refusal',async()=>{
+    const f=await fixture();try{
+      await f.activate();await f.available();
+      Object.assign(f.state,{state:'failed',code:'school_admin_open',queues_paused:false});await f.refresh();
+      const help='Luk Elevhub skoleadmin på hovedserveren, og prøv igen. Eleverne har stadig adgang til serveren.';
+      assert.equal(await f.page.locator('#server-update-error').innerText(),help);
+      assert.match(await f.page.locator('#server-update-status').innerText(),/ikke startet/);
+      assert((await f.page.locator('#server-update-overview').textContent()).includes(help));
+      if(output)await f.page.locator('#server-update-card').screenshot({path:path.join(output,'server-update-school-admin-open.png')});
+      Object.assign(f.state,{state:'interrupted',code:'installer_completion_unconfirmed'});await f.refresh();
+      assert.doesNotMatch(await f.page.locator('#server-update-status').innerText(),/stadig adgang|skoleadmin/i);
+      assert.equal(await f.page.locator('#server-update-error').isVisible(),false);assert.equal(f.sent.length,0);
+    }finally{await f.context.close();}
+  });
+  await check('Both teacher overviews follow an installation through an outage and reload',async()=>{
+    for (const entry of ['kontrolpanel.html','laerer.html']) {
+      const f=await fixture(entry,{width:1366,height:900},{realAuth:true});
+      const overview=f.page.locator('#server-update-overview');
+      try{
+        await f.page.locator('#panel').waitFor();await f.available();await f.confirm();
+        await f.page.locator('#server-update-status').filter({hasText:'Henter'}).waitFor();
+        if(entry==='kontrolpanel.html')await f.page.getByRole('link',{name:'Forside',exact:true}).click();
+        await overview.filter({hasText:'Hovedserveren henter'}).waitFor();
+        f.control.status=503;await overview.filter({hasText:'Henter status igen automatisk'}).waitFor();
+        assert.equal(await f.page.locator('#server-update-download').isHidden(),true);
+        const accessible=await new AxeBuilder({page:f.page}).include('#server-update-overview').analyze();
+        assert.deepEqual(accessible.violations.map(v=>v.id),[]);
+        await overview.scrollIntoViewIfNeeded();
+        if(output)await f.page.screenshot({path:path.join(output,entry.replace('.html','')+'-overview-offline.png')});
+        f.control.sessionOffline=true;await f.page.reload();
+        await f.page.locator(entry==='kontrolpanel.html'?'#status':'#indlaeser').filter({hasText:'Henter status igen automatisk'}).waitFor();
+        Object.assign(f.state,{state:'succeeded',installed_version:f.state.candidate.version});
+        f.control.sessionOffline=false;f.control.status=200;
+        await overview.filter({hasText:'er opdateret til'}).waitFor();
+        f.control.sessionOffline=true;await f.page.reload();
+        const status=f.page.locator(entry==='kontrolpanel.html'?'#status':'#indlaeser');
+        await status.filter({hasText:'Genindlæs siden'}).waitFor();
+        assert.doesNotMatch(await status.innerText(),/opdateringen kan stadig køre/i);
+        assert.equal(f.sent.length,1);assert.deepEqual(f.errors,[]);
+      }finally{await f.context.close();}
+    }
   });
   await check('Failed, interrupted, unavailable, malicious and stale states fail closed',async()=>{
     const f=await fixture();try{

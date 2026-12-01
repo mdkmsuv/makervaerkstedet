@@ -96,7 +96,11 @@
   async function poll(g) { await refresh(); if(active && g===generation) timer=setTimeout(()=>poll(g),17000); }
   async function start() {
     try { const s=await request('/api/laerer/session'); if(s.logget_ind) signedIn(true); else if(!s.kode_valgt) { signedIn(false); $('login').hidden=true; if(s.lokal) { $('setup').hidden=false; $('status').textContent='Vælg lærerkode på serveren.'; } else $('status').textContent='Lærerkoden skal først vælges på serveren.'; } else signedIn(false); }
-    catch { $('status').textContent='Serveren svarer ikke. Genindlæs siden, og prøv igen.'; }
+    catch (error) {
+      const reconnect=window.ServerUpdate?.reconnectMessage(error);
+      $('status').textContent=reconnect || 'Serveren svarer ikke. Genindlæs siden, og prøv igen.';
+      if (reconnect) timer=setTimeout(start,3000);
+    }
   }
   $('login-form').addEventListener('submit',async e=> { e.preventDefault(); const b=$('login-submit'); b.disabled=true; try { await request('/api/laerer/login',{kode:$('password').value}); $('password').value=''; $('error').textContent=''; await start(); } catch(err) { $('error').textContent=err.message; } finally { b.disabled=false; } });
   $('setup-form').addEventListener('submit',async e=> { e.preventDefault(); const b=e.target.querySelector('button'); b.disabled=true; try { await request('/api/laerer/opsaet',{kode:$('setup-code').value,kode_igen:$('setup-confirm').value}); $('setup-code').value=''; $('setup-confirm').value=''; $('error').textContent=''; await start(); } catch(err) { $('error').textContent=err.message; } finally { b.disabled=false; } });

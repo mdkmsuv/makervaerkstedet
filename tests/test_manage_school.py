@@ -48,6 +48,27 @@ class ManageSchoolBindingTest(unittest.TestCase):
         value.update(changes)
         self.marker.write_text(json.dumps(value), encoding='utf-8')
 
+    def test_existing_shortcut_can_keep_its_window_open_during_program_replacement(self):
+        setup = self.installed / 'deployment/school-setup'
+        parked = self.installed.with_name('ElevhubServer.previous')
+        for launcher, entry in [('Manage-School.cmd', 'Manage-School.ps1'),
+                                ('Start.cmd', 'Choose-Setup.ps1'),
+                                ('Open-ControlPanel.cmd', 'Open-ControlPanel.ps1')]:
+            with self.subTest(launcher=launcher):
+                shutil.copyfile(SCRIPT.with_name(launcher), setup / launcher)
+                (setup / entry).write_text(
+                    "[Console]::WriteLine('ready'); [void][Console]::ReadLine()", encoding='ascii')
+                with subprocess.Popen([os.environ['ComSpec'], '/d', '/c', str(Path('deployment/school-setup') / launcher)],
+                                      cwd=self.installed,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, creationflags=subprocess.CREATE_NO_WINDOW) as child:
+                    try:
+                        self.assertEqual(child.stdout.readline().strip(), 'ready')
+                        self.installed.rename(parked)
+                        parked.rename(self.installed)
+                    finally:
+                        child.communicate(input='done\n', timeout=10)
+
     def invoke(self, caller=None, validate_only=True, input_text=None, inputs=None):
         env = os.environ.copy()
         env['ProgramFiles'] = str(self.program)

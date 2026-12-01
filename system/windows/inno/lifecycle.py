@@ -8,6 +8,7 @@ import argparse
 import base64
 from contextlib import closing
 import ctypes
+import errno
 import hashlib
 import http.client
 import ipaddress
@@ -20,6 +21,7 @@ import shutil
 import socket
 import sqlite3
 import ssl
+import stat
 import subprocess
 import sys
 import time
@@ -47,13 +49,40 @@ def record(path,value):
         json.dump(value,stream,indent=2);stream.flush();os.fsync(stream.fileno())
     os.replace(temporary,path)
 
+def read_inventory(operation):
+    try:
+        return operation()
+    except OSError as error:
+        if error.errno != errno.EIO and getattr(error, 'winerror', None) not in (1117, 1237):
+            raise
+        time.sleep(0.25)
+        return operation()
+
+
+def files_in_tree(root):
+    # Path.rglob suppresses filesystem scan errors. A partial inventory
+    # must never be used to verify a package or create a rollback backup.
+    pending=[plain(root)]
+    while pending:
+        folder=pending.pop()
+        for path in read_inventory(lambda: list(folder.iterdir())):
+            info=read_inventory(lambda: path.stat(follow_symlinks=False))
+            tag=getattr(info,'st_reparse_tag',None)
+            require(not stat.S_ISLNK(info.st_mode)
+                    and (tag is None or tag != stat.IO_REPARSE_TAG_MOUNT_POINT),'linked_path_rejected')
+            if stat.S_ISDIR(info.st_mode):pending.append(path)
+            else:
+                require(stat.S_ISREG(info.st_mode),'unsupported_program_entry')
+                yield path
+
+
 def verify_payload(root, expected):
     root=plain(root);manifest=root/'installer-payload.json'
     require(re.fullmatch('[a-f0-9]{64}',expected or '') is not None and digest(manifest)==expected,'payload_manifest_hash_mismatch')
     value=read(manifest)
     require(set(value)=={'schema','role','version','files','test_artifact'} and value['schema']==1 and value['role'] in ('server','laser_station'),'invalid_payload_manifest')
     require(isinstance(value['files'],dict) and value['files'],'empty_payload')
-    actual={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+    actual={p.relative_to(root).as_posix() for p in files_in_tree(root)}
     require(actual==set(value['files'])|{'installer-payload.json'},'incomplete_payload_inventory')
     for name,expected_hash in value['files'].items():
         relative=PurePosixPath(name)
@@ -63,12 +92,8 @@ def verify_payload(root, expected):
     return value
 
 def tree(root):
-    result={}
-    for path in plain(root).rglob('*'):
-        plain(path)
-        require(path.is_file() or path.is_dir(),'unsupported_program_entry')
-        if path.is_file():result[path.relative_to(root).as_posix()]=digest(path)
-    return result
+    root=plain(root)
+    return {path.relative_to(root).as_posix():digest(path) for path in files_in_tree(root)}
 
 def backup_program(program, backup):
     require(not backup.exists(),'backup_already_exists')
@@ -382,7 +407,14 @@ def update_server(package, program, journal, native, *, expected_files=None):
         parked=program.with_name(program.name+'.previous-'+operation)
         require(not parked.exists(),'parked_program_exists')
         record(journal/'state.json',{'phase':'before_replace','operation_id':operation,'program':str(program),'parked':str(parked),'program_backup':before,'removed_obsolete_files':removed})
-        program.rename(parked)
+        try:
+            program.rename(parked)
+        except PermissionError:
+            # Older workers understand this terminal phase only after services
+            # have been restored and the hold has been released below.
+            if not os.path.lexists(parked) and tree(program)==before:
+                record(journal/'state.json',{'phase':'program_restored_paused','operation_id':operation,'program_backup':before})
+            raise
         try:stage.rename(program)
         except BaseException:parked.rename(program);raise
         replaced=True
@@ -461,12 +493,23 @@ class NativeWindows:
             subprocess.run([str(tool),str(protected),'/setowner','*S-1-5-32-544'],check=True,stdout=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
             subprocess.run([str(tool),str(protected),'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F'],check=True,stdout=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
     def preflight_update(self,program,journal):
+        from app.server_update_preflight import school_admin_open
+        require(not school_admin_open(program),
+                'Luk Elevhub skoleadmin på hovedserveren, og prøv igen. Serverens tjenester kører fortsat.')
         require(program==self.program and not (program/'control').exists(),'flat_layout_required_explicit_generation_migration')
         owner=read(self.state/'installation-owner.json')
         require(owner.get('state')=='installed' and owner.get('product')=='ElevhubServer'
                 and os.path.normcase(owner.get('installRoot',''))==os.path.normcase(str(program))
                 and os.path.normcase(owner.get('dataRoot',''))==os.path.normcase(str(self.state)),'existing_installation_owner_mismatch')
         self.command(self.payload/'task_control.ps1','-Action','PreflightUpdate','-Journal',journal)
+        store=self.state.parent/'MakervaerkstedetServerUpdate'
+        if (store/'operation.json').exists():
+            # Use the verified installer's worker when the older installed
+            # version could not reconcile its own pre-swap sharing violation.
+            script=plain(self.payload/'package/server/server_update_worker.py')
+            spec=importlib.util.spec_from_file_location('installer_server_update_worker',script)
+            worker=importlib.util.module_from_spec(spec);spec.loader.exec_module(worker)
+            worker.Worker(store,program,self.state).settle_previous_attempt(journal.name)
         config=read(self.state/'konfiguration.json')
         require_local_print_ownership(owner)
         from mkv2.control_plane.maintenance import MachineMaintenanceBarrier

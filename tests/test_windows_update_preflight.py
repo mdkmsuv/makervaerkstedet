@@ -179,6 +179,30 @@ foreach($entry in (Get-Content -LiteralPath $args[0] -Raw|ConvertFrom-Json)){
         result = self.run_preflight()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_setup_shortcuts_use_a_stable_working_directory_and_pass_ownership_checks(self):
+        self.prepare_legacy_artifacts()
+        harness = self.root / 'create-installed-shortcuts.ps1'
+        harness.write_text(r'''param($Source,$installedRoot,$PublicRoot)
+$ErrorActionPreference='Stop'
+$env:Public=$PublicRoot; $TeacherPort=8780; $teacherAddress='127.0.0.1'
+$tokens=$null; $errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$tokens,[ref]$errors)
+$loop=$ast.Find({param($n) $n -is [Management.Automation.Language.ForEachStatementAst] -and
+    $n.Condition.Extent.Text.Contains('Elevhub skoleadmin.lnk')},$true)
+Invoke-Expression $loop.Extent.Text
+$shell=New-Object -ComObject WScript.Shell
+foreach($file in Get-ChildItem (Join-Path $PublicRoot 'Desktop') -Filter '*.lnk'){
+    $link=$shell.CreateShortcut($file.FullName)
+    if($link.WorkingDirectory -ine [Environment]::SystemDirectory){throw "Unstable shortcut: $file"}
+}
+''', encoding='utf-8-sig')
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                                 '-File', str(harness), str(ROOT / 'deployment/school-setup/Setup-School.ps1'),
+                                 str(self.installed), str(self.root / 'Public')], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_preflight()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_legacy_partial_or_foreign_exports_and_missing_shortcut_are_refused(self):
         matching = self.prepare_legacy_artifacts()
         original = matching.read_text(encoding='utf-8')

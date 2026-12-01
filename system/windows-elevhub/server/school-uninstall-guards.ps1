@@ -6,7 +6,7 @@ function Assert-PlainPath([string]$Path) {
         $item=if ($item -is [IO.DirectoryInfo]) { $item.Parent } else { $item.Directory }
     }
 }
-function Get-OwnedShortcut([string]$Path, [string]$Target, [string]$WorkingDirectory, [string]$Arguments = '', [string[]]$CompatibleArguments = @()) {
+function Get-OwnedShortcut([string]$Path, [string]$Target, [string[]]$WorkingDirectory, [string]$Arguments = '', [string[]]$CompatibleArguments = @()) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
     Assert-PlainPath $Path
     $shell=New-Object -ComObject WScript.Shell
@@ -18,7 +18,7 @@ function Get-OwnedShortcut([string]$Path, [string]$Target, [string]$WorkingDirec
     # Callers may enumerate exact arguments written by an older installer.
     # This never relaxes target/working-directory ownership or parses arbitrary switches.
     $argumentMatches = $shortcut.Arguments -eq $Arguments -or $CompatibleArguments -contains [string]$shortcut.Arguments
-    if (-not $targetMatches -or $shortcut.WorkingDirectory -ne $WorkingDirectory -or -not $argumentMatches) {
+    if (-not $targetMatches -or $shortcut.WorkingDirectory -notin $WorkingDirectory -or -not $argumentMatches) {
         throw "Genvejen er ændret eksternt; intet fjernes: $Path"
     }
     return $true

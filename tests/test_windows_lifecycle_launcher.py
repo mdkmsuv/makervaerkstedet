@@ -7,9 +7,11 @@ import os
 """Program/pause invariants using synthetic files and an explicit fake OS edge."""
 import importlib.util
 import base64
+import errno
 import hashlib
 import json
 from pathlib import Path
+import stat
 import tempfile
 import unittest
 import uuid
@@ -57,6 +59,31 @@ class LifecycleTests(unittest.TestCase):
         (self.package/'main.py').write_bytes(b'new program')
         self.data=self.root/'projects.sqlite3';self.data.write_bytes(b'original project and queue bytes')
         self.journal=self.root/'journals'/str(uuid.uuid4())
+    def test_school_admin_check_happens_before_stopping_or_creating_a_journal(self):
+        native=life.NativeWindows.__new__(life.NativeWindows)
+        native.program=self.program
+        native.state=self.root/'state'
+        with patch('app.server_update_preflight.school_admin_open',return_value=True):
+            with self.assertRaisesRegex(ValueError,'Luk Elevhub skoleadmin'):
+                life.update_server(self.package,self.program,self.journal,native)
+        self.assertFalse(self.journal.exists())
+        self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
+
+    def test_late_program_lock_is_reported_as_restored_after_services_return(self):
+        native=FakeOS(self.data)
+        rename=Path.rename
+        def lock_program(path,target):
+            if path==self.program:
+                raise PermissionError('synthetic program lock')
+            return rename(path,target)
+        with patch.object(Path,'rename',lock_program):
+            with self.assertRaises(PermissionError):
+                life.update_server(self.package,self.program,self.journal,native)
+        receipt=life.read(self.journal/'state.json')
+        self.assertEqual(receipt['phase'],'program_restored_paused')
+        self.assertTrue(receipt['hold_released'])
+        self.assertIn('restore_owned',native.events)
+
     def test_restore_simple_uses_installer_payload_for_updater_hook(self):
         native=life.NativeWindows.__new__(life.NativeWindows)
         native.payload=self.root/'payload';native.command=Mock()
@@ -135,6 +162,77 @@ class LifecycleTests(unittest.TestCase):
             life.update_server(self.package,self.program,self.journal,native,expected_files=expected)
         self.assertEqual(native.events,[]);self.assertFalse(self.journal.exists())
         self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
+
+    def test_transient_directory_read_after_copy_does_not_hide_signed_files(self):
+        (self.package/'runtime').mkdir()
+        (self.package/'runtime'/'support.txt').write_text('package file',encoding='ascii')
+        expected=life.tree(self.package)
+        native=FakeOS(self.data)
+        copytree=life.shutil.copytree
+        scandir=os.scandir
+        copied=False
+        interrupted_reads=0
+
+        def copy(source,destination,*args,**kwargs):
+            nonlocal copied
+            result=copytree(source,destination,*args,**kwargs)
+            if source==self.package:copied=True
+            return result
+
+        def scan(path):
+            nonlocal interrupted_reads
+            if copied and Path(path)==self.package/'runtime' and interrupted_reads==0:
+                interrupted_reads+=1
+                raise OSError(errno.EIO,'synthetic storage retry')
+            return scandir(path)
+
+        with patch.object(life.shutil,'copytree',side_effect=copy), patch.object(os,'scandir',side_effect=scan):
+            result=life.update_server(self.package,self.program,self.journal,native,expected_files=expected)
+        self.assertEqual(interrupted_reads,1)
+        self.assertEqual(result['status'],'complete_paused')
+        self.assertEqual((self.program/'runtime'/'support.txt').read_text(encoding='ascii'),'package file')
+
+    def test_persistent_directory_read_error_cannot_form_a_partial_program_inventory(self):
+        (self.package/'runtime').mkdir()
+        scandir=os.scandir
+
+        def scan(path):
+            if Path(path)==self.package/'runtime':raise OSError(errno.EIO,'synthetic storage failure')
+            return scandir(path)
+
+        with patch.object(os,'scandir',side_effect=scan), self.assertRaises(OSError):
+            life.tree(self.package)
+
+    def test_transient_metadata_read_can_complete_inventory(self):
+        path=self.package/'main.py'
+        expected=life.tree(self.package)
+        original_stat=Path.stat
+        reads=0
+
+        def read_metadata(entry, *, follow_symlinks=True):
+            nonlocal reads
+            if entry==path and not follow_symlinks:
+                reads+=1
+                if reads==1:raise OSError(errno.EIO,'synthetic metadata retry')
+            return original_stat(entry,follow_symlinks=follow_symlinks)
+
+        with patch.object(Path,'stat',read_metadata):
+            self.assertEqual(life.tree(self.package),expected)
+        self.assertEqual(reads,2)
+
+    @unittest.skipUnless(hasattr(stat,'IO_REPARSE_TAG_MOUNT_POINT'),'Windows junction metadata required')
+    def test_inventory_refuses_junction_from_no_follow_metadata(self):
+        directory=self.package/'runtime'
+        directory.mkdir()
+        original_stat=Path.stat
+        junction=Mock(st_mode=stat.S_IFDIR,st_reparse_tag=stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+        def read_metadata(entry, *, follow_symlinks=True):
+            if entry==directory and not follow_symlinks:return junction
+            return original_stat(entry,follow_symlinks=follow_symlinks)
+
+        with patch.object(Path,'stat',read_metadata), self.assertRaisesRegex(life.LifecycleError,'linked_path_rejected'):
+            life.tree(self.package)
 
     def test_changed_backup_never_overwrites_program(self):
         backup=self.root/'backup';expected=life.backup_program(self.program,backup);(backup/'main.py').write_bytes(b'tampered')
@@ -260,7 +358,8 @@ class BuilderInputTests(unittest.TestCase):
         compiler=self.root/'compiler';compiler.mkdir();(compiler/'ISCC.exe').write_bytes(b'synthetic compiler; never executed')
         package=self.root/'package';package.mkdir();self.package=package
         required={'runtime/python.exe','runtime/python314.dll','runtime/python314.zip','runtime/python314._pth','elevhub-package.json','school-package.json','makerspace-release.json','integrity.json','CREDITS.md','server/install.ps1','server/public-apt-cache-acl.ps1','server/verify.py','deployment/school-setup/Setup-School.ps1','deployment/school-setup/enrollment.py','hub/konfiguration.windows.json','hub/simple_updates.py','app/simple_release.py'}
-        required |= {'server/server-update.ps1','server/server_update_worker.py','server/server-update-lifecycle.ps1','hub/server_update.py','hub/web/server-update.js'}
+        required |= {'app/server_update_preflight.py','server/server-update.ps1','server/server_update_worker.py','server/server-update-lifecycle.ps1','hub/server_update.py','hub/web/server-update.js'}
+        required |= {'runtime/Lib/site-packages/psutil/__init__.py','runtime/Lib/site-packages/psutil/_psutil_windows.pyd'}
         from app.laser_station_install import REQUIRED as station_required
         required |= station_required | {'deployment/school-setup/Setup-LaserStation.ps1'}
         for name in required:
@@ -269,7 +368,12 @@ class BuilderInputTests(unittest.TestCase):
         # Keep the real model3d receipt and all hash-bound runtime assets intact.
         receipt=source_path('web/vendor/model3d-vendor-manifest.json', ROOT)
         model3d=json.loads(receipt.read_text(encoding='utf-8'))
-        names=[Path('web/vendor/model3d-vendor-manifest.json'),Path('web/assets/model3d/Metrophobic-Regular.ttf')]
+        fonts=model3d.get('text',{}).get('fonts')
+        names=[Path('web/vendor/model3d-vendor-manifest.json')]
+        if fonts:
+            names += [Path('web/assets/model3d/font-provenance.json')]
+            names += [Path('web/assets/model3d')/record['file'] for record in fonts.values()]
+        else:names.append(Path('web/assets/model3d/Metrophobic-Regular.ttf'))
         names += [Path('web/vendor')/name for name in model3d['outputs']]
         names += [Path('web/assets/licenses/model3d')/name for name in model3d['license_sha256']]
         for name in names:

@@ -258,6 +258,74 @@ class ServerUpdateWorkerTests(unittest.TestCase):
         self.assertEqual(self.worker.finish(None)['state'],'failed')
         self.assertTrue(Path(plan['exe']).exists())
 
+    def test_released_hold_before_program_swap_allows_a_new_search(self):
+        plan,_=self.prepare()
+        journal=self.data/'installer-updates'/plan['command_id']
+        state=journal/'state.json'
+        self.write(state,{'phase':'pause_held','operation_id':journal.name})
+        self.assertEqual(self.worker.finish(None)['state'],'interrupted')
+        self.write(state,{'phase':'pause_held','operation_id':journal.name,'hold_released':True})
+        self.request('check')
+        result=self.worker.check()
+        self.assertEqual(result['state'],'failed')
+        self.assertEqual(result['code'],'installer_failed')
+        self.assertTrue(Path(plan['exe']).exists())
+        self.request('check')
+        self.assertEqual(self.worker.check()['state'],'available')
+
+    def test_open_school_admin_prevents_download_and_preserves_reason(self):
+        state=self.check()
+        self.request('install',state['candidate']['manifest_sha256'])
+        with patch.object(self.module,'school_admin_open',return_value=True):
+            with self.assertRaisesRegex(ValueError,'school_admin_open'):
+                self.worker.prepare()
+        self.worker.fail('school_admin_open')
+        self.assertEqual(self.worker.fail()['code'],'school_admin_open')
+        self.assertFalse((self.store/'operation.json').exists())
+        self.assertFalse(any(url.endswith('.exe') for url in self.requests))
+
+    def test_direct_installer_cannot_supersede_a_live_or_unverified_panel_attempt(self):
+        plan,_=self.prepare()
+        other=str(uuid.uuid4())
+        self.worker.settle_previous_attempt(plan['command_id'])
+        with self.assertRaisesRegex(ValueError,'operation_unresolved'):
+            self.worker.settle_previous_attempt(other)
+        self.assertEqual(self.worker.finish(None)['state'],'interrupted')
+        with self.assertRaisesRegex(ValueError,'operation_unresolved'):
+            self.worker.settle_previous_attempt(other)
+        folder=self.data/'installer-updates'/plan['command_id']
+        self.write(folder/'state.json',{'phase':'program_restored_paused','operation_id':folder.name,'hold_released':True})
+        self.worker.settle_previous_attempt(other)
+        self.assertEqual(self.worker.status()['state'],'failed')
+        self.assertFalse(self.worker.unfinished())
+
+    def test_before_replace_needs_exact_old_tree_and_released_hold_to_reconcile(self):
+        plan,_=self.prepare()
+        folder=self.data/'installer-updates'/plan['command_id']
+        parked=self.program.with_name(self.program.name+'.previous-'+plan['command_id'])
+        inventory={file.relative_to(self.program).as_posix():hashlib.sha256(file.read_bytes()).hexdigest()
+                   for file in self.program.rglob('*') if file.is_file()}
+        journal={'operation_id':folder.name,'phase':'before_replace','program':str(self.program),
+                 'parked':str(parked),'program_backup':inventory,'hold_released':False}
+        self.write(folder/'state.json',journal)
+        self.assertEqual(self.worker.finish(None)['state'],'interrupted')
+        journal['hold_released']=True
+        self.write(folder/'state.json',journal)
+        parked.mkdir()
+        self.assertEqual(self.worker.finish(None)['state'],'interrupted')
+        parked.rmdir()
+        extra=self.program/'unexpected';extra.write_bytes(b'changed')
+        self.assertEqual(self.worker.finish(None)['state'],'interrupted')
+        extra.unlink()
+        original=self.program/'hub/konfiguration.windows.json'
+        old=original.read_bytes()
+        original.write_bytes(old+b' ')
+        self.assertEqual(self.worker.finish(None)['state'],'interrupted')
+        original.write_bytes(old)
+        self.request('check')
+        self.assertEqual(self.worker.check()['state'],'failed')
+        self.assertEqual(self.check()['state'],'available')
+
     def test_pre_operation_id_installer_is_rejected(self):
         self.manifest['version']='2.1.0-20261117.3';self.manifest['artifacts'][0]['version']=self.manifest['version'];self.configure_release()
         self.request('check')

@@ -7,6 +7,10 @@
   const storage = 'makervaerkstedet.server-update.v1';
   const states = new Set(['idle','checking','available','current','downloading','verifying','installing','succeeded','failed','interrupted']);
   const running = new Set(['checking','downloading','verifying','installing']);
+  const installation = new Set(['downloading','verifying','installing']);
+  const schoolAdminHelp = 'Luk Elevhub skoleadmin på hovedserveren, og prøv igen. Eleverne har stadig adgang til serveren.';
+  const waitingForServer = 'Forbindelsen til hovedserveren er afbrudt. Opdateringen kan stadig køre. Henter status igen automatisk …';
+  const unavailable = error => [502,503,504].includes(error.status) || error.status === undefined && error.message !== 'invalid_response';
   const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
   const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
   const version = value => typeof value === 'string' && value.length > 0 && value.length <= 200;
@@ -49,6 +53,7 @@
     try {
       const response=await fetch(path,{cache:'no-store',credentials:'same-origin',redirect:'error',signal:controller.signal,
         ...(body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})});
+      if ([502,503,504].includes(response.status)) throw Object.assign(Error('server_unavailable'),{status:response.status});
       const text=await response.text();
       let value;try { if (text.length > 65536) throw Error();value=JSON.parse(text); } catch { throw Error('invalid_response'); }
       if (!response.ok) { const e=Error(typeof value.error === 'string' ? value.error : 'request_refused');e.status=response.status;throw e; }
@@ -59,6 +64,10 @@
     return data?.candidate?.version || (tracking?.command_id === data?.command_id ? tracking.target_version : null);
   }
   function success() { return data?.state === 'succeeded' && !!targetVersion() && data.installed_version === targetVersion(); }
+  function waitingForUpdate() {
+    return installation.has(data?.state) || pending?.path === endpoint+'/install'
+      || Boolean(tracking && !tracking.settled && (!data || tracking.command_id !== data.command_id));
+  }
   function canInstall() {
     return active && !busy && !pending && !stale && data?.available && data.state === 'available'
       && data.candidate && version(data.installed_version) && data.candidate.version !== data.installed_version;
@@ -81,26 +90,42 @@
     $('server-update-installed').textContent=data?.installed_version || 'Ukendt';
     $('server-update-candidate').hidden=!data?.candidate;
     $('server-update-candidate').textContent=data?.candidate ? 'Kontrolleret udgivelse: '+data.candidate.version : '';
+    const schoolAdminOpen=data?.state === 'failed' && data.code === 'school_admin_open';
     let status='Søg efter en serveropdatering, når du vil kontrollere nye udgivelser.';
     if (data) status=({idle:status,checking:'Søger efter en serveropdatering …',available:'En nyere kontrolleret serverversion er tilgængelig.',
       current:'Serveren har den seneste kontrollerede version.',downloading:'Henter opdateringen …',verifying:'Kontrollerer opdateringen …',
       installing:'Installerer opdateringen. Serverprogrammet genstarter; forbindelsen kan forsvinde midlertidigt.',
       succeeded:success()?'Hovedserveren er opdateret til '+targetVersion()+'.':'Resultatet er ikke afklaret: den installerede version matcher ikke opdateringen.',
-      failed:'Serveropdateringen blev ikke gennemført.',interrupted:'Resultatet er ikke afklaret. Afklar opdateringen undersøger kun det tidligere forløb; installeren startes ikke igen. Kontakt IT, hvis resultatet fortsat er uafklaret.'})[data.state];
+      failed:schoolAdminOpen?'Serveropdateringen blev ikke startet.':'Serveropdateringen blev ikke gennemført.',interrupted:'Resultatet er ikke afklaret. Afklar opdateringen undersøger kun det tidligere forløb; installeren startes ikke igen. Kontakt IT, hvis resultatet fortsat er uafklaret.'})[data.state];
     if (data && !data.available) status='Serveropdatering fra panelet er ikke tilgængelig på denne installation.';
     if (data?.state === 'available' && !version(data.installed_version)) status='Den installerede serverversion er ukendt. Hent serverstatus, eller kontakt IT, før du opdaterer.';
     if (notice) status=notice;
     if (pending) status='Svaret mangler. Opdateringen kan være bestilt. Afklar samme anmodning før en ny bestilling.';
-    if (disconnected) status=tracking || data && ['downloading','verifying','installing'].includes(data.state)
-      ? 'Forbindelsen til serveren er afbrudt. Opdateringen kan stadig køre. Henter status igen automatisk …'
+    if (disconnected) status=waitingForUpdate()
+      ? waitingForServer
       : 'Forbindelsen til serveren mangler. Hent serverstatus igen.';
     if (authLost) status='Log ind igen for at se opdateringens resultat. En igangværende opdatering fortsætter.';
     $('server-update-status').textContent=status;
-    const failure=data?.state === 'failed' ? 'Opdateringen kunne ikke gennemføres. Hent serverstatus, før du søger efter en ny opdatering.' : '';
+    const failure=schoolAdminOpen && !stale ? schoolAdminHelp
+      : data?.state === 'failed' ? 'Opdateringen kunne ikke gennemføres. Hent serverstatus, før du søger efter en ny opdatering.' : '';
     $('server-update-error').textContent=error || failure;
     $('server-update-error').hidden=!(error || failure);
     $('server-update-status').classList.toggle('confirmed',success() && !stale && !pending);
-    const progress=data?.state === 'downloading' && data.total_bytes > 0 && data.downloaded_bytes <= data.total_bytes;
+    const overview=$('server-update-overview');
+    let summary='';
+    if (disconnected && waitingForUpdate()) summary=waitingForServer;
+    else if (!stale && !authLost) {
+      if (installation.has(data?.state)) summary={
+        downloading:'Hovedserveren henter opdateringen …',
+        verifying:'Hovedserveren kontrollerer opdateringen …',
+        installing:'Hovedserveren installerer opdateringen. Lærerpanelet kan kortvarigt miste forbindelsen.'
+      }[data.state];
+      else if (schoolAdminOpen) summary=status+' '+schoolAdminHelp;
+      else if (tracking?.command_id === data?.command_id && ['succeeded','failed','interrupted'].includes(data?.state)) summary=status;
+    }
+    if (overview.textContent !== summary) overview.textContent=summary;
+    overview.hidden=!summary;
+    const progress=!stale && data?.state === 'downloading' && data.total_bytes > 0 && data.downloaded_bytes <= data.total_bytes;
     $('server-update-download').hidden=!progress;
     if (progress) {
       $('server-update-progress').max=data.total_bytes;$('server-update-progress').value=data.downloaded_bytes;
@@ -138,14 +163,20 @@
         pending=null;
       }
       data=next;stale=false;authLost=false;disconnected=false;if (!preserveError) error='';notice='';
-      if (uuid(next.command_id) && next.candidate && ['downloading','verifying','installing','succeeded','failed','interrupted'].includes(next.state))
+      if (uuid(next.command_id) && next.candidate && installation.has(next.state))
         tracking={command_id:next.command_id,target_version:next.candidate.version};
+      if (tracking?.command_id === next.command_id && ['succeeded','failed','interrupted'].includes(next.state))
+        tracking.settled=true;
       persist();render();
     } catch (e) {
       if (!active || run !== epoch) return;
       stale=true;
       if (e.status === 401) unauthorized();
-      else { disconnected=e.status === undefined && e.message !== 'invalid_response';error=e.message === 'invalid_response' ? 'Serverstatus kunne ikke læses. Hent status igen; der startes ingen ny opdatering.' : e.status ? 'Serverstatus kunne ikke hentes. Prøv at hente status igen.' : '';render(); }
+      else {
+        disconnected=unavailable(e);
+        error=disconnected ? '' : e.message === 'invalid_response' ? 'Serverstatus kunne ikke læses. Hent status igen; der startes ingen ny opdatering.' : 'Serverstatus kunne ikke hentes. Prøv at hente status igen.';
+        render();
+      }
     } finally { reading=false;readController=null;sync();schedule(); }
   }
   async function send(command) {
@@ -192,6 +223,7 @@
     closeConfirmation();$('server-update-status').tabIndex=-1;$('server-update-status').focus();void send(command);
   };
   window.ServerUpdate={
+    reconnectMessage(error){return waitingForUpdate() && unavailable(error) ? waitingForServer : '';},
     start(){if (active) return;active=true;epoch++;authLost=false;render();void refresh();},
     stop(){active=false;epoch++;clearTimeout(timer);readController?.abort();if ($('server-update-confirm').open) closeConfirmation();sync();},
     onAuthFailure(callback){authFailure=callback;}

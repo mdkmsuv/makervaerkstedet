@@ -25,6 +25,7 @@ if not (PROGRAM/'app/simple_release.py').is_file():
 else:
     sys.path[:0] = [str(PROGRAM), str(PROGRAM/'hub')]
 from app.simple_release import REPOSITORY, verify_manifest, verify_artifact, artifact_url
+from app.server_update_preflight import school_admin_open
 from release_feed import open_github, plain, strict_json
 
 HASH = re.compile(r'[a-f0-9]{64}')
@@ -202,6 +203,7 @@ class Worker:
         require(manifest['_manifest_sha256']==command['manifest_sha256'],'selected_release_changed')
         installed=self.installed_version()
         require(version(manifest['version'])>version(installed),'server_already_current')
+        require(not school_admin_open(self.program),'school_admin_open')
         directory=plain(self.store/'downloads'/command['command_id']);directory.mkdir(parents=True,exist_ok=False)
         artifact=manifest['artifacts'][0];exe=directory/artifact['name']
         self.save(state='downloading',command_id=command['command_id'],code=None,total_bytes=artifact['size'],downloaded_bytes=0,queues_paused=None)
@@ -250,6 +252,38 @@ class Worker:
         write(self.store/'operation.json',operation)
         return self.save(**outcome)
 
+    def unchanged_before_replace(self,journal,operation):
+        if not journal or journal.get('phase')!='before_replace' or journal.get('hold_released') is not True:
+            return False
+        parked=self.program.with_name(self.program.name+'.previous-'+operation['command_id'])
+        expected=journal.get('program_backup')
+        if (journal.get('program')!=str(self.program) or journal.get('parked')!=str(parked)
+                or os.path.lexists(parked) or not isinstance(expected,dict) or not expected):
+            return False
+        # Enumerate actual files. Never open a path taken from a rollback journal.
+        checked=0
+        def scan_error(error):
+            raise error
+        for folder,dirs,files in os.walk(self.program,onerror=scan_error):
+            for name in dirs:
+                plain(Path(folder)/name)
+            for name in files:
+                file=Path(folder)/name
+                relative=file.relative_to(self.program).as_posix()
+                if relative not in expected or file_hash(file)!=expected[relative]:
+                    return False
+                checked+=1
+        return checked==len(expected)
+
+    def settle_previous_attempt(self,current_id):
+        operation=read(self.store/'operation.json')
+        if 'outcome' in operation or operation['command_id']==current_id:
+            return
+        state=self.status()
+        require(state['state']=='interrupted' and state['command_id']==operation['command_id'],
+                'operation_unresolved')
+        require(self.finish(None)['state'] in ('succeeded','failed'),'operation_unresolved')
+
     def finish(self,exit_code):
         operation=read(self.store/'operation.json')
         require(self.status()['command_id']==operation['command_id'],'operation_changed')
@@ -261,11 +295,14 @@ class Worker:
             require(journal is None or journal.get('operation_id')==operation['command_id'],'installer_completion_unconfirmed')
             require(self.protected()==operation['protected'],'protected_data_changed')
             if installed==operation['previous_version']:
-                rolled_back=journal and journal.get('phase') in {'program_restored_paused','pause_incomplete_no_stop'} and journal.get('hold_released') is True
+                # A failure during staging retains pause_held. The installer
+                # records hold_released only after restoring the old tasks.
+                rolled_back=journal and journal.get('phase') in {'pause_held','program_restored_paused','pause_incomplete_no_stop'} and journal.get('hold_released') is True
                 # A known terminated EXE that never created a journal failed its
                 # preflight. An unknown interrupted EXE is never inferred safe.
                 stopped_before_start=journal is None and exit_code is not None and exit_code!=0
-                require(rolled_back or stopped_before_start,'installer_completion_unconfirmed')
+                require(rolled_back or stopped_before_start or self.unchanged_before_replace(journal,operation),
+                        'installer_completion_unconfirmed')
                 require(self.health_check(installed) is True,'server_health_unconfirmed')
                 return self.terminal(operation,state='failed',installed_version=installed,code='installer_failed',queues_paused=self.paused())
             require(installed==operation['version'],'installed_version_mismatch')
@@ -280,6 +317,9 @@ class Worker:
         return self.terminal(operation,state='succeeded',installed_version=installed,code=cleanup,queues_paused=self.paused())
 
     def fail(self,code='worker_failed'):
+        status=self.status()
+        if code=='worker_failed' and status['state']=='failed' and status.get('code') in ('school_admin_open','school_admin_check_unavailable'):
+            return status
         operation_path=self.store/'operation.json'
         if operation_path.exists():
             operation=read(operation_path)
@@ -290,7 +330,7 @@ class Worker:
                  'protected_data_changed','server_health_unconfirmed','completion_unconfirmed','worker_failed',
                  'invalid_signature','release_replay_rejected','release_sequence_changed','selected_release_changed',
                  'artifact_hash_mismatch','artifact_size_mismatch','server_already_current','release_tag_mismatch',
-                 'server_version_changed','installer_too_old'}
+                 'server_version_changed','installer_too_old','school_admin_open','school_admin_check_unavailable'}
         return self.save(state='failed',code=code if code in allowed else 'worker_failed',queues_paused=self.paused())
 
 

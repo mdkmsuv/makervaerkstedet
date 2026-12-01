@@ -230,7 +230,13 @@ async function start() {
     }
     else if (!s.kode_valgt) vis(s.lokal ? 'opsaet' : 'ikke-valgt');
     else { vis('login'); $('login-kode').focus(); }
-  } catch { vis('indlaeser'); $('indlaeser').textContent = 'Serveren svarer ikke lige nu. Genindlæs siden om lidt.'; }
+  } catch (error) {
+    if (g !== generation) return;
+    vis('indlaeser');
+    const reconnect=window.ServerUpdate?.reconnectMessage(error);
+    $('indlaeser').textContent=reconnect || 'Serveren svarer ikke lige nu. Genindlæs siden om lidt.';
+    if (reconnect) timer=setTimeout(start,3000);
+  }
 }
 for (const prefix of ['login', 'opsaet']) $(prefix + '-form').addEventListener('submit', async e => {
   e.preventDefault();

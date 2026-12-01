@@ -45,6 +45,7 @@ if($env:MODE -like 'school-shortcut-*') {
   $shortcut=$shell.CreateShortcut($shortcutPath)
   $shortcut.TargetPath=Join-Path $InstallRoot 'deployment\school-setup\Open-ControlPanel.cmd'
   $shortcut.WorkingDirectory=$InstallRoot
+  if($env:MODE -like 'school-shortcut-new*'){$shortcut.WorkingDirectory=[Environment]::SystemDirectory}
   $shortcut.Arguments='-Port 8780 -Address ' + $fixtureTeacherAddress
   if($env:MODE -like '*-old*'){$shortcut.Arguments='-Port 8780'}
   if($env:MODE -like '*-wrong-address'){$shortcut.Arguments='-Port 8780 -Address 192.0.2.99'}

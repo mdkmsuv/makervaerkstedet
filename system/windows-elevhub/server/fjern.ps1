@@ -215,7 +215,7 @@ if (Test-Path -LiteralPath $schoolPath -PathType Leaf) {
         $compatibleShortcutArguments = if ($item.ContainsKey('CompatibleArguments')) { @($item.CompatibleArguments) } else { @() }
         foreach ($shortcutName in (Get-TaskShortcutNames $item.Name)) {
             $path=Join-Path $desktop $shortcutName
-            if (Get-OwnedShortcut $path $item.Target $InstallRoot $expectedShortcutArguments -CompatibleArguments $compatibleShortcutArguments) { $schoolShortcuts+= $path }
+            if (Get-OwnedShortcut $path $item.Target @($InstallRoot,[Environment]::SystemDirectory) $expectedShortcutArguments -CompatibleArguments $compatibleShortcutArguments) { $schoolShortcuts+= $path }
         }
     }
     if ($school.role -eq 'makerspace') {
