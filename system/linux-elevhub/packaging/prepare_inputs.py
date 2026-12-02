@@ -14,9 +14,9 @@ _model3d_gate=build_gate('3dprint')
 validate_model3d_bundle=_model3d_gate.validate_model3d_bundle
 MODEL3D_OUTPUTS=_model3d_gate.MODEL3D_OUTPUTS
 
-CORE_VERSION = "2.1.0~20261201.3"
+CORE_VERSION = "2.1.0~20261202.1"
 MATCHBOX_VERSION = "1.2.2+git20200512+guard.20261201.1"
-UPDATER_VERSION = "1.1.0~20261115.2"
+UPDATER_VERSION = "1.1.0~20261202.1"
 SCRATCH_RECEIPT_SHA256 = "e6526962d7114eb8547b527c41cbed348f1cc8fb8c4d44c635dfb8cb0aa00677"
 
 SPECS = {
@@ -206,7 +206,7 @@ def main():
             for p in sorted(assets.iterdir()):
                 if p.is_file() and not p.name.startswith(("workshop-data-", "workshop-circuit-")):
                     add(p, "usr/local/share/elevhub/assets/" + p.name)
-            for name in ("start.html.j2", "kiosk-session.j2", "elevhub-lokal.service.j2", "elevhub-design.service.j2", "elevhub-svg-library.service.j2", "project-workshops.json.j2", "chromium-politik.json.j2", "elevhub-regler.service.j2", "elevhub-webproxy.service.j2"):
+            for name in ("start.html.j2", "kiosk-session.j2", "elevhub-lokal.service.j2", "elevhub-design.service.j2", "elevhub-svg-library.service.j2", "project-workshops.json.j2", "chromium-politik.json.j2", "elevhub-regler.service.j2", "elevhub-webproxy.service.j2", "squid.conf.j2", "url-aaben.json.j2", "url-lukket.json.j2"):
                 source = args.session_template if name == "kiosk-session.j2" and args.session_template else kiosk / "templates" / name
                 add(source, "usr/share/makervaerkstedet/templates/" + name)
             for name in ("CREDITS.md", "LICENSE-SCOPE.md", "LICENSE"):

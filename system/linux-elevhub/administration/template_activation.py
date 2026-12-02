@@ -14,6 +14,7 @@ import re
 import secrets
 import shlex
 import socket
+import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
@@ -32,6 +33,15 @@ TEMPLATES = {"start.html.j2": ("usr/local/share/elevhub/start.html", 0o644),
     "elevhub-svg-library.service.j2": ("etc/systemd/system/elevhub-svg-library.service", 0o644),
     "project-workshops.json.j2": ("etc/elevhub/project-workshops.json", 0o644),
     "chromium-politik.json.j2": ("etc/chromium/policies/managed/elevhub.json", 0o644)}
+# The teacher's rules on an enrolled computer. The Ansible role writes the same
+# targets on the computers it manages; those files are never taken over here.
+NETWORK = {"url-aaben.json.j2": ("etc/elevhub/url-aaben.json", 0o644),
+    "url-lukket.json.j2": ("etc/elevhub/url-lukket.json", 0o644),
+    "squid.conf.j2": ("etc/elevhub/squid.conf", 0o644),
+    "elevhub-webproxy.service.j2": ("etc/systemd/system/elevhub-webproxy.service", 0o644),
+    "elevhub-regler.service.j2": ("etc/systemd/system/elevhub-regler.service", 0o644)}
+PROXY_POLICY = "etc/elevhub/webproxy-policy.conf"
+BROWSER_POLICY = "chromium-politik.json.j2"
 APP_URLS = {"projekter":"http://127.0.0.1:8791/", "scratch":"http://127.0.0.1:8792/",
     "microbit":"http://127.0.0.1:8797/", "laser":"http://127.0.0.1:8795/",
     "folie":"http://127.0.0.1:8796/", "3dprint":"http://127.0.0.1:8798/"}
@@ -194,6 +204,7 @@ def context(config, root):
         "kiosk_school_name":school,"kiosk_school_logo":appearance['logo_data'],"kiosk_school_font":appearance['font'],"kiosk_bruger":user,"kiosk_lokale_app_urler":urls,
         "kiosk_app_porte":ports,"kiosk_lokale_apps_enabled":True,"kiosk_webproxy_required":webproxy,
         "kiosk_internet_start":"https://www.google.com/imghp?hl=da&safe=active",
+        "kiosk_internet_spaerret":["accounts.google.com"],"kiosk_spaerrede_serverporte":[8765,8766,8767,8780],
         "kiosk_startside_mappe":"/usr/local/share/elevhub", "kiosk_tastatur":keyboard,
         "kiosk_mesa_gl":config.get("mesa_gl",False),"kiosk_web_bluetooth":config.get("web_bluetooth",False),"kiosk_skaerm_output":config.get("screen_output",""),"kiosk_skaerm_mode":config.get("screen_mode",""),
         "kiosk_usikker_test":not ca_available,"kiosk_lokal_design_dest":"/usr/local/lib/elevhub/designvaerksted",
@@ -242,6 +253,40 @@ def bootstrap(root,config,trust):
         "state_root":"/var/lib/makervaerkstedet-updater"}),0o600)
     return True
 
+def network_available(root,templates):
+    """Enrolled, with the firewall and proxy programs, and Debian's own Squid masked.
+
+    The last condition separates our ISO from Ansible-managed computers and keeps
+    the distribution's network-wide listener off port 3128.
+    """
+    squid=root/"etc/systemd/system/squid.service"
+    return ((root/"etc/elevhub/enhed.json").is_file() and (root/"etc/elevhub/ca.pem").is_file()
+        and (root/"usr/sbin/nft").is_file() and (root/"usr/sbin/squid-openssl").is_file()
+        and squid.is_symlink() and os.readlink(squid)=="/dev/null"
+        and all((templates/name).is_file() for name in NETWORK))
+
+def prepare_network(root,templates,environment,config,values,previous_files):
+    """Render the teacher rules, or None when someone else manages any part."""
+    if not values["kiosk_modular_apps"] or not network_available(root,templates):return None
+    closed=context({**config,"webproxy_required":True},root)
+    prepared=[]
+    for name,(target,mode) in NETWORK.items():
+        destination=plain(root/target)
+        data=environment.from_string(protected(templates/name).read_text(encoding="utf-8")).render(**closed).encode()
+        if target.endswith(".json"):json.loads(data)
+        if destination.exists():
+            existing=protected(destination).read_bytes()
+            # Equal bytes also resume a commit that lost its receipt in a crash.
+            if existing!=data and previous_files.get(target)!=hashlib.sha256(existing).hexdigest():return None
+        prepared.append((destination,data,mode))
+    target=TEMPLATES[BROWSER_POLICY][0];policy=plain(root/target)
+    if policy.exists():
+        existing=protected(policy).read_bytes()
+        source=environment.from_string(protected(templates/BROWSER_POLICY).read_text(encoding="utf-8"))
+        if (previous_files.get(target)!=hashlib.sha256(existing).hexdigest()
+                and existing not in {source.render(**item).encode() for item in (values,closed)}):return None
+    return closed,prepared
+
 def activate(root=Path("/")):
     root=protected(root,directory=True)
     templates=protected(root/"usr/share/makervaerkstedet/templates",directory=True)
@@ -256,9 +301,13 @@ def activate(root=Path("/")):
     environment.filters["bool"]=bool
     environment.filters["quote"]=shlex.quote
     environment.filters["to_json"]=lambda v: json.dumps(v,ensure_ascii=True).replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026")
-    prepared=[]
+    prepared=[];stored=config
     previous=root/'var/lib/makervaerkstedet-updater/activation.json'
     previous_files=json.loads(protected(previous,private=True).read_bytes()).get('files',{}) if previous.exists() else {}
+    network=prepare_network(root,templates,environment,config,values,previous_files)
+    if network is not None:
+        values,prepared=network
+        config={**config,"webproxy_required":True}
     for name,(target,mode) in TEMPLATES.items():
         if name=='elevhub-svg-library.service.j2' and not values['kiosk_modular_apps']:
             continue  # The bridge must activate using the installed .2 template set.
@@ -266,7 +315,7 @@ def activate(root=Path("/")):
         source=protected(templates/name).read_text(encoding="utf-8")
         if name=='chromium-politik.json.j2' and destination.exists():
             existing=protected(destination).read_bytes()
-            owned=previous_files.get(target)==hashlib.sha256(existing).hexdigest()
+            owned=network is not None or previous_files.get(target)==hashlib.sha256(existing).hexdigest()
             if not owned and values['kiosk_modular_apps']:
                 legacy=environment.from_string(source).render(**{**values,'kiosk_modular_apps':False})
                 owned=json.loads(existing)==json.loads(legacy)
@@ -306,20 +355,32 @@ def activate(root=Path("/")):
     # The browser policy reads this same map. Migrate program-owned URLs while
     # retaining the school's identity, preferences and project paths.
     migrated={**config,"lokale_app_urler":values["kiosk_lokale_app_urler"]}
-    if not config_path.exists() or migrated!=config:atomic(config_path,json_bytes(migrated),0o644)
+    if not config_path.exists() or migrated!=stored:atomic(config_path,json_bytes(migrated),0o644)
+    if network is not None and not plain(root/PROXY_POLICY).exists():
+        # Closed until the rules service has an authenticated teacher choice.
+        atomic(root/PROXY_POLICY,b"# Ingen autentificeret app-politik endnu.\nhttp_access deny all\n",0o600)
     hashes={}
     for target,data,mode in prepared:
         atomic(target,data,mode)
         hashes[target.relative_to(root).as_posix()]=hashlib.sha256(data).hexdigest()
     paired=bootstrap(root,config,trust)
     atomic(state/"activation.json",json_bytes({"phase":"complete","files":hashes}),0o600)
-    return {"phase":"complete","files":hashes,"paired":paired}
+    return {"phase":"complete","files":hashes,"paired":paired,"network":network is not None}
+
+def start_network(root=Path("/"),run=subprocess.run):
+    """Enable the teacher rules once. Every later boot starts them by itself."""
+    if (root/"etc/systemd/system/multi-user.target.wants/elevhub-regler.service").is_symlink():return
+    for argv in (["daemon-reload"],["enable","elevhub-regler.service"],["start","--no-block","elevhub-regler.service"]):
+        run(["/usr/bin/systemctl",*argv],check=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL)
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root",type=Path,default=Path("/"))
     args=parser.parse_args()
     if os.geteuid()!=0:raise ActivationError("root_required")
-    print(json.dumps(activate(args.root)))
+    result=activate(args.root)
+    # Firstboot follows enrollment in the same boot, also after an interrupted one.
+    if args.root==Path("/") and result["network"]:start_network()
+    print(json.dumps(result))
 
 if __name__=="__main__":main()

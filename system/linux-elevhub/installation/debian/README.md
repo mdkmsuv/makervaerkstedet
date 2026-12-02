@@ -42,6 +42,11 @@ login or storage scheme. Projects remain /home/elev/Projekter. The transition of
 an existing computer (`bootstrap_existing.py`) empties old pupil projects once;
 see OVERGANG-OG-VEDLIGEHOLDELSE.md. Normal apt updates never delete projects.
 
+After enrollment, firstboot prepares the teacher rules on the ISO's nftables and
+squid-openssl and enables `elevhub-regler.service`. It reports the computer to the
+teacher overview. Debian's own Squid stays masked. Without enrollment the rules stay
+off. A computer with its own or Ansible-managed rules is left untouched.
+
 `install_payload.py --payload <path>` only checks payload hashes. Its explicit
 `--apply` option is invoked by Debian Installer on the freshly partitioned target,
 never by the image builder/tests. It installs signed exact package versions,

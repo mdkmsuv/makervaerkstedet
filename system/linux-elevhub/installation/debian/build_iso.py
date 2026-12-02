@@ -28,7 +28,8 @@ _release_spec = importlib.util.spec_from_file_location("_mkv_simple_release", _r
 _release_module = importlib.util.module_from_spec(_release_spec)
 _release_spec.loader.exec_module(_release_module)
 PACKAGES = {package: architecture for package, architecture in _release_module.DEBIAN_COMPONENTS.values()}
-EXTRA_DEBIAN=("openssh-client","libnss3-tools","ca-certificates","console-setup","keyboard-configuration")
+# nftables and squid-openssl carry the teacher rules on an enrolled computer.
+EXTRA_DEBIAN=("nftables","squid-openssl","openssh-client","libnss3-tools","ca-certificates","console-setup","keyboard-configuration")
 
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 

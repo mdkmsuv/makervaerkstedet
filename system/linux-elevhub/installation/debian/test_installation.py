@@ -46,6 +46,10 @@ class Installation(unittest.TestCase):
         validate(base,device,ca,key);validate({**base,"brand":"#1f5a8c","brand_dark":"#143c5e"},device,ca,key)
         for bad in ({"brand":"#1f5a8c"},{"brand_dark":"#143c5e"},{"brand":"#1F5A8C","brand_dark":"#143c5e"},{"brand":"#1f5a8c","brand_dark":None}):
             with self.subTest(bad=bad),self.assertRaises(ValueError):validate({**base,**bad},device,ca,key)
+    def test_iso_recipe_carries_the_teacher_rules_and_masks_the_distribution_proxy(self):
+        self.assertLessEqual({"nftables","squid-openssl"},set(build_iso.recipe_dependencies("python3","base")))
+        source=(HERE/"install_payload.py").read_text()
+        self.assertLess(source.index('"mask","squid.service"'),source.index('"enable",*units'))
     def test_existing_different_identity_is_preserved(self):
         self.extract();self.profile();target=self.root/"etc/elevhub/enhed.json";target.parent.mkdir(parents=True);target.write_text('{"computer":"old","token":"KEEP"}');target.chmod(0o600)
         with patch.object(enroll_device,"validator",self.validator),self.assertRaisesRegex(ValueError,"existing_identity"):enroll_device.apply_profile(self.root)

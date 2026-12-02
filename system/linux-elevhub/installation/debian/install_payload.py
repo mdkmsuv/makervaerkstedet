@@ -129,6 +129,8 @@ def apply(payload,manifest):
     # --root writes boot links only. Never start a service in the installer.
     units=["makervaerkstedet-enroll.service","makervaerkstedet-firstboot.service","makervaerkstedet-apt-update.timer","elevhub-lokal.service","elevhub-design.service"]
     if manifest['schema']==2:units.append('elevhub-svg-library.service')
+    # Debian's Squid would listen on every address. Only our loopback unit may run.
+    command(["/usr/bin/systemctl","--root=/","mask","squid.service"])
     command(["/usr/bin/systemctl","--root=/","enable",*units])
     marker.write_text(json.dumps({"schema":1,"packages":manifest["packages"]})+"\n");marker.chmod(0o600)
 
