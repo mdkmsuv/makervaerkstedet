@@ -12,6 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 import stat
+import subprocess
 import tempfile
 import unittest
 import uuid
@@ -76,12 +77,54 @@ class LifecycleTests(unittest.TestCase):
             if path==self.program:
                 raise PermissionError('synthetic program lock')
             return rename(path,target)
-        with patch.object(Path,'rename',lock_program):
+        with patch.object(Path,'rename',lock_program),patch.object(life.time,'sleep'):
             with self.assertRaises(PermissionError):
                 life.update_server(self.package,self.program,self.journal,native)
         receipt=life.read(self.journal/'state.json')
         self.assertEqual(receipt['phase'],'program_restored_paused')
         self.assertTrue(receipt['hold_released'])
+        self.assertIn('restore_owned',native.events)
+
+    @unittest.skipUnless(os.name=='nt','Windows folder locks')
+    def test_open_program_in_the_folder_is_named_before_anything_is_stopped(self):
+        from app.server_update_preflight import program_folder_users
+        self.assertEqual(program_folder_users(self.program),[])
+        process=subprocess.Popen(['ping.exe','-n','60','127.0.0.1'],cwd=self.program,stdout=subprocess.DEVNULL)
+        try:
+            self.assertIn('ping.exe',[name.lower() for name in program_folder_users(self.program)])
+            native=life.NativeWindows.__new__(life.NativeWindows)
+            native.program=self.program;native.state=self.root/'state'
+            with self.assertRaisesRegex(ValueError,'(?i)programmappe er i brug af: .*ping'):
+                life.update_server(self.package,self.program,self.journal,native)
+        finally:process.kill();process.wait()
+        self.assertFalse(self.journal.exists())
+        self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
+
+    @unittest.skipUnless(os.name=='nt','Windows folder locks')
+    def test_update_waits_for_a_short_real_folder_lock(self):
+        native=FakeOS(self.data)
+        process=subprocess.Popen(['ping.exe','-n','60','127.0.0.1'],cwd=self.program,stdout=subprocess.DEVNULL)
+        def release(_seconds):process.kill();process.wait()
+        try:
+            with patch.object(life.time,'sleep',side_effect=release) as waited:
+                result=life.update_server(self.package,self.program,self.journal,native)
+        finally:process.kill();process.wait()
+        self.assertTrue(waited.called)
+        self.assertEqual(result['status'],'complete_paused')
+        self.assertEqual((self.program/'main.py').read_bytes(),b'new program')
+
+    def test_new_and_parked_program_both_locked_still_leaves_the_old_program(self):
+        native=FakeOS(self.data);rename=Path.rename
+        def lock(path,target):
+            if '.candidate-' in path.name or '.previous-' in path.name:
+                raise PermissionError('synthetic folder lock')
+            return rename(path,target)
+        with patch.object(Path,'rename',lock),patch.object(life.time,'sleep'):
+            with self.assertRaises(PermissionError):
+                life.update_server(self.package,self.program,self.journal,native)
+        self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
+        receipt=life.read(self.journal/'state.json')
+        self.assertEqual(receipt['phase'],'program_restored_paused');self.assertTrue(receipt['hold_released'])
         self.assertIn('restore_owned',native.events)
 
     def test_restore_simple_uses_installer_payload_for_updater_hook(self):

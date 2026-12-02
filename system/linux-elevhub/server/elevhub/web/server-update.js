@@ -9,6 +9,7 @@
   const running = new Set(['checking','downloading','verifying','installing']);
   const installation = new Set(['downloading','verifying','installing']);
   const schoolAdminHelp = 'Luk Elevhub skoleadmin på hovedserveren, og prøv igen. Eleverne har stadig adgang til serveren.';
+  const folderInUseHelp = 'Luk programmer og vinduer på hovedserveren, der er åbnet fra serverens programmappe, fx en kommandoprompt. Tryk derefter på Søg efter serveropdatering. Kan du ikke finde dem, så kontakt IT. Eleverne har stadig adgang til serveren.';
   const waitingForServer = 'Forbindelsen til hovedserveren er afbrudt. Opdateringen kan stadig køre. Henter status igen automatisk …';
   const unavailable = error => [502,503,504].includes(error.status) || error.status === undefined && error.message !== 'invalid_response';
   const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
@@ -91,12 +92,14 @@
     $('server-update-candidate').hidden=!data?.candidate;
     $('server-update-candidate').textContent=data?.candidate ? 'Kontrolleret udgivelse: '+data.candidate.version : '';
     const schoolAdminOpen=data?.state === 'failed' && data.code === 'school_admin_open';
+    const folderInUse=data?.state === 'failed' && data.code === 'program_folder_in_use';
+    const blockedHelp=schoolAdminOpen ? schoolAdminHelp : folderInUse ? folderInUseHelp : '';
     let status='Søg efter en serveropdatering, når du vil kontrollere nye udgivelser.';
     if (data) status=({idle:status,checking:'Søger efter en serveropdatering …',available:'En nyere kontrolleret serverversion er tilgængelig.',
       current:'Serveren har den seneste kontrollerede version.',downloading:'Henter opdateringen …',verifying:'Kontrollerer opdateringen …',
       installing:'Installerer opdateringen. Serverprogrammet genstarter; forbindelsen kan forsvinde midlertidigt.',
       succeeded:success()?'Hovedserveren er opdateret til '+targetVersion()+'.':'Resultatet er ikke afklaret: den installerede version matcher ikke opdateringen.',
-      failed:schoolAdminOpen?'Serveropdateringen blev ikke startet.':'Serveropdateringen blev ikke gennemført.',interrupted:'Resultatet er ikke afklaret. Afklar opdateringen undersøger kun det tidligere forløb; installeren startes ikke igen. Kontakt IT, hvis resultatet fortsat er uafklaret.'})[data.state];
+      failed:blockedHelp?'Serveropdateringen blev ikke startet.':'Serveropdateringen blev ikke gennemført.',interrupted:'Resultatet er ikke afklaret. Afklar opdateringen undersøger kun det tidligere forløb; installeren startes ikke igen. Kontakt IT, hvis resultatet fortsat er uafklaret.'})[data.state];
     if (data && !data.available) status='Serveropdatering fra panelet er ikke tilgængelig på denne installation.';
     if (data?.state === 'available' && !version(data.installed_version)) status='Den installerede serverversion er ukendt. Hent serverstatus, eller kontakt IT, før du opdaterer.';
     if (notice) status=notice;
@@ -106,7 +109,7 @@
       : 'Forbindelsen til serveren mangler. Hent serverstatus igen.';
     if (authLost) status='Log ind igen for at se opdateringens resultat. En igangværende opdatering fortsætter.';
     $('server-update-status').textContent=status;
-    const failure=schoolAdminOpen && !stale ? schoolAdminHelp
+    const failure=blockedHelp && !stale ? blockedHelp
       : data?.state === 'failed' ? 'Opdateringen kunne ikke gennemføres. Hent serverstatus, før du søger efter en ny opdatering.' : '';
     $('server-update-error').textContent=error || failure;
     $('server-update-error').hidden=!(error || failure);
@@ -120,7 +123,7 @@
         verifying:'Hovedserveren kontrollerer opdateringen …',
         installing:'Hovedserveren installerer opdateringen. Lærerpanelet kan kortvarigt miste forbindelsen.'
       }[data.state];
-      else if (schoolAdminOpen) summary=status+' '+schoolAdminHelp;
+      else if (blockedHelp) summary=status+' '+blockedHelp;
       else if (tracking?.command_id === data?.command_id && ['succeeded','failed','interrupted'].includes(data?.state)) summary=status;
     }
     if (overview.textContent !== summary) overview.textContent=summary;

@@ -129,6 +129,17 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       assert.equal(await f.page.locator('#server-update-error').isVisible(),false);assert.equal(f.sent.length,0);
     }finally{await f.context.close();}
   });
+  await check('Locked program folder explains how to retry without claiming a school admin window',async()=>{
+    const f=await fixture();try{
+      await f.activate();await f.available();
+      Object.assign(f.state,{state:'failed',code:'program_folder_in_use',queues_paused:false});await f.refresh();
+      const help=await f.page.locator('#server-update-error').innerText();
+      assert.match(help,/programmappe/);assert.match(help,/Søg efter serveropdatering/);assert.match(help,/kontakt IT/);assert.doesNotMatch(help,/skoleadmin/);
+      assert.match(await f.page.locator('#server-update-status').innerText(),/ikke startet/);
+      assert((await f.page.locator('#server-update-overview').textContent()).includes(help));
+      if(output)await f.page.locator('#server-update-card').screenshot({path:path.join(output,'server-update-folder-in-use.png')});
+    }finally{await f.context.close();}
+  });
   await check('Both teacher overviews follow an installation through an outage and reload',async()=>{
     for (const entry of ['kontrolpanel.html','laerer.html']) {
       const f=await fixture(entry,{width:1366,height:900},{realAuth:true});

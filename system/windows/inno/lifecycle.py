@@ -375,6 +375,27 @@ def note_hold(journal,released):
     """Record whether the update's own queue hold was lifted; the phase is unchanged."""
     state=read(journal/'state.json');state['hold_released']=bool(released);record(journal/'state.json',state)
 
+def rename_when_free(source,target,attempts=15,pause=2.0):
+    """Rename a program folder that another process may hold for a moment.
+
+    Windows refuses the rename while a scanner, an indexer or a process that is
+    still closing uses the folder. Wait up to half a minute before giving up.
+    """
+    for attempt in range(attempts):
+        try:return source.rename(target)
+        except PermissionError:
+            if attempt==attempts-1:raise
+            time.sleep(pause)
+
+
+def folder_users(program):
+    """Best-effort evidence for the journal; it must never disturb the rollback."""
+    try:
+        from app.server_update_preflight import program_folder_users
+        return program_folder_users(program)
+    except Exception:return None
+
+
 def update_server(package, program, journal, native, *, expected_files=None):
     expected_files=tree(package) if expected_files is None else expected_files
     require(tree(package)==expected_files,'source_package_changed')
@@ -408,15 +429,21 @@ def update_server(package, program, journal, native, *, expected_files=None):
         require(not parked.exists(),'parked_program_exists')
         record(journal/'state.json',{'phase':'before_replace','operation_id':operation,'program':str(program),'parked':str(parked),'program_backup':before,'removed_obsolete_files':removed})
         try:
-            program.rename(parked)
-        except PermissionError:
+            rename_when_free(program,parked)
+            try:rename_when_free(stage,program)
+            except BaseException:
+                # The server must never be left without its program folder. If
+                # the old one cannot be moved back, restore its verified copy.
+                try:rename_when_free(parked,program)
+                except OSError:restore_program(program,journal/'program-before',before)
+                raise
+        except OSError:
             # Older workers understand this terminal phase only after services
             # have been restored and the hold has been released below.
-            if not os.path.lexists(parked) and tree(program)==before:
-                record(journal/'state.json',{'phase':'program_restored_paused','operation_id':operation,'program_backup':before})
+            if tree(program)==before:
+                record(journal/'state.json',{'phase':'program_restored_paused','operation_id':operation,'program_backup':before,
+                    'locked_by':folder_users(program)})
             raise
-        try:stage.rename(program)
-        except BaseException:parked.rename(program);raise
         replaced=True
         configure_attempted=True;native.configure_simple(package,journal)
         record(journal/'state.json',{'phase':'program_replaced','operation_id':operation,'program_backup':before})
@@ -493,9 +520,11 @@ class NativeWindows:
             subprocess.run([str(tool),str(protected),'/setowner','*S-1-5-32-544'],check=True,stdout=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
             subprocess.run([str(tool),str(protected),'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F'],check=True,stdout=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
     def preflight_update(self,program,journal):
-        from app.server_update_preflight import school_admin_open
+        from app.server_update_preflight import program_folder_users, school_admin_open
         require(not school_admin_open(program),
                 'Luk Elevhub skoleadmin på hovedserveren, og prøv igen. Serverens tjenester kører fortsat.')
+        users=program_folder_users(program)
+        require(not users,'Serverens programmappe er i brug af: '+', '.join(users)+'. Luk det på hovedserveren, og prøv igen. Serverens tjenester kører fortsat.')
         require(program==self.program and not (program/'control').exists(),'flat_layout_required_explicit_generation_migration')
         owner=read(self.state/'installation-owner.json')
         require(owner.get('state')=='installed' and owner.get('product')=='ElevhubServer'

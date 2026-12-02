@@ -179,7 +179,11 @@ if ($ActiveGeneration) {
     }
     $expectedPids = if ($null -ne $process) { @([int]$process.Id) } else { @($active | ForEach-Object { [int]$_.ProcessId }) }
     Wait-StationReady $urls $config $process $stderr $expectedPids
-    if ($OpenBrowser -and -not $NoBrowser) { Start-Process $urls }
+    if ($OpenBrowser -and -not $NoBrowser) {
+        # The browser outlives the station and would otherwise hold the program folder.
+        Set-Location -LiteralPath ([Environment]::SystemDirectory);[Environment]::CurrentDirectory=[Environment]::SystemDirectory
+        Start-Process $urls
+    }
     } finally {
         Close-GenerationLease -Lease $lease
     }
@@ -211,7 +215,11 @@ if (-not $existing.Count) {
 $url = 'http://127.0.0.1:{0}/' -f $port
 $expectedPids = if ($null -ne $process) { @([int]$process.Id) } else { @($existing | ForEach-Object { [int]$_.ProcessId }) }
 Wait-StationReady $url $config $process $stderr $expectedPids
-if ($OpenBrowser -and -not $NoBrowser) { Start-Process $url }
+if ($OpenBrowser -and -not $NoBrowser) {
+    # The browser outlives the station and would otherwise hold the program folder.
+    Set-Location -LiteralPath ([Environment]::SystemDirectory);[Environment]::CurrentDirectory=[Environment]::SystemDirectory
+    Start-Process $url
+}
 } catch {
     $message = 'Laserstationen kunne ikke åbnes. ' + $_.Exception.Message
     if ($launcherLog) {

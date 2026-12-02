@@ -25,7 +25,7 @@ if not (PROGRAM/'app/simple_release.py').is_file():
 else:
     sys.path[:0] = [str(PROGRAM), str(PROGRAM/'hub')]
 from app.simple_release import REPOSITORY, verify_manifest, verify_artifact, artifact_url
-from app.server_update_preflight import school_admin_open
+from app.server_update_preflight import program_folder_users, school_admin_open
 from release_feed import open_github, plain, strict_json
 
 HASH = re.compile(r'[a-f0-9]{64}')
@@ -204,6 +204,7 @@ class Worker:
         installed=self.installed_version()
         require(version(manifest['version'])>version(installed),'server_already_current')
         require(not school_admin_open(self.program),'school_admin_open')
+        require(not program_folder_users(self.program),'program_folder_in_use')
         directory=plain(self.store/'downloads'/command['command_id']);directory.mkdir(parents=True,exist_ok=False)
         artifact=manifest['artifacts'][0];exe=directory/artifact['name']
         self.save(state='downloading',command_id=command['command_id'],code=None,total_bytes=artifact['size'],downloaded_bytes=0,queues_paused=None)
@@ -318,7 +319,7 @@ class Worker:
 
     def fail(self,code='worker_failed'):
         status=self.status()
-        if code=='worker_failed' and status['state']=='failed' and status.get('code') in ('school_admin_open','school_admin_check_unavailable'):
+        if code=='worker_failed' and status['state']=='failed' and status.get('code') in ('school_admin_open','school_admin_check_unavailable','program_folder_in_use'):
             return status
         operation_path=self.store/'operation.json'
         if operation_path.exists():
@@ -330,7 +331,8 @@ class Worker:
                  'protected_data_changed','server_health_unconfirmed','completion_unconfirmed','worker_failed',
                  'invalid_signature','release_replay_rejected','release_sequence_changed','selected_release_changed',
                  'artifact_hash_mismatch','artifact_size_mismatch','server_already_current','release_tag_mismatch',
-                 'server_version_changed','installer_too_old','school_admin_open','school_admin_check_unavailable'}
+                 'server_version_changed','installer_too_old','school_admin_open','school_admin_check_unavailable',
+                 'program_folder_in_use'}
         return self.save(state='failed',code=code if code in allowed else 'worker_failed',queues_paused=self.paused())
 
 

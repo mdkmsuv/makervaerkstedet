@@ -284,6 +284,17 @@ class ServerUpdateWorkerTests(unittest.TestCase):
         self.assertFalse((self.store/'operation.json').exists())
         self.assertFalse(any(url.endswith('.exe') for url in self.requests))
 
+    def test_program_folder_in_use_prevents_download_and_preserves_reason(self):
+        state=self.check()
+        self.request('install',state['candidate']['manifest_sha256'])
+        with patch.object(self.module,'program_folder_users',return_value=['notepad.exe']):
+            with self.assertRaisesRegex(ValueError,'program_folder_in_use'):
+                self.worker.prepare()
+        self.worker.fail('program_folder_in_use')
+        self.assertEqual(self.worker.fail()['code'],'program_folder_in_use')
+        self.assertFalse((self.store/'operation.json').exists())
+        self.assertFalse(any(url.endswith('.exe') for url in self.requests))
+
     def test_direct_installer_cannot_supersede_a_live_or_unverified_panel_attempt(self):
         plan,_=self.prepare()
         other=str(uuid.uuid4())
