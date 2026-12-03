@@ -125,7 +125,8 @@ sikkerhedsmapperne. Interne bridge-nøgler er beskyttede lokale tjenestenøgler.
 
 Den lokale wrapper gendanner opgavernes kvitterede tilstand, kontrollerer
 forbindelse til tjenesteportene og afslutter først journalen efter
-versions-, fil- og bevaringskontrol. Print- og laserkøerne åbner automatisk efter kontrollen. En portkontrol alene dokumenterer ikke korrekt panel, TLS eller
+versions-, fil- og bevaringskontrol. Print- og laserkøerne åbner automatisk efter kontrollen.
+En portkontrol alene dokumenterer ikke korrekt panel, TLS eller
 fysisk udstyr.
 
 Den installerede kildeopdatering attesteres særskilt i `school-update.json`
@@ -144,8 +145,7 @@ Gem version, kandidatens SHA-256, journal, helbredsresultat og den konkrete
 bevaringskontrol. Upload aldrig journaler, backups eller private skoledata
 som releasefiler.
 
-Gendan kun den tidligere printpause gennem den autentificerede køfunktion
-efter kontrollen. En pauseændring frigiver ingen plade. Fysisk rydning,
+Fysisk rydning,
 printstart og laserproduktion er selvstændige handlinger, som prøves på
 skolens faktiske udstyr.
 

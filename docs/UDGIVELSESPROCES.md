@@ -203,7 +203,7 @@ konkrete udrulningsmandat. Brug ingen fysisk køhandling som test.
 ### Port 8 — Udrulning efter udtrykkelig bestilling
 1. Tag backup af serveren (`Manage-School`, punkt 9) og et øjebliksbillede af VM'en.
 2. Vælg et tidspunkt uden undervisning. Serveren er nede under opdateringen; på test-VM'en tager den omkring ti minutter.
-3. Kør installeren. Kontrollér bagefter: lærerpanelet åbner, versionen er den nye, printere og laser vises, og printkøen står på pause som forventet. Genoptag køen.
+3. Kør installeren. Kontrollér bagefter: lærerpanelet åbner, versionen er den nye, printere og laser vises, og begge køer er åbnet automatisk.
 4. Én elevcomputer først, derefter resten.
 5. Går noget galt: stop, rør ikke ved filerne på serveren, gå tilbage til øjebliksbilledet, og giv fejlen og journalen (`installer-updates/<id>/state.json`) videre som en ny opgave.
 
