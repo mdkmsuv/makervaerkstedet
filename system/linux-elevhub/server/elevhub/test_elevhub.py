@@ -129,6 +129,64 @@ class TilstandTest(unittest.TestCase):
         self.assertFalse(t.aaben('internet'))
         self.assertEqual(json.loads((Path(self.mappe.name) / 'tilstand.json').read_text())['version'], 2)
 
+    def test_tegnprintvalg_bevares_ved_appaendring_og_genstart(self):
+        apps = [
+            {'id': 'tegnprint', 'navn': 'Tegn og print', 'standard_aaben': True},
+            {'id': 'laser', 'navn': 'Laser', 'standard_aaben': True},
+        ]
+        sti = Path(self.mappe.name) / 'tilstand.json'
+        sti.write_text(json.dumps({'version': 7, 'aabne': {'tegnprint': True, 'laser': True}}))
+        t = Tilstand(self.mappe.name, apps, ur=lambda: self.nu[0])
+        self.assertEqual(t.apps_til_elever()['tegnprint_mode'], 'lukket')
+        self.assertFalse(t.aaben('tegnprint'))
+        version = t.version
+        self.assertEqual(t.saet_tegnprint('akvarium'), version + 1)
+        self.assertEqual(t.saet_tegnprint('akvarium'), version + 1)
+        self.assertTrue(t.aaben('tegnprint'))
+        t.saet({'laser': False})
+        self.assertEqual(t.status_fra_elev('pc1', '127.0.0.1', 'start')['tegnprint_mode'], 'akvarium')
+        igen = Tilstand(self.mappe.name, apps, ur=lambda: self.nu[0])
+        self.assertEqual(igen.oversigt()['tegnprint_mode'], 'akvarium')
+        self.assertEqual(igen.effektiv_tegnprint_mode(), 'akvarium')
+        self.assertFalse(igen.aaben('laser'))
+        igen.saet({'tegnprint': False})
+        self.assertEqual(igen.effektiv_tegnprint_mode(), 'lukket')
+        self.assertEqual(igen.oversigt()['tegnprint_mode'], 'lukket')
+        self.assertNotIn('tegnprint', igen.lukket_indtil)
+        self.nu[0] += 7200
+        igen = Tilstand(self.mappe.name, apps, ur=lambda: self.nu[0])
+        igen.saet({'tegnprint': True})
+        self.assertEqual(igen.effektiv_tegnprint_mode(), 'lukket')
+        self.assertFalse(igen.aaben('tegnprint'))
+        igen.saet_tegnprint('fri')
+        self.assertTrue(igen.aaben('tegnprint'))
+
+    def test_legacy_tegnprintfrist_genaabner_ikke_gemt_akvarium(self):
+        sti = Path(self.mappe.name) / 'tilstand.json'
+        sti.write_text(json.dumps({'version': 7, 'aabne': {'tegnprint': False},
+                                  'lukket_indtil': {'tegnprint': self.nu[0] - 1},
+                                  'tegnprint_mode': 'akvarium'}))
+        t = Tilstand(self.mappe.name, APPS, ur=lambda: self.nu[0])
+        t.include_app_descriptors([{
+            'id': 'tegnprint', 'navn': 'Tegn og print', 'description': '',
+            'category': 'byg', 'start': 'http://127.0.0.1:8893/',
+        }])
+        self.assertEqual(t.oversigt()['tegnprint_mode'], 'lukket')
+        self.assertFalse(t.aaben('tegnprint'))
+        self.assertNotIn('tegnprint', t.lukket_indtil)
+
+    def test_tegnprintvalget_passerer_foerst_efter_gemning(self):
+        sti = Path(self.mappe.name) / 'tilstand.json'
+        sti.write_text(json.dumps({'version': 7, 'aabne': {}, 'tegnprint_mode': ['fri']}))
+        t = Tilstand(self.mappe.name, APPS, ur=lambda: self.nu[0])
+        self.assertEqual(t.oversigt()['tegnprint_mode'], 'lukket')
+        version = t.version
+        with patch('tilstand.skriv_json', side_effect=OSError):
+            with self.assertRaises(OSError):
+                t.saet_tegnprint('fri')
+        self.assertEqual(t.oversigt()['tegnprint_mode'], 'lukket')
+        self.assertEqual(t.version, version)
+
     def test_offentlige_konfigurationer_aabner_vaerksteder_og_lukker_internet(self):
         rod = Path(__file__).resolve().parents[2]
         for konfig_sti in (rod / 'server/elevhub/konfiguration.json',
@@ -162,7 +220,8 @@ class TilstandTest(unittest.TestCase):
         self.assertFalse(t.aaben('internet'))
         self.assertEqual(t.version, 8)
         self.assertEqual(json.loads(sti.read_text()),
-                         {'aabne': {'internet': False}, 'version': 8, 'lukket_indtil': {}})
+                         {'aabne': {'internet': False}, 'version': 8, 'lukket_indtil': {},
+                          'tegnprint_mode': 'lukket'})
         igen = Tilstand(self.mappe.name, apps)
         self.assertFalse(igen.aaben('internet'))
         self.assertEqual(igen.version, 8)
@@ -175,7 +234,8 @@ class TilstandTest(unittest.TestCase):
         self.assertFalse(t.aaben('3dprint'))
         self.assertEqual(json.loads(sti.read_text()),
                          {'aabne': {'3dprint': False}, 'version': 8,
-                          'lukket_indtil': {'3dprint': self.nu[0] + 7200}})
+                          'lukket_indtil': {'3dprint': self.nu[0] + 7200},
+                          'tegnprint_mode': 'lukket'})
 
     def test_elev_sendes_hjem_naar_app_lukkes(self):
         self.t.saet({'laser': True})
