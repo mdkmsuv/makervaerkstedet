@@ -227,6 +227,14 @@ class UpdateTests(unittest.TestCase):
    self.assertFalse((inst['hub']/'school-update.json').exists())
    self.assertEqual(u.read(data['hub']/'konfiguration.json'),{'existing':'preserve'})
    self.assertEqual((data['hub']/'local-appearance/style.css').read_text(), 'local-school-skin')
+   holder=u.read(Path(str(journal)+'.tasks')/'queue-update.json')['operation']
+   self.assertEqual(u.read(journal/'journal.json')['state'],'rolled_back_held')
+   with patch.object(u,'DATA',data),patch.object(u,'INSTALLS',inst):
+    with patch.object(u,'flat_queue_control',side_effect=ValueError('backend_unavailable')):
+     with self.assertRaisesRegex(ValueError,'backend_unavailable'):u.release_after_rollback(candidate,journal,holder)
+    self.assertEqual(u.read(journal/'journal.json')['state'],'rolled_back_held')
+    u.release_after_rollback(candidate,journal,holder)
+   self.assertEqual(u.read(journal/'journal.json')['state'],'rolled_back')
  def test_second_capture_keeps_saved_skin_instead_of_new_release_styles(self):
   with tempfile.TemporaryDirectory() as t:
    inst,data,candidate,journal=self.fixture(t)

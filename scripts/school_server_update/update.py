@@ -246,6 +246,19 @@ def flat_queue_control(candidate, action, holder):
         local_gate(plain(path),queue,action,holder)
     return {'operation':holder,'action':action}
 
+def release_after_rollback(candidate,journal,holder):
+    task_receipt=read(Path(str(journal)+'.tasks')/'queue-update.json')
+    if task_receipt.get('operation')!=holder:raise ValueError('Rollback operation differs')
+    receipt=journal/'journal.json'
+    record=read(receipt) if receipt.is_file() else None
+    if record and (record.get('state')!='rolled_back_held' or record.get('rollback_verified') is not True):
+        raise ValueError('Rollback is not ready to reopen the queues')
+    result=flat_queue_control(candidate,'release',holder)
+    if record:
+        record['state']='rolled_back'
+        write(receipt,record)
+    return result
+
 def assert_preserved(before,after):
     """Every previous row/column retained; additive schema changes are allowed."""
     for table,rows in before.items():
@@ -517,7 +530,7 @@ def apply(candidate,journal,expected):
                     raise ValueError('Rollback data verification failed')
             restore_customization(journal/'customization-before')
             verify_customization(journal/'customization-before')
-            record=read(journal/'journal.json');record['state']='rolled_back';record['rollback_verified']=True
+            record=read(journal/'journal.json');record['state']='rolled_back_held';record['rollback_verified']=True
             write(journal/'journal.json',record)
             raise
     return {'status':'applied_paused','version':manifest['version'],'migration':record['preservation'],'journal':str(journal)}
@@ -566,7 +579,8 @@ def main():
     elif a.action=='startup-check': result=startup_check(a.candidate)
     elif a.action=='finish': result=finish(a.candidate,a.journal,a.sha256)
     elif a.action=='installed': result=installed(a.candidate,a.sha256)
-    elif a.action in ('acquire','release','assert'): result=flat_queue_control(a.candidate,a.action,a.holder)
+    elif a.action=='release': result=release_after_rollback(a.candidate,a.journal,a.holder)
+    elif a.action in ('acquire','assert'): result=flat_queue_control(a.candidate,a.action,a.holder)
     else: result=apply(a.candidate,a.journal,a.sha256)
     print(json.dumps(result))
 if __name__=='__main__': main()

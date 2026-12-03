@@ -167,11 +167,11 @@ try {
   $mayRestart=$true
   if(Test-Path -LiteralPath $journalFile) {
    $journalState=(Get-Content -LiteralPath $journalFile -Raw | ConvertFrom-Json).state
-   $mayRestart=($journalState -eq 'rolled_back')
+   $mayRestart=($journalState -eq 'rolled_back_held')
   }
   if($mayRestart) {
    if($stopAttempted) { Restore-TaskStates; Assert-HealthyServices }
-   if($queueOperation) { Invoke-CheckedPython -Arguments @('release','--candidate',$Candidate,'--holder',$holder) }
+   if($queueOperation) { Invoke-CheckedPython -Arguments @('release','--candidate',$Candidate,'--journal',$Journal,'--holder',$holder) }
   }
   else { Write-Warning 'Rollback did not finish. Original tasks remain disabled while the preserved error is investigated.' }
  }
