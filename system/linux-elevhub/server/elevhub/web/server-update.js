@@ -156,7 +156,8 @@
       else if (tracking?.command_id === data?.command_id && ['succeeded','failed','interrupted'].includes(data?.state)) summary=status;
     }
     if (summary && terminal && !stale && !authLost) summary+=' '+queueStatus;
-    if (overview.textContent !== summary) overview.textContent=summary;
+    const overviewStatus=$('server-update-summary');
+    if (overviewStatus.textContent !== summary) overviewStatus.textContent=summary;
     overview.hidden=!summary;
     const progress=!stale && data?.state === 'downloading' && data.total_bytes > 0 && data.downloaded_bytes <= data.total_bytes;
     $('server-update-download').hidden=!progress;
@@ -250,6 +251,16 @@
   };
   $('server-update-confirm-cancel').onclick=closeConfirmation;
   $('server-update-confirm').addEventListener('cancel',event=>{event.preventDefault();closeConfirmation();});
+  const legacyOverviewLink=document.querySelector('#server-update-overview a[href="#server-update-title"]');
+  if (legacyOverviewLink) {
+    let sourceHash=null;
+    legacyOverviewLink.addEventListener('click',()=>{sourceHash=location.hash;});
+    window.addEventListener('hashchange',event=>{
+      if (new URL(event.oldURL).hash !== legacyOverviewLink.hash) return;
+      if (location.hash === sourceHash && legacyOverviewLink.getClientRects().length) legacyOverviewLink.focus();
+      sourceHash=null;
+    });
+  }
   window.addEventListener('hashchange',()=>queueMicrotask(()=>{
     if ($('server-update-confirm').open && !$('server-update-card').getClientRects().length) closeConfirmation();
   }));

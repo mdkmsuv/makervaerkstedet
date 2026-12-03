@@ -224,6 +224,17 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
         await f.page.locator('#server-update-status').filter({hasText:'Henter'}).waitFor();
         if(entry==='kontrolpanel.html')await f.page.getByRole('link',{name:'Forside',exact:true}).click();
         await overview.filter({hasText:'Hovedserveren henter'}).waitFor();
+        const link=overview.getByRole('link',{name:'Se server- og køstatus'});
+        await link.focus();await f.page.keyboard.press('Enter');
+        await f.page.waitForFunction(()=>document.activeElement.id==='server-update-title');
+        assert.equal(await f.page.locator('#server-update-card').isVisible(),true);
+        assert.equal(f.sent.length,1,'Viewing details must never send another command');
+        await f.page.goBack();await overview.waitFor();
+        if(entry==='laerer.html'){
+          await f.page.waitForFunction(()=>document.activeElement?.closest('#server-update-overview'));
+          const bounds=await link.boundingBox();
+          assert(bounds.y>=0 && bounds.y<900,'Return link must be in the viewport');
+        }
         f.control.status=503;await overview.filter({hasText:'Henter status igen automatisk'}).waitFor();
         assert.equal(await f.page.locator('#server-update-download').isHidden(),true);
         const accessible=await new AxeBuilder({page:f.page}).include('#server-update-overview').analyze();

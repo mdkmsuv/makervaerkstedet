@@ -65,7 +65,7 @@
         <p>Luk et værksted i 2 timer, eller åbn igen før tid. Internet har sin egen kontakt nedenfor.</p>
       </div>
       <section id="system-overblik" class="system-overblik" aria-labelledby="system-overblik-titel">
-        <p id="server-update-overview" class="system-status" role="status" aria-atomic="true" hidden></p>
+        <p id="server-update-overview" class="system-status" hidden><span id="server-update-summary" role="status" aria-atomic="true"></span> <a href="#server-update-title">Se server- og køstatus</a></p>
         <div class="system-overblik-top">
           <div>
             <p class="eyebrow">SERVERKONTROLPANEL</p>
@@ -105,7 +105,7 @@
         </div>
       </section>
       <section id="server-update-card" class="panel system-overblik" aria-labelledby="server-update-title">
-        <h2 id="server-update-title">Hovedserver og maskinkøer</h2>
+        <h2 id="server-update-title" tabindex="-1">Hovedserver og maskinkøer</h2>
         <p class="spaced">Serverpakken opdaterer hovedserveren, printkøen og laserkøen sammen.</p>
         <p id="server-update-status" class="spaced" role="status" aria-live="polite" aria-atomic="true">Log ind for at se serverens opdateringsstatus.</p>
         <p id="server-update-error" class="error fejl" role="alert" tabindex="-1" hidden></p>
