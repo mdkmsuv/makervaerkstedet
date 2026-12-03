@@ -30,11 +30,15 @@
 <div class="view" data-view="forside">
 <h1 class="home-title">Administrér værkstedet</h1>
 <p id="server-update-overview" class="note" hidden><span id="server-update-summary" role="status" aria-atomic="true"></span> <a href="#serveropdatering">Se server- og køstatus</a></p>
+<p id="home-pause-notice" class="note" hidden>
+  <span id="home-pause-summary" role="status" aria-atomic="true"></span>
+  <a id="home-pause-link" href="#skaermpause">Gå til skærmpausen</a>
+</p>
 <div class="home-sections">
   <section class="home-section home-section-daily" aria-labelledby="daily-title">
     <h2 id="daily-title">I undervisningen</h2>
     <ul class="home-actions">
-      <li><a href="#apps"><strong>Styr elevernes adgang</strong><span>Værksteder, internet og skærmpause</span></a></li>
+      <li><a id="home-lesson-access" href="#apps"><strong>Styr elevernes adgang</strong><span>Værksteder, internet og skærmpause</span></a></li>
       <li><a href="#computere"><strong>Se elevcomputerne</strong><span id="home-computers">Henter forbindelsesstatus …</span></a></li>
       <li><a href="/makerspace"><strong>Se maskiner og opgaver</strong><span>Print, laser og manuelle stationer</span></a></li>
       <li><a href="#printadgang"><strong>Styr printadgang</strong><span>Giv en elevcomputer printadgang igen</span></a></li>

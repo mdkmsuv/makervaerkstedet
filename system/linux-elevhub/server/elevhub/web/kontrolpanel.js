@@ -8,7 +8,7 @@
   let lessonChange=null, lessonRevision=0, lessonKey;
   let homeRoute=null, mobileMenuOpen=false;
   const compactMenu=matchMedia('(max-width: 820px)');
-  let pause=null, pauseSaving=false, pauseTarget=null, pauseRevision=0;
+  let pause=null, pauseSaving=false, pauseStale=false, pauseTarget=null, pauseRevision=0;
   let accessRevision = 0, opening = false;
   const tegnprintModes = {lukket:'Lukket', akvarium:'Fyld akvariet', fri:'Fri tegning'};
   let tegnprintApp = null, tegnprintMode, tegnprintSaving = false, tegnprintRevision = 0;
@@ -34,8 +34,9 @@
   function view(moveFocus = false) {
     const hash = location.hash.slice(1);
     // Keep bookmarks from when updates lived under Teknik.
-    const printAccess = hash === 'printadgang';
-    const route = printAccess ? 'printere' : hash === 'teknik' ? 'serveropdatering' : hash;
+    const direct=hash==='printadgang' ? {view:'printere',heading:'print-blocks-heading'}
+      : hash==='skaermpause' ? {view:'apps',heading:'pause-heading'} : null;
+    const route=direct?.view ?? (hash==='teknik'?'serveropdatering':hash);
     const updateLink = Array.from(document.querySelectorAll('[data-update-link]'))
       .find(link => link.dataset.updateLink === route);
     const views = Array.from(document.querySelectorAll('[data-view]'));
@@ -51,7 +52,7 @@
     $('menu-section').textContent=currentLink?.textContent.trim() || 'Forside';
     if (active && moveFocus && hash !== 'main') {
       const current = views.find(node => !node.hidden);
-      const heading = printAccess ? $('print-blocks-heading')
+      const heading = direct ? $(direct.heading)
         : updateLink ? current.querySelector('[data-update-page]:not([hidden]) h2') : current.querySelector('h1,h2');
       if (heading) { heading.tabIndex = -1; heading.focus(); }
     }
@@ -65,7 +66,7 @@
       lessonRevision++; lessonChange=null;
       $('lesson-access-status').textContent='';
       renderLessonApps(null);
-      pauseRevision++; pauseSaving=false; pauseTarget=null;
+      pauseRevision++; pauseSaving=false; pauseStale=false; pauseTarget=null;
       $('pause-message').value='';
       $('pause-error').textContent='';
       renderPause(null);
@@ -108,6 +109,7 @@
     if (!tegnprintSaving && modeRevision === tegnprintRevision) renderTegnprint(apps?.find(app => app.id === 'tegnprint') || null, d.tegnprint_mode);
     if (!lessonChange?.sending && lessonAppRevision===lessonRevision) renderLessonApps(apps);
     if (!pauseSaving && lessonPauseRevision===pauseRevision) {
+      pauseStale=false;
       if (pauseTarget!==null && typeof d.pause?.paused==='boolean') {
         const confirmed=d.pause.paused===pauseTarget;
         $('pause-error').textContent=confirmed ? '' : 'Skærmpausen blev ikke ændret. Du kan prøve igen.';
@@ -258,23 +260,40 @@
       }
     }
   }
+  function renderPauseNotice(fresh) {
+    const notice=$('home-pause-notice');
+    if(!pause?.paused){
+      if(notice.contains(document.activeElement))$('home-lesson-access').focus({preventScroll:true});
+      notice.hidden=true;
+      return;
+    }
+    const ends=clockTime(pause.until);
+    const message=fresh ? 'Skærmpausen er aktiv.'+(ends?' Slutter automatisk kl. '+ends+'.':'')
+      : 'Senest kendte status viste en aktiv skærmpause.';
+    const summary=$('home-pause-summary');
+    notice.hidden=false;
+    if(summary.textContent!==message)summary.textContent=message;
+  }
   function renderPause(state) {
     pause=typeof state?.paused==='boolean' ? state : null;
     const time=pause?.paused ? clockTime(pause.until) : '';
     const status=pauseSaving ? 'Ændrer skærmpausen …'
+      : pauseStale ? 'Skærmpausens aktuelle status kunne ikke hentes.'+
+        (pause?.paused?' Senest kendte status viste en aktiv skærmpause.':'')+' Vælg Hent ny status.'
       : pauseTarget!==null || !pause ? 'Skærmpausens status afventer serverens svar.'
       : pause.paused ? 'Skærmpausen er aktiv.'+(time?' Slutter automatisk kl. '+time+'.':'')
       : 'Når du starter skærmpausen, vises den på elevcomputerne i op til en time.';
     if ($('pause-state').textContent!==status) $('pause-state').textContent=status;
     $('pause-message-field').hidden=pause?.paused===true;
-    $('pause-message').disabled=!pause || pauseSaving || pauseTarget!==null;
+    $('pause-message').disabled=!pause || pauseSaving || pauseStale || pauseTarget!==null;
     const button=$('pause-toggle');
     button.disabled=!pause;
-    button.setAttribute('aria-disabled',String(pauseSaving || pauseTarget!==null));
+    button.setAttribute('aria-disabled',String(pauseSaving || pauseStale || pauseTarget!==null));
     button.textContent=pause?.paused ? 'Afslut skærmpause' : 'Start skærmpause';
+    renderPauseNotice(!pauseStale && pauseTarget===null);
   }
   async function changePause() {
-    if (!active || !pause || pauseSaving || pauseTarget!==null) return;
+    if (!active || !pause || pauseSaving || pauseStale || pauseTarget!==null) return;
     const g=generation, paused=!pause.paused;
     pauseSaving=true; pauseRevision++;
     $('pause-error').textContent='';
@@ -283,7 +302,7 @@
       const receipt=await request('/api/laerer/pause',paused?{paused,message:$('pause-message').value,expires_in:3600}:{paused});
       if (!active || g!==generation) return;
       if (receipt.pause?.paused!==paused) throw Error('Serverens svar kunne ikke bekræftes.');
-      pause=receipt.pause;
+      pause=receipt.pause; pauseStale=false;
       if (!paused) $('pause-message').value='';
     } catch (e) {
       if (!active || g!==generation) return;
@@ -451,7 +470,10 @@
     const computerList=overview.then(d=>Array.isArray(d.computere)?d.computere:[],()=>[]);
     void refreshPrintAccess(g, computerList);
     try { const [d] = await Promise.all([overview, refreshPrinters(g)]); if(active && g===generation) { render(d, modeRevision, lessonPauseRevision, lessonAppRevision); $('status').textContent=''; } }
-    catch(e) { if(g===generation) { if(e.status===401) { signedIn(false); $('status').textContent='Log ind igen for at fortsætte.'; } else $('status').textContent='Status kunne ikke hentes. De viste oplysninger kan være forældede.'; } }
+    catch(e) { if(g===generation) { if(e.status===401) { signedIn(false); $('status').textContent='Log ind igen for at fortsætte.'; } else {
+      $('status').textContent='Status kunne ikke hentes. De viste oplysninger kan være forældede.';
+      if(!pauseSaving && lessonPauseRevision===pauseRevision){pauseStale=true;renderPause(pause);}
+    } } }
     finally {
       loading=false; $('refresh').disabled=false;
       if (reread) { reread=false; void refresh(); }
@@ -481,7 +503,7 @@
     event.preventDefault();
     $('main').focus();
   });
-  document.querySelector('.home-sections').addEventListener('click',event=>{
+  document.querySelector('[data-view=forside]').addEventListener('click',event=>{
     const link=event.target.closest('a[href^="#"]');
     if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       homeRoute={from:location.hash,to:link.hash,link};
@@ -511,7 +533,10 @@
     mobileMenuOpen=false;syncMenu();
     const returning=homeRoute && location.hash===homeRoute.from && new URL(event.oldURL).hash===homeRoute.to;
     view(!returning);
-    if (active && returning) homeRoute.link.focus();
+    if (active && returning) {
+      if(homeRoute.link.getClientRects().length)homeRoute.link.focus();
+      else view(true);
+    }
   });
   $('printer-summary').replaceChildren(el('p','Henter printerstatus …','small muted'));
   void start();

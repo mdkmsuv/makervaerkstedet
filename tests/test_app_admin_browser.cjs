@@ -55,7 +55,7 @@ async function main(){
   const axeHome=await new AxeBuilder({page}).include('[data-view=forside]').analyze();
   results.axe.push({view:'forside',violations:axeHome.violations});
   results.flows.push('task-based home, keyboard route to Apps, Back, mobile navigation without sideways scrolling');
-  let pause={paused:false}, failPause=false, dropPauseReceipt=false;
+  let pause={paused:false}, failPause=false, dropPauseReceipt=false, overviewDown=false;
   const pauseOrders=[], accessOrders=[];
   const lessonApps=[
     {id:'scratch',navn:'Scratch',type:'vaerksted',aaben:false,klar:true,i_brug:0,lukket_indtil:Date.now()/1000+3600},
@@ -67,6 +67,7 @@ async function main(){
     await route.abort();
   });
   await page.route('**/api/laerer/oversigt',async route=>{
+    if(overviewDown)return route.fulfill({status:503,json:{error:'Prøve af afbrudt status'}});
     const response=await route.fetch();
     await route.fulfill({response,json:{...await response.json(),apps:lessonApps,pause}});
   });
@@ -101,6 +102,32 @@ async function main(){
   await pauseButton.click();await pauseButton.filter({hasText:'Afslut skærmpause'}).waitFor();
   assert.equal(await pausePanel.locator('#pause-error').textContent(),'');
   assert.equal(pauseOrders.length,4,'The status read confirms the lost reply without a second write');
+  await page.locator('#nav').getByRole('link',{name:'Forside',exact:true}).click();
+  const pauseNotice=page.locator('#home-pause-notice');
+  await pauseNotice.filter({hasText:'Skærmpausen er aktiv'}).waitFor({timeout:5000});
+  assert.match(await pauseNotice.innerText(),/Slutter automatisk kl[.]/);
+  await page.screenshot({path:path.join(out,'forside-aktiv-skaermpause.png'),fullPage:true});
+  const pauseLink=pauseNotice.getByRole('link',{name:'Gå til skærmpausen',exact:true});
+  await pauseLink.press('Enter');
+  await page.waitForFunction(()=>document.activeElement?.id==='pause-heading');
+  await page.goBack();
+  await page.waitForFunction(()=>document.activeElement?.id==='home-pause-link');
+  overviewDown=true;
+  await page.locator('#refresh').evaluate(el=>el.click());
+  await pauseNotice.filter({hasText:'Senest kendte status'}).waitFor();
+  await pauseLink.press('Enter');
+  await page.waitForFunction(()=>document.activeElement?.id==='pause-heading');
+  assert.match(await pausePanel.locator('#pause-state').innerText(),/Senest kendte status/);
+  assert.equal(await pauseButton.getAttribute('aria-disabled'),'true');
+  await page.goBack();
+  await page.waitForFunction(()=>document.activeElement?.id==='home-pause-link');
+  overviewDown=false;pause={paused:false};
+  await page.locator('#refresh').evaluate(el=>el.click());
+  await pauseNotice.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'home-lesson-access');
+  assert.equal(pauseOrders.length,4,'Reading the pause from home must not change it');
+  await page.locator('#nav').getByRole('link',{name:'Elevernes adgang',exact:true}).click();
+  results.flows.push('active classroom pause on home, direct route, stale state, and focus when the pause ends');
   const lesson=page.getByRole('region',{name:'Værksteder og internet'});
   const scratch=lesson.getByRole('button',{name:'Åbn Scratch',exact:true});
   await scratch.focus();

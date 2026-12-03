@@ -56,6 +56,7 @@ a{color:var(--accent)}
 
 /* Lesson tools */
 .lesson-pause{display:grid;justify-items:start;gap:12px;border-inline-start:3px solid var(--accent)}
+#pause-heading{scroll-margin-block-start:5rem}
 .lesson-pause .field{width:min(100%,32rem);gap:4px}
 .lesson-pause input,.lesson-pause .btn{min-height:44px}
 .lesson-pause .btn[aria-disabled=true]{opacity:.65;cursor:wait}
