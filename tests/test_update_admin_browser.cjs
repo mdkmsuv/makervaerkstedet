@@ -214,7 +214,29 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       assert.equal(sent.length,count+1);assert.equal(sent.at(-1).path,'/api/admin/updates/refresh');
       assert.deepEqual(Object.keys(sent.at(-1).body),['command_id']);
       fx.source.enabled=false;await fx.refresh();await page.waitForFunction(()=>document.querySelector('#source-refresh').disabled);
+      assert.match(await page.locator('#source-status').innerText(),/slået fra på serveren.+IT-ansvarlige/);
       assert.equal(sent.length,count+1);fx.source.enabled=true;await fx.refresh();
+    });
+    await check('An explicitly unavailable search does not lock the approved computer updates',async()=>{
+      const snapshot=await fixture();
+      try{
+        const {page,source,control,sent}=snapshot;
+        await snapshot.start();
+        await snapshot.selectStudent();
+        for(const code of ['update_source_unavailable','update_source_disabled']){
+          control.nextError={status:503,code};
+          source.enabled=code!=='update_source_disabled';
+          const rejected=page.waitForResponse(r=>r.url().endsWith('/updates/refresh') && r.status()===503);
+          await page.locator('#source-refresh').click();
+          await rejected;
+          await page.locator('#updates-status').filter({hasText:'Søgningen kan ikke startes'}).waitFor();
+          await page.waitForFunction(()=>!document.querySelector('#send-computer-update').disabled);
+          assert.equal(await page.locator('#updates-retry-request').isVisible(),false);
+        }
+        await page.locator('#send-computer-update').click();
+        await page.locator('#updates-status').filter({hasText:'Bestillingen er gemt'}).waitFor();
+        assert.deepEqual(sent.map(r=>r.path),['/api/admin/updates/refresh','/api/admin/updates/refresh','/api/admin/updates']);
+      }finally{await snapshot.context.close();}
     });
     await check('Failed/recovery reports are observations; viewing or refreshing never retries installation',async()=>{
       state.devices[0].result={state:'failed',revision:10,code:'recovery_required'};const count=sent.length;

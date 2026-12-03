@@ -6,6 +6,8 @@
   const names = {studentcore:'Elevsystem',scratch:'Scratch',datatraener:'Datatræner',matchbox:'Vinduesstyring',updater:'Opdateringstjeneste',server:'Hovedserver',laser:'Laserstation'};
   const roles = {student:'Elevcomputer',server:'Hovedserver',laser_station:'Laserstation'};
   const storage = 'makervaerkstedet.simple-update.pending.v1';
+  const sourceDisabled='Søgning efter nye opdateringer er slået fra på serveren. Bed skolens IT-ansvarlige om at slå den til.';
+  const sourceUnavailable='Serveren kan ikke søge efter opdateringer lige nu. Prøv igen senere.';
   const unknownResult = 'Svaret mangler. Vælg “Tjek min bestilling” for at få svar på det, du allerede har sendt.';
   let active=false, busy=false, stale=true, timer, generation=0, state=null, source=null, pending=null;
   try {
@@ -86,7 +88,7 @@
     const checks=compatible.map(d=>`<label class="device-choice"><input type="checkbox" name="device" id="update-pc-${escape(d.device)}" value="${escape(d.device)}" ${checked.has(d.device)?'checked':''}> ${escape(d.device)}</label>`).join('');
     const choices=chosen ? checks ? '<fieldset><legend>Vælg elevcomputere</legend>'+selectAll+checks+'</fieldset>' : '<p>Ingen af de tilknyttede elevcomputere kan modtage denne opdatering.</p>' : '';
     const form=releases.length && students.length ? `<form id="simple-order">${releaseField}${choices}<button class="btn primary primaer" id="send-computer-update" type="submit">Send opdatering</button></form>`
-      : students.length ? '<p>Ingen godkendte opdateringer er tilgængelige. Søg efter opdateringer igen senere.</p>' : '<p>Ingen elevcomputere er tilknyttet endnu.</p>';
+      : students.length ? '<p>Der er ingen godkendte opdateringer til elevcomputerne lige nu.</p>' : '<p>Ingen elevcomputere er tilknyttet endnu.</p>';
     const unbound=state.unbound_devices.map(d=>`<form data-bind="${escape(d)}"><label for="bind-role-${escape(d)}">${escape(d)}</label> <select id="bind-role-${escape(d)}" name="role" aria-label="Type for ${escape(d)}"><option value="student">Elevcomputer</option><option value="server">Hovedserver</option><option value="laser_station">Laserstation</option></select> <button id="bind-pc-${escape(d)}" class="btn sekundaer" type="submit">Tilknyt computer</button></form>`).join('');
     const otherDevices=state.devices.filter(d=>d.role!=='student');
     const stationRelease=state.catalog.find(r=>r.role==='laser_station' && r.platform==='windows-amd64' && !r.rollback_required);
@@ -118,8 +120,8 @@
       source=next;
       const last=date(next.last_success);
       const label={idle:'Der er endnu ikke søgt efter opdateringer.',refreshing:'Søger efter opdateringer …',ready:last?'Seneste søgning: '+last+'.':'Søgningen er gennemført.',failed:'Søgningen mislykkedes. Prøv igen, eller kontakt en IT-ansvarlig.'};
-      $('source-status').textContent=next.enabled ? label[next.state] : 'Automatisk søgning er slået fra.';
-    }catch(error){if(!active||epoch!==generation)return;source=null;$('source-status').textContent='Status for søgningen kunne ikke hentes.';}
+      $('source-status').textContent=next.enabled ? label[next.state] : sourceDisabled;
+    }catch(error){if(!active||epoch!==generation)return;source=null;$('source-status').textContent=error.message==='update_source_unavailable'?sourceUnavailable:'Status for søgningen kunne ikke hentes. Tjek forbindelsen.';}
     sync();
   }
   async function refresh(manual=false){
@@ -142,7 +144,11 @@
       if(receipt.command_id!==command.body.command_id||receipt.schema!==1||(isSource?receipt.accepted!==true:!Number.isSafeInteger(receipt.revision)))throw Error('unreadable_response');
       pending=null;persist();stale=true;$('updates-status').textContent=command.path.endsWith('/cancel-migration')?'Genforsøg er stoppet på serveren. En igangværende installation kan stadig blive afsluttet. Hent computerens status, før du bestiller igen.':isSource?'Søgningen er bestilt.':command.path.endsWith('/bind')?'Computeren er tilknyttet.':'Bestillingen er gemt. Afventer svar fra '+computerCount(command.body.devices.length)+'.';
     }catch(error){
-      if(error.status>=400&&error.status<500&&error.status!==401){pending=null;persist();stale=true;$('updates-status').textContent=({
+      if(command.path==='/api/admin/updates/refresh' && error.status===503 &&
+        ['update_source_disabled','update_source_unavailable'].includes(error.message)){
+        pending=null;persist();
+        $('updates-status').textContent='Søgningen kan ikke startes lige nu.';
+      }else if(error.status>=400&&error.status<500&&error.status!==401){pending=null;persist();stale=true;$('updates-status').textContent=({
         update_revision_conflict:'Bestillingen er ændret. Tjek den nye status, og vælg igen.',
         migration_not_pending:'Skiftet til Appkataloget er allerede afsluttet eller stoppet.',
         updater_bridge_required:'Opdatér først opdateringstjenesten på de valgte computere.',
