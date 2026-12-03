@@ -73,6 +73,10 @@
     return active && !busy && !pending && !stale && data?.available && data.state === 'available'
       && data.candidate && version(data.installed_version) && data.candidate.version !== data.installed_version;
   }
+  function canConfirm() {
+    return canInstall() && confirmation?.manifest_sha256 === data.candidate.manifest_sha256
+      && confirmation.version === data.candidate.version && confirmation.installed_version === data.installed_version;
+  }
   function sync() {
     $('server-update-check').textContent=data?.state === 'interrupted' ? 'Afklar opdateringen' : 'Søg efter opdatering';
     $('server-update-check').hidden=Boolean(pending || running.has(data?.state) || canInstall());
@@ -84,9 +88,17 @@
     $('server-update-refresh').setAttribute('aria-busy',String(reading));
     $('server-update-retry').hidden=!pending || busy;
     $('server-update-retry').disabled=!active || busy || reading;
-    $('server-update-confirm-submit').disabled=!canInstall() || confirmation?.manifest_sha256 !== data?.candidate?.manifest_sha256;
-    if ($('server-update-confirm').open && $('server-update-confirm-submit').disabled)
-      $('server-update-confirm-version').textContent='Opdateringsstatus er ændret. Annullér og kontrollér serverstatus, før du starter.';
+    const allowed=canConfirm();
+    const submit=$('server-update-confirm-submit');
+    if (!allowed && document.activeElement === submit) $('server-update-confirm-cancel').focus();
+    submit.disabled=!allowed;
+    if ($('server-update-confirm').open && confirmation) {
+      const description=allowed ? 'Fra '+confirmation.installed_version+' til '+confirmation.version+'.'
+        : stale ? 'Venter på ny serverstatus. Du kan vente her eller annullere.'
+        : 'Opdateringen har ændret sig. Vælg Annullér for at se den aktuelle version.';
+      const message=$('server-update-confirm-version');
+      if (message.textContent !== description) message.textContent=description;
+    }
   }
   function render() {
     $('server-update-installed').textContent=data?.installed_version || 'Ukendt';
@@ -210,7 +222,10 @@
   }
   function closeConfirmation() {
     confirmation=null;$('server-update-confirm').close();
-    if (active && $('server-update-install').getClientRects().length) $('server-update-install').focus();
+    if (active && $('server-update-card').getClientRects().length) {
+      if (canInstall()) $('server-update-install').focus();
+      else focusStatus();
+    }
   }
   function focusStatus() {
     $('server-update-status').tabIndex=-1;
@@ -226,8 +241,7 @@
   $('server-update-retry').onclick=()=>{if (pending && !busy) {focusStatus();void send(pending);}};
   $('server-update-install').onclick=()=>{
     if (!canInstall()) return;
-    confirmation={manifest_sha256:data.candidate.manifest_sha256,version:data.candidate.version};
-    $('server-update-confirm-version').textContent='Fra '+data.installed_version+' til '+confirmation.version+'.';
+    confirmation={manifest_sha256:data.candidate.manifest_sha256,version:data.candidate.version,installed_version:data.installed_version};
     $('server-update-confirm').showModal();sync();$('server-update-confirm-cancel').focus();
   };
   $('server-update-confirm-cancel').onclick=closeConfirmation;
@@ -237,7 +251,7 @@
   }));
   $('server-update-confirm-form').onsubmit=event=>{
     event.preventDefault();
-    if (!canInstall() || confirmation?.manifest_sha256 !== data.candidate.manifest_sha256) return;
+    if (!canConfirm()) return;
     const command={path:endpoint+'/install',body:{command_id:crypto.randomUUID(),manifest_sha256:confirmation.manifest_sha256,confirmation:'OPDATER SERVER'},target_version:confirmation.version};
     closeConfirmation();focusStatus();void send(command);
   };

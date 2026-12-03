@@ -103,6 +103,41 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       await f.activate(false);const before=f.reads.length;await f.page.waitForTimeout(50);assert.equal(f.reads.length,before);assert.deepEqual(f.errors,[]);
     }finally{await f.context.close();}
   });
+  await check('An open confirmation recovers from a lost connection and requires fresh consent for a changed version',async()=>{
+    const f=await fixture();try{
+      await f.page.clock.install();
+      await f.activate();await f.available();
+      const open=f.page.locator('#server-update-install'),submit=f.page.locator('#server-update-confirm-submit');
+      const message=f.page.locator('#server-update-confirm-version');
+      await open.click();
+      const versions=await message.innerText();
+      await submit.focus();
+      f.control.offline=true;
+      await f.page.clock.fastForward(15000);
+      await message.filter({hasText:'Venter på ny serverstatus'}).waitFor();
+      assert.equal(await f.page.evaluate(()=>document.activeElement.id),'server-update-confirm-cancel');
+      assert.equal(await submit.isDisabled(),true);
+      f.control.offline=false;
+      await f.page.clock.fastForward(2000);
+      await message.filter({hasText:versions}).waitFor();
+      assert.equal(await f.page.evaluate(()=>document.activeElement.id),'server-update-confirm-cancel');
+      assert.equal(await submit.isEnabled(),true);
+      f.state.installed_version='2.1.0-20261117.1';
+      await f.page.clock.fastForward(15000);
+      await message.filter({hasText:'Annullér'}).waitFor();
+      assert.equal(await submit.isDisabled(),true);
+      await f.page.locator('#server-update-confirm-form').evaluate(form=>form.requestSubmit());
+      assert.equal(f.sent.length,0);
+      await f.page.keyboard.press('Escape');
+      await open.click();
+      assert.match(await message.innerText(),/Fra 2.1.0-20261117.1 til 2.1.0-20261117.3/);
+      f.state.candidate.manifest_sha256='b'.repeat(64);
+      await f.page.clock.fastForward(15000);
+      await message.filter({hasText:'Annullér'}).waitFor();
+      assert.equal(await submit.isDisabled(),true);
+      assert.equal(f.sent.length,0);
+    }finally{await f.context.close();}
+  });
   await check('A slow search or installation receipt shows that the request is being sent',async()=>{
     const f=await fixture();let release;
     try{

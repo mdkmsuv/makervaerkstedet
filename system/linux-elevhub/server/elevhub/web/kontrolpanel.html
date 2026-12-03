@@ -87,7 +87,7 @@
 </details>
 <dialog id="server-update-confirm" aria-labelledby="server-update-confirm-title" aria-describedby="server-update-confirm-version server-update-confirm-detail">
   <h2 id="server-update-confirm-title">Opdatér server og køer?</h2>
-  <p id="server-update-confirm-version"></p>
+  <p id="server-update-confirm-version" aria-live="polite"></p>
   <p class="spaced" id="server-update-confirm-detail">Printkøen og laserkøen lukker for nye job under installationen. Begge køer åbner automatisk, når serveren er klar. Allerede afleverede job bevares.</p>
   <p class="spaced">Luk Elevhub skoleadmin på hovedserveren før start. Kun serverprogrammet genstarter. Lærerpanelet henter selv status, når forbindelsen er tilbage.</p>
   <form class="actions" id="server-update-confirm-form"><button id="server-update-confirm-cancel" class="btn sekundaer" type="button">Annullér</button><button id="server-update-confirm-submit" class="btn primary primaer" type="submit">Start opdateringen</button></form>
