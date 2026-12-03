@@ -230,13 +230,20 @@ class Worker:
         return False
 
     def paused(self):
-        path=self.data/'printvaerksted/queue.sqlite3'
-        if not path.exists():return None
         try:
-            with closing(sqlite3.connect(plain(path).as_uri()+'?mode=ro',uri=True)) as db:
-                row=db.execute("SELECT value FROM settings WHERE key='paused'").fetchone()
-                return row[0]=='true' if row else None
-        except sqlite3.Error:return None
+            owner=self.data/'installation-owner.json'
+            if owner.is_file() and read(owner).get('externalBackends'):return None
+            states=[]
+            for name in ('printvaerksted/queue.sqlite3','designvaerksted/afleveringer.sqlite3'):
+                path=plain(self.data/name)
+                with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+                    held=db.execute('SELECT 1 FROM maintenance_hold LIMIT 1').fetchone() is not None
+                    if name.startswith('printvaerksted/') and not (self.program/'app/update_queue_gate.py').is_file():
+                        row=db.execute("SELECT value FROM settings WHERE key='paused'").fetchone()
+                        held=held or bool(row and row[0]=='true')
+                    states.append(held)
+            return states[0] if states[0]==states[1] else None
+        except (OSError,ValueError,sqlite3.Error):return None
 
     def cleanup_download(self,operation):
         exe=plain(Path(operation['exe']))
@@ -250,6 +257,49 @@ class Worker:
         write(self.store/'operation.json',operation)
         return self.save(**outcome)
 
+    def unchanged_before_replace(self,journal,operation):
+        if not journal or journal.get('phase')!='before_replace':
+            return False
+        # New installers identify their release path after restoring and
+        # checking the old tasks. An old ambiguous pre-swap record stays closed.
+        if journal.get('hold_released') is not True and not (
+                journal.get('hold_released') is False and type(journal.get('local_print_hold')) is bool):
+            return False
+        parked=self.program.with_name(self.program.name+'.previous-'+operation['command_id'])
+        expected=journal.get('program_backup')
+        if (journal.get('program')!=str(self.program) or journal.get('parked')!=str(parked)
+                or os.path.lexists(parked) or not isinstance(expected,dict) or not expected):
+            return False
+        # Enumerate actual files. Never open a path taken from a rollback journal.
+        checked=0
+        def scan_error(error):
+            raise error
+        for folder,dirs,files in os.walk(self.program,onerror=scan_error):
+            for name in dirs:
+                plain(Path(folder)/name)
+            for name in files:
+                file=Path(folder)/name
+                relative=file.relative_to(self.program).as_posix()
+                if relative not in expected or file_hash(file)!=expected[relative]:
+                    return False
+                checked+=1
+        return checked==len(expected)
+
+    def reopen_verified_queues(self,journal,path,operation):
+        if journal.get('hold_released') is True:return
+        require(journal.get('hold_released') is False,'installer_completion_unconfirmed')
+        from mkv2.control_plane.maintenance import MachineMaintenanceBarrier
+        config=read(self.data/'konfiguration.json',2*1024**2)
+        barrier=MachineMaintenanceBarrier(operation['command_id'],printer_profile=config.get('makerspace_printers'),
+            laser_profile=config.get('makerspace_laser_queue'),configuration_root=self.data)
+        if journal.get('local_print_hold') is True:
+            from app.update_queue_gate import local_gate
+            try:barrier.release('laser')
+            finally:local_gate(plain(self.data/'printvaerksted/queue.sqlite3'),'printer','release',operation['command_id'])
+        else:barrier.release('server')
+        journal['hold_released']=True
+        write(path,journal)
+
     def finish(self,exit_code):
         operation=read(self.store/'operation.json')
         require(self.status()['command_id']==operation['command_id'],'operation_changed')
@@ -261,17 +311,21 @@ class Worker:
             require(journal is None or journal.get('operation_id')==operation['command_id'],'installer_completion_unconfirmed')
             require(self.protected()==operation['protected'],'protected_data_changed')
             if installed==operation['previous_version']:
-                rolled_back=journal and journal.get('phase') in {'program_restored_paused','pause_incomplete_no_stop'} and journal.get('hold_released') is True
+                # A failure during staging retains pause_held. The installer
+                # records hold_released only after restoring the old tasks.
+                rolled_back=journal and journal.get('phase') in {'pause_held','program_restored_paused','pause_incomplete_no_stop'} and type(journal.get('hold_released')) is bool
                 # A known terminated EXE that never created a journal failed its
                 # preflight. An unknown interrupted EXE is never inferred safe.
                 stopped_before_start=journal is None and exit_code is not None and exit_code!=0
-                require(rolled_back or stopped_before_start,'installer_completion_unconfirmed')
+                require(rolled_back or stopped_before_start or self.unchanged_before_replace(journal,operation),'installer_completion_unconfirmed')
                 require(self.health_check(installed) is True,'server_health_unconfirmed')
+                if journal:self.reopen_verified_queues(journal,path,operation)
                 return self.terminal(operation,state='failed',installed_version=installed,code='installer_failed',queues_paused=self.paused())
             require(installed==operation['version'],'installed_version_mismatch')
-            require(journal and journal.get('phase')=='complete_paused' and journal.get('hold_released') is True,'installer_completion_unconfirmed')
+            require(journal and journal.get('phase')=='complete_paused','installer_completion_unconfirmed')
             self.verify_template_settings()
             require(self.health_check(installed) is True,'server_health_unconfirmed')
+            self.reopen_verified_queues(journal,path,operation)
         except (OSError,ValueError) as error:
             return self.save(state='interrupted',code=getattr(error,'code','completion_unconfirmed'),queues_paused=self.paused())
         cleanup=None

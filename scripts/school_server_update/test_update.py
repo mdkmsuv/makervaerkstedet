@@ -4,6 +4,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+import uuid
 import zipfile
 from datetime import datetime
 from unittest.mock import Mock, patch
@@ -13,6 +14,28 @@ spec=importlib.util.spec_from_file_location('school_update',Path(__file__).with_
 u=importlib.util.module_from_spec(spec);spec.loader.exec_module(u)
 
 class UpdateTests(unittest.TestCase):
+ def test_existing_database_clients_cannot_submit_or_dispatch_during_flat_update(self):
+  from app.update_queue_gate import local_gate
+  with tempfile.TemporaryDirectory() as t:
+   db_path=Path(t)/'queue.sqlite3'
+   db=sqlite3.connect(db_path)
+   try:
+    with db:
+     db.execute('create table jobs(id text,status text,handoff_claimed integer default 0)')
+     db.execute("insert into jobs values('accepted','queued',0)")
+    holder=str(uuid.uuid4())
+    for queue in ('printer','laser'):
+     local_gate(db_path,queue,'acquire',holder)
+    for sql in ("insert into jobs values('new','queued',0)","update jobs set status='dispatching'","update jobs set handoff_claimed=1"):
+     with self.subTest(sql=sql),self.assertRaisesRegex(sqlite3.IntegrityError,'maintenance_dispatch_paused'),db:
+      db.execute(sql)
+    with self.assertRaisesRegex(ValueError,'another_operation'):
+     local_gate(db_path,'printer','release',str(uuid.uuid4()))
+    self.assertEqual(db.execute('select * from jobs').fetchall(),[('accepted','queued',0)])
+    local_gate(db_path,'printer','release',holder)
+    with db:db.execute("insert into jobs values('new','queued',0)")
+    self.assertEqual(db.execute('select count(*) from jobs').fetchone()[0],2)
+   finally:db.close()
  def test_runtime_test_data_is_excluded_but_runtime_licenses_are_kept(self):
   self.assertTrue(u.runtime_member_excluded('runtime/Lib/site-packages/numpy/_core/tests/data/astype_copy.pkl'))
   self.assertTrue(u.runtime_member_excluded('runtime/Lib/site-packages/numpy/tests/test_numeric.py'))
@@ -60,7 +83,12 @@ class UpdateTests(unittest.TestCase):
   for db in (data['print']/'queue.sqlite3',data['hub']/'designvaerksted/afleveringer.sqlite3'):
    c=sqlite3.connect(db);c.execute('create table jobs(id text,status text)');c.execute("insert into jobs values('one','queued')");c.execute('create table settings(key text primary key,value text)');c.commit();c.close()
   files={role:u.tree(candidate/role) for role in inst};manifest={'format':u.FORMAT,'version':'test','trusted_runtime':runtime,'files':files,'appearance_hook':{role:{'schemaVersion':1,'files':{rel:files[role][rel] for rel in u.APPEARANCE_HOOKS[role]}} for role in inst}};u.write(candidate/'candidate.json',manifest)
-  return inst,data,candidate,root/'journal'
+  journal=root/'journal'
+  operation=str(uuid.uuid4())
+  u.write(root/'journal.tasks/queue-update.json',{'operation':operation})
+  with patch.object(u,'DATA',data):
+   u.flat_queue_control(candidate,'acquire',operation)
+  return inst,data,candidate,journal
  def test_snapshot_captures_committed_wal(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d);r=p/'source';r.mkdir();db=r/'q.sqlite3'
@@ -186,7 +214,7 @@ class UpdateTests(unittest.TestCase):
    self.assertEqual(u.read(inst['hub']/'school-update.json')['version'],'test')
    self.assertEqual(u.read(data['hub']/'konfiguration.json')['existing'],'preserve')
    self.assertEqual(u.database(data['print']/'queue.sqlite3')['jobs'],[{'id':'one','status':'queued'}])
-   self.assertIn({'key':'paused','value':'true'},u.database(data['print']/'queue.sqlite3')['settings'])
+   self.assertEqual(len(u.database(data['print']/'queue.sqlite3')['maintenance_hold']),1)
  def test_failed_migration_rolls_code_and_data_back(self):
   with tempfile.TemporaryDirectory() as t:
    inst,data,candidate,journal=self.fixture(t)

@@ -52,10 +52,12 @@ anvendte tjenestelåse kontrolleres. Interne bridge-nøgler har kun LocalService
 læseadgang og administrator/SYSTEM fuld adgang. Eksisterende konfiguration,
 identiteter, nøgler, printeropsætning, køer og historik bevares.
 
-Printpausen gemmes før opdateringen, og køen holdes midlertidigt på pause ved
-opstart. Gendan kun det tidligere valg gennem den autentificerede køfunktion
-efter kontrolleret helbred/bevaring. En pauseændring frigiver ikke en plade.
-Fysisk rydning, printstart og produktion er selvstændige handlinger.
+Inden tjenesterne stopper, spærrer opdateringen nye afleveringer og maskinstart
+i både print- og laserkøen. Operationsnummeret gemmes i queue-update.json
+i opgavesikkerhedskopien. Efter opstart, helbredstjek og kontrol af skolens
+data genåbner de to køtjenester automatisk. Ved en verificeret tilbagerulning
+frigives spærren, når de tidligere tjenester er tilbage. Ved uafklaret
+gendannelse bevares spærren og journalen.
 
 Fejl før genstart ruller program og data tilbage, mens tjenesterne er stoppet.
 Fejl efter genstart gendanner aldrig automatisk databaser: nye afleveringer

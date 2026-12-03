@@ -29,9 +29,13 @@ class ServerUpdateWorkerTests(unittest.TestCase):
             p.mkdir(parents=True)
         (self.data/'printvaerksted').mkdir()
         with closing(sqlite3.connect(self.data/'printvaerksted/queue.sqlite3')) as db:
+            db.execute('CREATE TABLE maintenance_hold(id INTEGER PRIMARY KEY)')
             db.execute('CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)')
             db.execute("INSERT INTO settings VALUES('paused','true')")
             db.commit()
+        (self.data/'designvaerksted').mkdir()
+        with closing(sqlite3.connect(self.data/'designvaerksted/afleveringer.sqlite3')) as db:
+            db.execute('CREATE TABLE maintenance_hold(id INTEGER PRIMARY KEY)')
         self.write(self.program/'runtime-release.json', {'schema':1,'role':'server','release_id':'2.1.0-20261117.3'})
         self.write(self.program/'hub/konfiguration.windows.json', {'simple_updates':{
             'repository':'mdkmsuv/makervaerkstedet','public_key':'public-fixture',
@@ -93,6 +97,8 @@ class ServerUpdateWorkerTests(unittest.TestCase):
         self.write(self.program/'runtime-release.json',{'schema':1,'role':'server','release_id':plan['version']})
         journal=self.data/'installer-updates'/plan['command_id']
         self.write(journal/'state.json',{'phase':'complete_paused','hold_released':True,'operation_id':journal.name})
+        with closing(sqlite3.connect(self.data/'printvaerksted/queue.sqlite3')) as db,db:
+            db.execute("UPDATE settings SET value='false' WHERE key='paused'")
         return journal
 
     def test_check_verifies_bound_server_manifest_without_downloading_exe(self):
@@ -103,6 +109,19 @@ class ServerUpdateWorkerTests(unittest.TestCase):
         self.assertFalse(any(url.endswith('.exe') for url in self.requests))
         self.assertEqual(self.verifications[0]['role'],'server')
         self.assertEqual(self.verifications[0]['public_key'],'public-fixture')
+
+    def test_partial_or_external_queue_release_never_reports_both_queues_open(self):
+        with closing(sqlite3.connect(self.data/'printvaerksted/queue.sqlite3')) as db,db:
+            db.execute("UPDATE settings SET value='false' WHERE key='paused'")
+        self.assertFalse(self.worker.paused())
+        with closing(sqlite3.connect(self.data/'designvaerksted/afleveringer.sqlite3')) as db,db:
+            db.execute('INSERT INTO maintenance_hold VALUES(1)')
+        self.assertIsNone(self.worker.paused())
+        with closing(sqlite3.connect(self.data/'printvaerksted/queue.sqlite3')) as db,db:
+            db.execute('INSERT INTO maintenance_hold VALUES(1)')
+        self.assertTrue(self.worker.paused())
+        self.write(self.data/'installation-owner.json',{'externalBackends':['design']})
+        self.assertIsNone(self.worker.paused())
 
     def test_prepare_requires_exact_selected_hash_and_downloads_verified_owned_file(self):
         plan,request=self.prepare()
@@ -167,7 +186,7 @@ class ServerUpdateWorkerTests(unittest.TestCase):
         self.write(journal/'saved-data.json',{'synthetic':'kept'})
         self.worker.finish(0)
         self.assertEqual(self.worker.status()['state'],'succeeded')
-        self.assertTrue(self.worker.status()['queues_paused'])
+        self.assertFalse(self.worker.status()['queues_paused'])
         self.assertFalse(Path(plan['exe']).exists())
         self.assertTrue((journal/'saved-data.json').is_file())
         self.assertTrue((self.store/'receipts'/f"{request['command_id']}.json").is_file())
@@ -176,6 +195,25 @@ class ServerUpdateWorkerTests(unittest.TestCase):
         plan,_=self.prepare();self.worker.finish(20)
         self.assertEqual(self.worker.status()['state'],'failed')
         self.assertTrue(Path(plan['exe']).exists())
+
+    def test_release_retry_requires_healthy_verified_installation_and_same_operation(self):
+        plan,_=self.prepare()
+        journal=self.complete(plan)/'state.json'
+        receipt=self.module.read(journal)
+        receipt['hold_released']=False
+        self.write(journal,receipt)
+        with patch('mkv2.control_plane.maintenance.MachineMaintenanceBarrier') as factory:
+            self.worker.health_check=lambda _:False
+            self.assertEqual(self.worker.finish(None)['state'],'interrupted')
+            factory.assert_not_called()
+            self.worker.health_check=lambda _:True
+            factory.return_value.release.side_effect=[ValueError('backend_unavailable'),{}]
+            self.assertEqual(self.worker.finish(None)['state'],'interrupted')
+            self.assertFalse(self.module.read(journal)['hold_released'])
+            self.assertEqual(self.worker.finish(None)['state'],'succeeded')
+            self.assertEqual(factory.call_args.args,(plan['command_id'],))
+            factory.return_value.release.assert_called_with('server')
+            self.assertTrue(self.module.read(journal)['hold_released'])
 
     def test_old_native_success_cannot_be_reused_as_new_completion(self):
         journal=self.data/'installer-updates'/str(uuid.uuid4())

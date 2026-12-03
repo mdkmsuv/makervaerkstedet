@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 import uuid
@@ -23,6 +24,7 @@ spec=importlib.util.spec_from_file_location('inno_build',source_path('windows/in
 build=importlib.util.module_from_spec(spec);spec.loader.exec_module(build)
 
 class FakeOS:
+    old_print=False
     def __init__(self,data,*,health_fail=False,stop_fail=False,pause_fail=False):
         self.data=data;self.events=[];self.paused=False;self.holder=None;self.jobs=['printing','dispatching','attention'];self.health_fail=health_fail;self.stop_fail=stop_fail;self.pause_fail=pause_fail
     def protect_journal(self,path):self.events.append('protect')
@@ -33,20 +35,22 @@ class FakeOS:
     def assert_pause(self,operation):
         assert self.paused and self.holder==operation;self.events.append('assert')
     def release_hold(self,operation):
-        # Like the real backends: the hold goes, the queue's pause flag stays.
+        # The healthy authorities reopen submissions and dispatch together.
         self.events.append('release_hold')
         if self.holder!=operation:return False
-        self.holder=None;return True
+        self.holder=None;self.paused=False;return True
     def stop_owned(self,journal):
         assert self.paused;self.events.append('stop_owned')
         if self.stop_fail:self.stop_fail=False;raise ValueError('process_remains')
     def restore_owned(self,journal):self.events.append('restore_owned')
+    def prepare_rollback(self,operation):self.events.append('prepare_rollback')
     def configure_simple(self,package,journal):self.events.append('configure_simple')
     def backup_databases(self,journal):self.events.append('database_backup')
     def restore_simple(self,journal):self.events.append('restore_simple')
     def health(self):
         self.events.append('health')
         if self.health_fail:
+            self.health_fail=False
             self.data.write_bytes(b'new submission after restart');raise ValueError('health_failed')
 
 class LifecycleTests(unittest.TestCase):
@@ -57,6 +61,40 @@ class LifecycleTests(unittest.TestCase):
         (self.package/'main.py').write_bytes(b'new program')
         self.data=self.root/'projects.sqlite3';self.data.write_bytes(b'original project and queue bytes')
         self.journal=self.root/'journals'/str(uuid.uuid4())
+    def test_first_update_holds_old_print_without_leaving_its_manual_cache_paused(self):
+        from app.core import Queue
+        from app import maintenance
+        native=life.NativeWindows.__new__(life.NativeWindows)
+        native.state=self.root/'state'
+        native.program=self.program
+        native.external=frozenset()
+        native.old_print=True
+        native.barrier=Mock()
+        folder=native.state/'printvaerksted'
+        queue=Queue(folder,[],demo=True)
+        self.addCleanup(queue.db.close)
+        native.print_database=folder/'queue.sqlite3'
+        laser=native.state/'designvaerksted/afleveringer.sqlite3'
+        laser.parent.mkdir(parents=True)
+        laser_db=sqlite3.connect(laser);self.addCleanup(laser_db.close)
+        laser_db.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, handoff_claimed INTEGER)')
+        with queue.db:
+            queue.db.execute("""INSERT INTO jobs(id,request_id,digest,filename,colour,meta,created,updated,status)
+                                VALUES('job','req','digest','file','red','{}',0,0,'dispatching')""")
+        native.acquire_pause(self.journal.name)
+        self.assertFalse(queue.paused)
+        self.assertEqual(maintenance.current_holder(queue.db),self.journal.name)
+        self.assertEqual(queue.db.execute("SELECT status FROM jobs WHERE id='job'").fetchone()[0],'attention')
+        # Candidate startup would write its own derived paused value. A verified
+        # rollback primes the old process cache before restoring its tasks.
+        with queue.db:queue.db.execute("UPDATE settings SET value='true' WHERE key='paused'")
+        native.prepare_rollback(self.journal.name)
+        self.assertEqual(queue.db.execute("SELECT value FROM settings WHERE key='paused'").fetchone()[0],'false')
+        self.assertEqual(maintenance.current_holder(queue.db),self.journal.name)
+        self.assertTrue(native.release_hold(self.journal.name))
+        native.barrier.release.assert_called_once_with('laser')
+        self.assertIsNone(maintenance.current_holder(queue.db))
+
     def test_restore_simple_uses_installer_payload_for_updater_hook(self):
         native=life.NativeWindows.__new__(life.NativeWindows)
         native.payload=self.root/'payload';native.command=Mock()
@@ -65,9 +103,9 @@ class LifecycleTests(unittest.TestCase):
             '-Action','RestoreSimple','-Journal',self.journal,'-PackageRoot',native.payload/'package')
     def test_active_and_full_queues_do_not_block_update_and_pause_precedes_owned_stop(self):
         native=FakeOS(self.data);result=life.update_server(self.package,self.program,self.journal,native)
-        self.assertEqual(result['status'],'complete_paused');self.assertTrue(native.paused)
-        # The queue stays paused, but the update's own hold is lifted last so the
-        # teacher can resume the queue and the next update can start.
+        self.assertEqual(result['status'],'complete_paused');self.assertFalse(native.paused)
+        # The historical phase name is still understood by older workers. The
+        # healthy queues reopen automatically.
         self.assertIsNone(native.holder);self.assertTrue(result['hold_released'])
         self.assertEqual(native.events[-1],'release_hold');self.assertLess(native.events.index('health'),native.events.index('release_hold'))
         self.assertTrue(json.loads((self.journal/'state.json').read_text())['hold_released'])
@@ -83,7 +121,7 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'health_failed'):life.update_server(self.package,self.program,self.journal,native)
         self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
         self.assertEqual(self.data.read_bytes(),b'new submission after restart')
-        self.assertTrue(native.paused)
+        self.assertFalse(native.paused)
         # Clean rollback: tasks restored first, then the hold is lifted.
         self.assertIsNone(native.holder);self.assertLess(native.events.index('restore_owned'),native.events.index('release_hold'))
         self.assertTrue(json.loads((self.journal/'state.json').read_text())['hold_released'])
@@ -102,6 +140,22 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue((first/'state.json').is_file());self.assertTrue((second/'program-before').is_dir())
         self.assertTrue((broken/'program-before').is_dir())
         self.assertEqual(sorted(result['pruned']),sorted([leftover.name,first.name+'/program-before']))
+    def test_release_failure_keeps_verified_new_program_and_unfinished_receipt(self):
+        native=FakeOS(self.data)
+        with patch.object(native,'release_hold',return_value=False),self.assertRaisesRegex(ValueError,'maintenance_release_unconfirmed'):
+            life.update_server(self.package,self.program,self.journal,native)
+        self.assertEqual((self.program/'main.py').read_bytes(),b'new program')
+        self.assertFalse(life.read(self.journal/'state.json')['hold_released'])
+        self.assertTrue(native.paused)
+        self.assertNotIn('restore_simple',native.events)
+
+    def test_unhealthy_rollback_never_releases_the_queues(self):
+        native=FakeOS(self.data)
+        with patch.object(native,'health',side_effect=ValueError('unhealthy')),self.assertRaisesRegex(ValueError,'rollback_health_failed'):
+            life.update_server(self.package,self.program,self.journal,native)
+        self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
+        self.assertEqual(native.holder,self.journal.name)
+        self.assertNotIn('release_hold',native.events)
     def test_cleanup_retries_a_briefly_locked_or_read_only_file(self):
         folder=self.root/'parked';folder.mkdir();locked=folder/'a.py';locked.write_bytes(b'x');os.chmod(locked,0o400)
         life.remove_tree(folder,attempts=2,pause=0);self.assertFalse(folder.exists())
@@ -118,16 +172,16 @@ class LifecycleTests(unittest.TestCase):
         self.assertFalse((self.journal/'program-before').exists())
         self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
         self.assertEqual(self.data.read_bytes(),b'original project and queue bytes')
-        self.assertIn('restore_owned',native.events);self.assertTrue(native.paused)
-    def test_partial_pause_failure_keeps_queue_paused_and_does_not_stop_anything(self):
+        self.assertIn('restore_owned',native.events);self.assertFalse(native.paused)
+    def test_partial_pause_failure_reopens_queues_and_does_not_stop_anything(self):
         native=FakeOS(self.data,pause_fail=True)
         with self.assertRaisesRegex(ValueError,'laser_endpoint_missing'):life.update_server(self.package,self.program,self.journal,native)
-        self.assertTrue(native.paused);self.assertNotIn('stop_owned',native.events)
+        self.assertFalse(native.paused);self.assertNotIn('stop_owned',native.events)
         self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
     def test_failed_stop_restores_owned_task_state_without_program_replacement(self):
         native=FakeOS(self.data,stop_fail=True)
         with self.assertRaisesRegex(ValueError,'process_remains'):life.update_server(self.package,self.program,self.journal,native)
-        self.assertIn('restore_owned',native.events);self.assertTrue(native.paused)
+        self.assertIn('restore_owned',native.events);self.assertFalse(native.paused)
         self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
     def test_source_package_change_after_validation_does_not_activate(self):
         native=FakeOS(self.data);expected=life.tree(self.package);(self.package/'main.py').write_bytes(b'changed after signature')
@@ -156,8 +210,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn('PrivilegesRequiredOverridesAllowed',recipe)
         source=(source_path('windows/inno/lifecycle.py', ROOT)).read_text()
         self.assertNotIn('assert_idle(',source)
-        # The hold is lifted in exactly one place, never the queue's pause flag.
-        self.assertEqual(source.count('.release('),1);self.assertIn("self.barrier.release('server')",source)
+        self.assertIn("self.barrier.release('server')",source)
 class OperationIdTests(unittest.TestCase):
     def setUp(self):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
@@ -260,7 +313,7 @@ class BuilderInputTests(unittest.TestCase):
         compiler=self.root/'compiler';compiler.mkdir();(compiler/'ISCC.exe').write_bytes(b'synthetic compiler; never executed')
         package=self.root/'package';package.mkdir();self.package=package
         required={'runtime/python.exe','runtime/python314.dll','runtime/python314.zip','runtime/python314._pth','elevhub-package.json','school-package.json','makerspace-release.json','integrity.json','CREDITS.md','server/install.ps1','server/public-apt-cache-acl.ps1','server/verify.py','deployment/school-setup/Setup-School.ps1','deployment/school-setup/enrollment.py','hub/konfiguration.windows.json','hub/simple_updates.py','app/simple_release.py'}
-        required |= {'server/server-update.ps1','server/server_update_worker.py','server/server-update-lifecycle.ps1','hub/server_update.py','hub/web/server-update.js'}
+        required |= {'app/update_queue_gate.py','server/server-update.ps1','server/server_update_worker.py','server/server-update-lifecycle.ps1','hub/server_update.py','hub/web/server-update.js'}
         from app.laser_station_install import REQUIRED as station_required
         required |= station_required | {'deployment/school-setup/Setup-LaserStation.ps1'}
         for name in required:

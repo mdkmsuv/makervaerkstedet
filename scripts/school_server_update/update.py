@@ -24,6 +24,8 @@ import traceback
 import uuid
 
 FORMAT='makervaerkstedet-school-flat-update-v1'
+BARRIER_MODULES=('mkv2/__init__.py','mkv2/control_plane/__init__.py',
+                 'mkv2/control_plane/maintenance.py','mkv2/control_plane/validation.py')
 INSTALLS={'hub':Path(r'C:\Program Files\ElevhubServer'),'print':Path(r'C:\Program Files\Printvaerksted')}
 DATA={'hub':Path(r'C:\ProgramData\ElevhubServer'),'print':Path(r'C:\ProgramData\Printvaerksted\data\school')}
 ACTIVE={'workflow_wait','preparing','dispatching','starting','printing','recovering','attention'}
@@ -146,7 +148,7 @@ def verify(candidate,expected=None):
         for rel in files:
             safe_relative(rel)
             validate_release_file(candidate/role/rel,rel)
-            if not rel.startswith(('app/','web/','hub/','server/','runtime/','third_party/')) and rel!='CREDITS.md': raise ValueError('Candidate contains non-code file')
+            if not rel.startswith(('app/','web/','hub/','server/','runtime/','third_party/')) and rel!='CREDITS.md' and not (role=='hub' and rel in BARRIER_MODULES): raise ValueError('Candidate contains non-code file')
             if rel.startswith('runtime/') and rel not in manifest['trusted_runtime']: raise ValueError('Untrusted runtime file')
         all_hooks=manifest.get('appearance_hook')
         hooks=all_hooks.get(role) if isinstance(all_hooks,dict) else None
@@ -203,6 +205,9 @@ def build(source,trusted,target,version):
         shutil.copytree(trusted/'runtime',dest/'runtime',ignore=runtime_ignore)
         shutil.copy2(source/'CREDITS.md',dest/'CREDITS.md')
         if role=='hub':
+            for name in BARRIER_MODULES:
+                target_file=dest/name;target_file.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(src(name),target_file)
             shutil.copytree(src('linux-elevhub/server/elevhub'),dest/'hub',ignore=ignore)
             shutil.copytree(src('windows-elevhub/server'),dest/'server',ignore=ignore)
             shutil.copy2(src('windows-elevhub/server/hub/konfiguration.windows.json'),dest/'hub/konfiguration.windows.json')
@@ -226,6 +231,21 @@ def assert_idle(data=None):
     if any(j.get('handoff_claimed') and not j.get('physical_done') for j in h['jobs']): raise ValueError('Active laser handoff; postpone update')
     return {'print_jobs':len(p['jobs']),'laser_jobs':len(h['jobs'])}
 
+def flat_queue_control(candidate, action, holder):
+    """Local ownership is fixed on the school-flat layout, including pre-bridge versions."""
+    sys.path[:0]=[str(candidate/'hub'),str(candidate/'hub/hub')]
+    from app.update_queue_gate import local_gate
+    databases=(('printer',DATA['print']/'queue.sqlite3'),('laser',DATA['hub']/'designvaerksted/afleveringer.sqlite3'))
+    if action=='reopen' or (action=='release' and (INSTALLS['print']/'app/update_queue_gate.py').is_file()):
+        from mkv2.control_plane.maintenance import MachineMaintenanceBarrier
+        config=read(DATA['hub']/'konfiguration.json')
+        barrier=MachineMaintenanceBarrier(holder,printer_profile=config['makerspace_printers'],
+            laser_profile=config['makerspace_laser_queue'],configuration_root=DATA['hub'])
+        return barrier.release('server')
+    for queue,path in databases:
+        local_gate(plain(path),queue,action,holder)
+    return {'operation':holder,'action':action}
+
 def assert_preserved(before,after):
     """Every previous row/column retained; additive schema changes are allowed."""
     for table,rows in before.items():
@@ -243,6 +263,8 @@ def migrate(data):
     q=Queue(p,read(p/'settings.json')['printers']);q.db.close()
     Inbox(h)
     after_p=database(p/'queue.sqlite3');after_h=database(h/'afleveringer.sqlite3')
+    # Startup derives this obsolete manual setting from the operation's hold.
+    before_p['settings']=[r for r in before_p['settings'] if r['key']!='paused']
     assert_preserved(before_p,after_p);assert_preserved(before_h,after_h)
     for role,files in previous_files.items():
         current=tree(data[role])
@@ -419,6 +441,8 @@ def apply(candidate,journal,expected):
     require_windows_long_paths()
     manifest=verify(candidate,expected);journal=plain(journal)
     if journal.exists(): raise ValueError('Update journal already exists; inspect previous transaction')
+    holder=read(Path(str(journal)+'.tasks')/'queue-update.json')['operation']
+    flat_queue_control(candidate,'assert',holder)
     journal.mkdir(parents=True)
     # Runtime executables/interpreter ABI never change in this update.
     for role,root in INSTALLS.items():
@@ -471,8 +495,6 @@ def apply(candidate,journal,expected):
             if result.returncode: raise ValueError('Live migration failed: '+result.stderr[-2000:])
             verify_customization(journal/'customization-before')
             bridge_config(DATA['hub']/'konfiguration.json')
-            with closing(sqlite3.connect(DATA['print']/'queue.sqlite3')) as db:
-                db.execute("insert or replace into settings(key,value) values('paused','true')");db.commit()
             record['state']='applied_paused';record['preservation']=json.loads(result.stdout);write(journal/'journal.json',record)
         except BaseException:
             # Preserve the original exception before rollback can replace its
@@ -526,13 +548,15 @@ def finish(candidate,journal,expected):
     evidence=installed(candidate,expected)
     if not (Path(str(journal)+'.tasks')/'after.json').is_file():
         raise ValueError('Native task completion receipt missing')
+    holder=read(Path(str(journal)+'.tasks')/'queue-update.json')['operation']
+    flat_queue_control(candidate,'reopen',holder)
     record.update(state='complete',completed_utc=datetime.now(timezone.utc).isoformat(),**evidence)
     write(journal/'journal.json',record)
     return evidence
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('action',choices=['build','verify','trial','migrate-live','apply','idle','long-path-preflight','startup-check','finish','installed']);p.add_argument('--source',type=Path);p.add_argument('--trusted',type=Path);p.add_argument('--candidate',type=Path);p.add_argument('--output',type=Path);p.add_argument('--snapshot',type=Path);p.add_argument('--journal',type=Path);p.add_argument('--version');p.add_argument('--sha256');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('action',choices=['build','verify','trial','migrate-live','apply','idle','long-path-preflight','startup-check','finish','installed','acquire','release','assert']);p.add_argument('--source',type=Path);p.add_argument('--trusted',type=Path);p.add_argument('--candidate',type=Path);p.add_argument('--output',type=Path);p.add_argument('--snapshot',type=Path);p.add_argument('--journal',type=Path);p.add_argument('--version');p.add_argument('--sha256');p.add_argument('--holder');a=p.parse_args()
     if a.action=='build': result=build(a.source,a.trusted,a.output,a.version)
     elif a.action=='verify': result={'verified':True,'version':verify(a.candidate,a.sha256)['version']}
     elif a.action=='trial': result=trial(a.candidate,a.snapshot,a.output)
@@ -542,6 +566,7 @@ def main():
     elif a.action=='startup-check': result=startup_check(a.candidate)
     elif a.action=='finish': result=finish(a.candidate,a.journal,a.sha256)
     elif a.action=='installed': result=installed(a.candidate,a.sha256)
+    elif a.action in ('acquire','release','assert'): result=flat_queue_control(a.candidate,a.action,a.holder)
     else: result=apply(a.candidate,a.journal,a.sha256)
     print(json.dumps(result))
 if __name__=='__main__': main()

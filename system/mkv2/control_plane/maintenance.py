@@ -52,6 +52,9 @@ class MachineMaintenanceBarrier:
                     or result.get('holder_id') != self.holder_id or result.get('held') is not expected
                     or result.get('admission_closed') is not expected or result.get('physical_stop_sent') is not False):
                 raise APIError('maintenance_backend_response_invalid', 503)
+            if 'submissions_closed' in result and (result['submissions_closed'] is not expected
+                    or (name=='printer' and result.get('queue_paused') is not expected)):
+                raise APIError('maintenance_backend_response_invalid', 503)
             return result
         except (http.client.HTTPException, OSError) as error:
             raise APIError('maintenance_backend_unavailable', 503) from error

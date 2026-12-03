@@ -78,7 +78,27 @@ function Restore-TaskStates {
  }
  foreach($item in $state) { if($item.running -and $item.enabled) { Start-ScheduledTask -TaskName $item.name -TaskPath $item.path } }
 }
+function Assert-HealthyServices {
+ $deadline=[DateTime]::UtcNow.AddSeconds(35)
+ $healthy=$false
+ $installedConfig=Get-Content -LiteralPath 'C:\ProgramData\ElevhubServer\konfiguration.json' -Raw | ConvertFrom-Json
+ do {
+  try {
+   foreach($port in @(8765,8766,8767,8773,8780)) {
+    $address=if($port -eq 8773) { [string]$installedConfig.elev_adresse } else { '127.0.0.1' }
+    $client=New-Object Net.Sockets.TcpClient
+    try { $connect=$client.ConnectAsync($address,$port); if(-not $connect.Wait(800) -or -not $client.Connected) { throw "Port $port unavailable" } }
+    finally { $client.Dispose() }
+   }
+   $healthy=$true;break
+  } catch { Start-Sleep -Milliseconds 500 }
+ } while([DateTime]::UtcNow -lt $deadline)
+ if(-not $healthy) { throw 'Updated program failed health check. Snapshot and current data are retained; investigate before restoring any database.' }
+}
 $applied=$false
+$stopAttempted=$false
+$holder=[Guid]::NewGuid().ToString()
+$queueOperation=$false
 try {
  $now=@(Get-OwnedTasks | ForEach-Object {$_.TaskPath+$_.TaskName} | Sort-Object)
  if (Compare-Object $names $now) { throw 'Task ownership changed during preflight.' }
@@ -87,6 +107,12 @@ try {
   $savedXml=[IO.File]::ReadAllText((Join-Path $taskBackup $item.xml))
   if($currentXml -ne $savedXml) { throw 'Task definition changed during preflight.' }
  }
+ [IO.File]::WriteAllText((Join-Path $taskBackup 'queue-update.json'),(ConvertTo-Json @{operation=$holder}),(New-Object Text.UTF8Encoding($false)))
+ $queueOperation=$true
+ Invoke-CheckedPython -Arguments @('acquire','--candidate',$Candidate,'--holder',$holder)
+ Invoke-CheckedPython -Arguments @('assert','--candidate',$Candidate,'--holder',$holder)
+ Invoke-CheckedPython -Arguments @('idle')
+ $stopAttempted=$true
  foreach($item in $state) { Disable-ScheduledTask -TaskName $item.name -TaskPath $item.path | Out-Null }
  foreach($item in $state) { Stop-ScheduledTask -TaskName $item.name -TaskPath $item.path }
  $deadline=[DateTime]::UtcNow.AddSeconds(25)
@@ -129,25 +155,11 @@ try {
   Set-Acl -LiteralPath $key -AclObject $keyAcl
  }
  Restore-TaskStates
- $deadline=[DateTime]::UtcNow.AddSeconds(35)
- $healthy=$false
- $installedConfig=Get-Content -LiteralPath 'C:\ProgramData\ElevhubServer\konfiguration.json' -Raw | ConvertFrom-Json
- do {
-  try {
-   foreach($port in @(8765,8766,8767,8773,8780)) {
-    $address=if($port -eq 8773) { [string]$installedConfig.elev_adresse } else { '127.0.0.1' }
-    $client=New-Object Net.Sockets.TcpClient
-    try { $connect=$client.ConnectAsync($address,$port); if(-not $connect.Wait(800) -or -not $client.Connected) { throw "Port $port unavailable" } }
-    finally { $client.Dispose() }
-   }
-   $healthy=$true;break
-  } catch { Start-Sleep -Milliseconds 500 }
- } while([DateTime]::UtcNow -lt $deadline)
- if(-not $healthy) { throw 'Updated program failed health check. Snapshot and current data are retained; investigate before restoring any database.' }
+ Assert-HealthyServices
  $final=@(Get-OwnedTasks | ForEach-Object {[ordered]@{name=$_.TaskName;path=$_.TaskPath;enabled=$_.Settings.Enabled;state=[string]$_.State}})
  [IO.File]::WriteAllText((Join-Path $taskBackup 'after.json'),(ConvertTo-Json -InputObject $final -Depth 5),(New-Object Text.UTF8Encoding($false)))
  Invoke-CheckedPython -Arguments @('finish','--candidate',$Candidate,'--sha256',$Sha256,'--journal',$Journal)
- Write-Output 'Updated existing installation; all original rows verified. Print queue remains PAUSED for teacher review. Laser has no automatic machine start.'
+ Write-Output 'Updated existing installation; all original rows verified. Print and laser queues have reopened.'
 } catch {
  Set-Acl -LiteralPath $configPath -AclObject $configAcl
  if(-not $applied) {
@@ -155,9 +167,12 @@ try {
   $mayRestart=$true
   if(Test-Path -LiteralPath $journalFile) {
    $journalState=(Get-Content -LiteralPath $journalFile -Raw | ConvertFrom-Json).state
-   if($journalState -eq 'prepared') { $mayRestart=$false }
+   $mayRestart=($journalState -eq 'rolled_back')
   }
-  if($mayRestart) { Restore-TaskStates }
+  if($mayRestart) {
+   if($stopAttempted) { Restore-TaskStates; Assert-HealthyServices }
+   if($queueOperation) { Invoke-CheckedPython -Arguments @('release','--candidate',$Candidate,'--holder',$holder) }
+  }
   else { Write-Warning 'Rollback did not finish. Original tasks remain disabled while the preserved error is investigated.' }
  }
  else { Write-Warning 'Program was applied. Automatic database rollback after service start is refused to protect newly received submissions. Inspect the preserved journal.' }

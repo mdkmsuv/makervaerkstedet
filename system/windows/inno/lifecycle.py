@@ -327,7 +327,8 @@ def prune_finished_operations(program,journals,current):
     for journal in sorted(journals.iterdir()):
         try:
             if not journal.is_dir() or journal.name==current or str(uuid.UUID(journal.name))!=journal.name:continue
-            if read(journal/'state.json').get('phase')!='complete_paused':continue
+            previous=read(journal/'state.json')
+            if previous.get('phase')!='complete_paused' or previous.get('hold_released') is not True:continue
             for folder in (journal/'program-before',program.with_name(program.name+'.previous-'+journal.name)):
                 if folder.is_dir() and not folder.is_symlink():
                     remove_tree(folder,attempts=2);removed.append(folder.name if folder.parent==program.parent else journal.name+'/program-before')
@@ -346,9 +347,9 @@ def recovery_failure(journal,operation,phase,original,recovery,**extra):
     raise LifecycleError(phase+':'+recovery_code(original)+':'+recovery_code(recovery)) from original
 
 
-def note_hold(journal,released):
+def note_hold(journal,released,**metadata):
     """Record whether the update's own queue hold was lifted; the phase is unchanged."""
-    state=read(journal/'state.json');state['hold_released']=bool(released);record(journal/'state.json',state)
+    state=read(journal/'state.json');state.update(hold_released=bool(released),**metadata);record(journal/'state.json',state)
 
 def update_server(package, program, journal, native, *, expected_files=None):
     expected_files=tree(package) if expected_files is None else expected_files
@@ -359,10 +360,10 @@ def update_server(package, program, journal, native, *, expected_files=None):
     journal.mkdir(parents=True);native.protect_journal(journal)
     try:native.acquire_pause(operation);native.assert_pause(operation)
     except BaseException:
-        # Nothing was stopped or replaced. Lift whatever part of the hold this
-        # operation managed to take, so the teacher can resume the queue.
+        # Nothing was stopped or replaced. Release only this operation's hold.
         released=native.release_hold(operation)
-        record(journal/'state.json',{'phase':'pause_incomplete_no_stop','operation_id':operation,'queue_may_remain_paused':True,'hold_released':bool(released)})
+        record(journal/'state.json',{'phase':'pause_incomplete_no_stop','operation_id':operation,'queue_may_remain_paused':not released,
+            'hold_released':bool(released),'local_print_hold':native.old_print})
         raise
     record(journal/'state.json',{'phase':'pause_held','operation_id':operation})
     stopped=False;stop_attempted=False;before=None;replaced=False;configure_attempted=False
@@ -393,14 +394,6 @@ def update_server(package, program, journal, native, *, expected_files=None):
         cleanup='duplicate_removed'
         try:cleanup_duplicate_program(program,parked,journal/'program-before',before)
         except (OSError,ValueError):cleanup='duplicate_retained_for_manual_review'
-        # The queue itself stays paused until the teacher resumes it. Only the
-        # update's own hold is lifted; without this nobody could resume the
-        # queue or start the next update.
-        released=native.release_hold(operation)
-        # This update is the new way back; older finished ones only take space.
-        pruned=prune_finished_operations(program,journal.parent,operation)
-        record(journal/'state.json',{'phase':'complete_paused','operation_id':operation,'program_backup':before,'cleanup':cleanup,'hold_released':bool(released),'pruned':pruned})
-        return {'status':'complete_paused','operation_id':operation,'cleanup':cleanup,'hold_released':bool(released),'pruned':pruned}
     except BaseException as original:
         if replaced:
             try:native.stop_owned(journal);stopped=True
@@ -413,15 +406,29 @@ def update_server(package, program, journal, native, *, expected_files=None):
                 recovery_failure(journal,operation,'program_restore_failed_manual_recovery_required',original,failure,program_backup=before)
             record(journal/'state.json',{'phase':'program_restored_paused','operation_id':operation,'program_backup':before})
         if stopped or (stop_attempted and not replaced):
-            try:native.restore_owned(journal)
+            try:
+                if stopped:native.prepare_rollback(operation)
+                native.restore_owned(journal)
             except BaseException as failure:
                 recovery_failure(journal,operation,'task_restore_failed_manual_recovery_required',original,failure,program_backup=before)
-        # The previous program runs again with its tasks restored. Databases are
-        # never restored and the queue stays paused, but the update's own hold is
-        # lifted so the teacher can resume and a later update can start.
-        # (recovery_failure above raises, so an unclear state keeps its hold.)
-        note_hold(journal,native.release_hold(operation))
+        try:native.health()
+        except BaseException as failure:
+            recovery_failure(journal,operation,'rollback_health_failed_manual_recovery_required',original,failure,program_backup=before)
+        note_hold(journal,native.release_hold(operation),local_print_hold=native.old_print)
         raise
+
+    # Keep the historical phase name for already installed workers. From this
+    # point a retry only opens the healthy queues; it must never roll back a
+    # program that has already started accepting jobs.
+    receipt={'phase':'complete_paused','operation_id':operation,'program_backup':before,
+             'cleanup':cleanup,'hold_released':False,'pruned':[]}
+    record(journal/'state.json',receipt)
+    require(native.release_hold(operation),'maintenance_release_unconfirmed')
+    receipt['hold_released']=True
+    record(journal/'state.json',receipt)
+    receipt['pruned']=prune_finished_operations(program,journal.parent,operation)
+    record(journal/'state.json',receipt)
+    return {'status':receipt['phase'],'operation_id':operation,'cleanup':cleanup,'hold_released':True,'pruned':receipt['pruned']}
 
 class NativeWindows:
     def __init__(self,payload,role):
@@ -472,9 +479,34 @@ class NativeWindows:
         from mkv2.control_plane.maintenance import MachineMaintenanceBarrier
         self.barrier=MachineMaintenanceBarrier(journal.name,printer_profile=config.get('makerspace_printers'),
             laser_profile=config.get('makerspace_laser_queue'),configuration_root=self.state)
-    def acquire_pause(self,operation):self.barrier.acquire('server')
+        self.external=external_database_components(owner)
+        self.print_database=plain(self.state/'printvaerksted/queue.sqlite3')
+        self.old_print=not (program/'app/update_queue_gate.py').is_file()
+        self.old_pause=None
+    def acquire_pause(self,operation):
+        from app.update_queue_gate import local_gate
+        # On the first update the running version may close only dispatch.
+        # Install the conditional admission guard before setting its hold.
+        local_gate(self.print_database,'printer','guard',operation)
+        if 'design' not in self.external:
+            local_gate(plain(self.state/'designvaerksted/afleveringer.sqlite3'),'laser','guard',operation)
+        if self.old_print:
+            # Old HTTP acquire/release also turns on a manual pause in memory.
+            # Its dispatcher reads the durable holder. Acquire that same hold
+            # atomically with the uncertain-job review, preserving the old cache.
+            result=local_gate(self.print_database,'printer','acquire',operation,review_dispatch=True)
+            self.old_pause=result['previous_pause']
+            result=self.barrier.acquire('laser')
+        else:
+            result=self.barrier.acquire('server')
+        if 'design' in self.external:
+            require(result['backends']['laser'].get('submissions_closed') is True,'external_laser_admission_unconfirmed')
+    def prepare_rollback(self,operation):
+        if self.old_print and self.old_pause is not None:
+            from app.update_queue_gate import restore_old_print_setting
+            restore_old_print_setting(self.print_database,operation,self.old_pause)
     def release_hold(self,operation):
-        """Lift this operation's hold; the queue's own pause flag is left set.
+        """Reopen the queues using the authenticated maintenance endpoints.
 
         The backends may still be starting, so try for a while. Returns False
         instead of raising: a hold that could not be lifted must not turn a
@@ -483,7 +515,13 @@ class NativeWindows:
         if self.barrier is None:return False
         deadline=time.monotonic()+45
         while True:
-            try:self.barrier.release('server');return True
+            try:
+                if self.old_print and not (self.program/'app/update_queue_gate.py').is_file():
+                    from app.update_queue_gate import local_gate
+                    try:self.barrier.release('laser')
+                    finally:local_gate(self.print_database,'printer','release',operation)
+                else:self.barrier.release('server')
+                return True
             except Exception:
                 if time.monotonic()>=deadline:return False
                 time.sleep(1)
