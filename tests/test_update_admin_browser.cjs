@@ -78,8 +78,8 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       await page.evaluate(()=>{
         document.getElementById('panel').hidden=false;document.getElementById('nav').hidden=false;
         document.getElementById('app-shell').classList.add('signed-in');
-        document.querySelectorAll('[data-view]').forEach(n=>n.hidden=n.dataset.view!=='opdateringer');
       });
+      await showComputerPage('opdateringer');
     }
     async function settled(){await page.waitForFunction(()=>document.querySelector('#updates-read-status').textContent.includes('Status hentet'));}
     async function start(){await page.evaluate(()=>window.UpdateAdmin.start());await page.locator('#simple-order').waitFor();await page.locator('#source-status').filter({hasText:'Seneste søgning'}).waitFor();}
@@ -93,13 +93,13 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       await response.finished();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     }
     async function selectStudent(){if(await page.locator('select[name=release]').count())await page.locator('[name=release]').selectOption(hashes.student);await page.locator('[name=device][value="elev-01"]').check();}
-    async function showBindings(){
-      await page.evaluate(()=>{
+    async function showComputerPage(name){
+      await page.evaluate(name=>{
         document.querySelectorAll('[data-view]').forEach(n=>n.hidden=n.dataset.view!=='computere');
-        document.querySelectorAll('[data-computer-page]').forEach(n=>n.hidden=n.dataset.computerPage!=='tilknyt-computere');
-      });
+        document.querySelectorAll('[data-computer-page]').forEach(n=>n.hidden=n.dataset.computerPage!==name);
+      },name);
     }
-    await load();return {context,page,state,source,control,sent,reads,receipts,releaseRead,load,start,settled,refresh,backgroundRead,selectStudent,showBindings};
+    await load();return {context,page,state,source,control,sent,reads,receipts,releaseRead,load,start,settled,refresh,backgroundRead,selectStudent,showComputerPage};
   }
   try {
     const fx=await fixture();const {page,state,sent,control}=fx;
@@ -180,7 +180,7 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       assert.match(await card.innerText(),/Bestilt:.*2026\.10\.21/);
     });
     await check('Device binding uses explicit role/platform and current revision',async()=>{
-      await fx.showBindings();
+      await fx.showComputerPage('tilknyt-computere');
       const card=page.locator('#binding-content [data-bind="pc-new"]');
       await card.locator('select').selectOption('laser_station',{timeout:2000});
       await card.locator('button').click();
@@ -189,12 +189,12 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       assert.equal(sent[1].path,'/api/admin/updates/bind');
       assert.deepEqual({...sent[1].body,command_id:null},{command_id:null,expected_revision:8,device:'pc-new',role:'laser_station',platform:'windows-amd64'});
       assert.equal(await page.locator('#binding-feedback').evaluate(n=>document.activeElement===n),true);
-      await page.evaluate(()=>document.querySelectorAll('[data-view]').forEach(n=>n.hidden=n.dataset.view!=='opdateringer'));
+      await fx.showComputerPage('opdateringer');
     });
     await check('Device binding with a lost reply offers a same-ID retry in the device panel',async()=>{
       const snapshot=await fixture();
       try{
-        await snapshot.start();await snapshot.showBindings();
+        await snapshot.start();await snapshot.showComputerPage('tilknyt-computere');
         snapshot.control.dropNext=true;
         await snapshot.page.locator('#binding-content [data-bind="pc-new"] button').click();
         const retry=snapshot.page.getByRole('button',{name:'Tjek tilknytningen',exact:true});
@@ -208,19 +208,19 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       }finally{await snapshot.context.close();}
     });
     await check('Device binding displays progress before offering a retry',async()=>{
-      const {context,page,control,start,showBindings}=await fixture();
+      const {context,page,control,start,showComputerPage}=await fixture();
       let reply;
       try{
-        await start();await showBindings();
+        await start();await showComputerPage('tilknyt-computere');
         control.postGate=new Promise(resolve=>{reply=resolve;});
         await page.locator('#binding-content [data-bind="pc-new"] button').click();
         const status=page.locator('#binding-feedback');
         await status.getByText('Tilknytter pc-new …').waitFor({timeout:2000});
         assert.equal(await status.evaluate(n=>document.activeElement===n),true);
         assert.equal(await page.locator('#binding-retry').isVisible(),false);
-        await page.evaluate(()=>document.querySelectorAll('[data-view]').forEach(n=>n.hidden=n.dataset.view!=='opdateringer'));
+        await showComputerPage('opdateringer');
         assert.match(await page.locator('#updates-pending-binding').innerText(),/Tilknytningen er ved at blive sendt/);
-        await showBindings();reply();
+        await showComputerPage('tilknyt-computere');reply();
         await status.getByText('pc-new er tilknyttet som Elevcomputer.').waitFor();
       }finally{reply?.();await context.close();}
     });

@@ -67,7 +67,7 @@
     const unavailable=devices().filter(d=>!isReady(d));
     const guidance=[];
     if(unavailable.some(d=>!d.inventory_known))guidance.push('Tænd computere, der afventer første appstatus, og forbind dem til skolens netværk.');
-    if(unavailable.some(d=>d.inventory_known && !d.capable))guidance.push('Kontrollér opdateringstjenesten og elevsystemet under <a id="app-go-computers" href="#opdateringer">Elevcomputere</a>.');
+    if(unavailable.some(d=>d.inventory_known && !d.capable))guidance.push('Kontrollér opdateringstjenesten under <a id="app-go-computers" href="#opdateringer">Elevsystem</a>.');
     if(unavailable.length && unavailable.length<selected.size)guidance.push('Fjern markeringen ved '+unavailable.map(d=>esc(d.device)).join(', ')+' for at fortsætte med de klare computere.');
     const selectHelp=guidance.join(' ');
     const jobs=state.jobs.slice(0,24).map(j=>`<li><strong>${esc(state.catalog.find(e=>e.descriptor.id===j.app_id)?.descriptor.navn||j.app_id)}</strong> · ${esc(j.device)} · ${{install:'Installation',update:'Opdatering',remove:'Afinstallation'}[j.action]}: ${{queued:'bestilt, afventer computer',succeeded:'computeren har meldt færdig',failed:'mislykkedes. Tjek computeren og hent status igen',superseded:'afløst af en nyere bestilling'}[j.state]||'status ukendt'}</li>`).join('');
@@ -81,7 +81,7 @@
           <summary id="app-device-summary">Elevcomputere <span>${selected.size} valgt</span></summary>
           <fieldset><legend class="sr-only">Vælg elevcomputere</legend>${group}<div class="app-device-grid">${checks}</div></fieldset>
         </details>`
-      : '<p>Ingen elevcomputere er tilknyttet. <a id="app-go-bind" href="#opdateringer">Gå til Elevcomputere for at tilknytte dem</a>.</p>';
+      : '<p>Ingen elevcomputere er tilknyttet. <a id="app-go-bind" href="#tilknyt-computere">Tilknyt enheder</a>.</p>';
     $('app-targets').innerHTML=errors+picker+(selectHelp?`<p>${selectHelp}</p>`:'')+history;
     const selectReady=$('app-select-ready');
     if(selectReady){

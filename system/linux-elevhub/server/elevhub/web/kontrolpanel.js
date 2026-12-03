@@ -6,7 +6,8 @@
   let computers=null, computerAppNames=new Map();
   const computerOrder=new Intl.Collator('da-DK',{numeric:true});
   let lessonChange=null, lessonRevision=0, lessonKey;
-  let homeRoute=null, mobileMenuOpen=false;
+  const returnLinks=new Map();
+  let mobileMenuOpen=false;
   const compactMenu=matchMedia('(max-width: 820px)');
   let pause=null, pauseSaving=false, pauseStale=false, pauseTarget=null, pauseRevision=0;
   let accessRevision = 0, opening = false;
@@ -35,24 +36,21 @@
     const hash = location.hash.slice(1);
     // Keep bookmarks from when updates lived under Teknik.
     const direct=hash==='printadgang' ? {view:'printere',heading:'print-blocks-heading'}
-      : hash==='skaermpause' ? {view:'apps',heading:'pause-heading'}
-      : hash==='tilknyt-computere' ? {view:'computere',heading:'binding-title'} : null;
+      : hash==='skaermpause' ? {view:'apps',heading:'pause-heading'} : null;
     const route=direct?.view ?? (hash==='teknik'?'serveropdatering':hash);
-    const updateLink = Array.from(document.querySelectorAll('[data-update-link]'))
-      .find(link => link.dataset.updateLink === route);
+    const computerPages = Array.from(document.querySelectorAll('[data-computer-page]'));
+    const computerPage = computerPages.find(node=>node.dataset.computerPage===route);
     const views = Array.from(document.querySelectorAll('[data-view]'));
-    const selected = updateLink ? 'opdateringer' : views.some(node => node.dataset.view === route) ? route : 'forside';
-    $('refresh').hidden = !active || selected === 'opdateringer';
+    const selected = computerPage ? 'computere' : views.some(node => node.dataset.view === route) ? route : 'forside';
+    $('refresh').hidden = !active || selected === 'serveropdatering' || (computerPage && route !== 'computere');
     for (const node of views) node.hidden = node.dataset.view !== selected;
-    for (const page of document.querySelectorAll('[data-update-page]')) page.hidden = page.dataset.updatePage !== route;
-    const computerPage = hash==='tilknyt-computere' ? hash : 'computere';
-    for (const page of document.querySelectorAll('[data-computer-page]')) page.hidden = page.dataset.computerPage !== computerPage;
+    for (const page of computerPages) page.hidden = page !== computerPage;
     for (const link of document.querySelectorAll('[data-computer-link]')) {
-      if (link.dataset.computerLink===computerPage) link.setAttribute('aria-current','page');
+      if (link.dataset.computerLink===computerPage?.dataset.computerPage) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
-    for (const link of document.querySelectorAll('#nav [data-v], [data-update-link]')) {
-      if (link.dataset.v === selected || link === updateLink) link.setAttribute('aria-current','page');
+    for (const link of document.querySelectorAll('#nav [data-v]')) {
+      if (link.dataset.v === selected) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
     const currentLink=$('nav').querySelector('[aria-current="page"]');
@@ -60,7 +58,7 @@
     if (active && moveFocus && hash !== 'main') {
       const current = views.find(node => !node.hidden);
       const heading = direct ? $(direct.heading)
-        : updateLink ? current.querySelector('[data-update-page]:not([hidden]) h2') : current.querySelector('h1,h2');
+        : computerPage?.querySelector('h2') || current.querySelector('h1,h2');
       if (heading) { heading.tabIndex = -1; heading.focus(); }
     }
   }
@@ -69,7 +67,7 @@
     active = on; generation++; clearTimeout(timer); if (!on) {window.UpdateAdmin.stop(); window.AppAdmin.stop(); window.SchoolProfile.stop();}
     if (!on) {
       accessRevision++; opening=false; reread=false;
-      homeRoute=null; mobileMenuOpen=false;
+      returnLinks.clear(); mobileMenuOpen=false;
       lessonRevision++; lessonChange=null;
       $('lesson-access-status').textContent='';
       renderLessonApps(null);
@@ -510,10 +508,10 @@
     event.preventDefault();
     $('main').focus();
   });
-  document.querySelector('[data-view=forside]').addEventListener('click',event=>{
-    const link=event.target.closest('a[href^="#"]');
-    if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
-      homeRoute={from:location.hash,to:link.hash,link};
+  $('panel').addEventListener('click',event=>{
+    const link=event.target.closest('[data-view=forside] a[href^="#"], #app-go-computers, #app-go-bind');
+    if (link && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      returnLinks.set(location.hash,{to:link.hash,link});
     }
   });
   $('menu-toggle').addEventListener('click',()=>{
@@ -538,10 +536,12 @@
   });
   window.addEventListener('hashchange',event=>{
     mobileMenuOpen=false;syncMenu();
-    const returning=homeRoute && location.hash===homeRoute.from && new URL(event.oldURL).hash===homeRoute.to;
+    const previous=returnLinks.get(location.hash);
+    const returning=previous && new URL(event.oldURL).hash===previous.to;
     view(!returning);
     if (active && returning) {
-      if(homeRoute.link.getClientRects().length)homeRoute.link.focus();
+      const link=previous.link.id?$(previous.link.id):previous.link;
+      if(link?.getClientRects().length)link.focus();
       else view(true);
     }
   });

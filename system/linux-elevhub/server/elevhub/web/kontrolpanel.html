@@ -13,7 +13,7 @@
   <a href="#computere" data-v="computere">Computere</a>
   <a href="#apps" data-v="apps">Elevernes adgang</a>
   <a href="#printere" data-v="printere">3D-printere</a>
-  <a href="#opdateringer" data-v="opdateringer">Opdateringer</a>
+  <a href="#serveropdatering" data-v="serveropdatering">Server og køer</a>
   <a href="#skoleprofil" data-v="skoleprofil">Skoleprofil</a>
   <div class="side-foot">Udviklet af Mathias Kusk Damgaard<br><a href="/om">Open source og kreditering</a></div>
 </nav>
@@ -21,7 +21,7 @@
 <main id="main" tabindex="-1">
 <p id="status" class="small muted" role="status" aria-live="polite">Kontrollerer login …</p><p id="error" class="error" role="alert"></p>
 <section id="help" class="help" hidden aria-labelledby="help-title"><h2 id="help-title">Sådan bruger du lærerpanelet</h2><ol>
-<li><b>Opdatér værkstedet</b><span>Åbn Opdateringer. Vælg elevcomputere, apps eller server og køer.</span></li>
+<li><b>Opdatér værkstedet</b><span>Åbn Computere for at opdatere elevsystem og apps. Åbn Server og køer for at opdatere værkstedets server.</span></li>
 <li><b>Styr adgangen i timen</b><span>Åbn Elevernes adgang for at vælge de værksteder, eleverne må bruge.</span></li>
 <li><b>Se print og laserjob</b><span>Åbn maskinadministrationen fra forsiden for at følge opgaverne.</span></li></ol></section>
 <section id="login" class="panel login-panel" hidden aria-labelledby="login-title"><p class="eyebrow">Kun for lærere</p><h1 id="login-title">Log ind</h1><form id="login-form"><input class="sr-only" type="text" name="username" autocomplete="username" value="Lærer" readonly tabindex="-1" aria-hidden="true"><label for="password">Lærerkode</label><input id="password" type="password" autocomplete="current-password" required maxlength="1024"><button id="login-submit" class="btn primary" type="submit">Log ind</button></form></section>
@@ -86,10 +86,12 @@
 </section>
 </div>
 <div class="view" data-view="computere" hidden>
-  <div class="view-head"><h1>Computere</h1><div class="acts"><a class="btn" href="#opdateringer">Opdatér computere</a></div></div>
+  <div class="view-head"><h1>Computere</h1></div>
   <nav class="update-nav" aria-label="Computeropgaver">
     <a href="#computere" data-computer-link="computere">Forbindelse</a>
     <a href="#tilknyt-computere" data-computer-link="tilknyt-computere">Tilknyt enheder<span id="binding-count"></span></a>
+    <a href="#opdateringer" data-computer-link="opdateringer">Elevsystem</a>
+    <a href="#katalog" data-computer-link="katalog">Apps</a>
   </nav>
   <section class="panel computer-overview" data-computer-page="computere" aria-label="Computeroversigt">
     <div class="list-filters">
@@ -118,6 +120,34 @@
     <p id="binding-pending-update" hidden><span id="pending-update-text"></span> <a href="#opdateringer">Gå til computeropdateringer</a></p>
     <div id="binding-content"></div>
   </section>
+<section class="panel" data-computer-page="opdateringer" hidden aria-labelledby="updates-title"><div class="panel-head"><div><h2 id="updates-title">Opdatér computere</h2></div></div>
+<p>Bed eleverne gemme deres arbejde, før du sender opdateringen.</p>
+<div class="update-source-row"><p id="source-status" role="status">Henter status …</p><button id="source-refresh" class="btn" type="button" disabled>Søg efter opdateringer</button></div><p id="updates-status" role="status"></p>
+<p id="updates-pending-binding" hidden><span id="pending-binding-text"></span> <a href="#tilknyt-computere">Gå til tilknytning</a></p>
+<button id="updates-retry-request" class="btn" type="button" hidden>Tjek min bestilling</button><div id="updates-content"></div>
+<p class="spaced"><button id="updates-refresh" class="btn" type="button">Hent status igen</button></p>
+<p id="updates-read-status" class="muted" role="status">Henter opdateringsstatus …</p></section>
+<section data-computer-page="katalog" hidden id="app-catalog" class="panel system-overblik" aria-labelledby="apps-title">
+        <div class="panel-head"><div><h2 id="apps-title">Apps på elevcomputerne</h2></div><button id="apps-refresh" class="sekundaer" type="button">Hent appstatus</button></div>
+        <p>Vælg elevcomputere og derefter en app. Gemte projekter bevares, når en app fjernes.</p>
+        <div class="app-order-feedback">
+          <p id="apps-status" role="status" tabindex="-1"></p>
+          <button id="apps-retry" type="button" class="sekundaer" hidden>Tjek min bestilling</button>
+        </div>
+        <p id="apps-read-status" class="small muted" role="status">Henter appstatus …</p>
+        <div id="apps-content">
+          <div id="app-targets"></div>
+          <div id="app-catalog-browse" hidden>
+            <div class="list-filters">
+              <div class="field"><label for="app-search">Find app</label><input id="app-search" type="search" autocomplete="off"></div>
+              <div class="field"><label for="app-filter">Vis apps</label><select id="app-filter"><option value="all">Alle apps</option><option value="updates">Kan opdateres</option></select></div>
+            </div>
+            <p id="app-filter-summary" class="muted" role="status"></p>
+            <div id="app-results"></div>
+          </div>
+          <div id="app-defaults-and-settings"></div>
+        </div>
+      </section>
 </div>
 <div class="view" data-view="printere" hidden>
   <div class="view-head">
@@ -191,43 +221,9 @@
     </form>
   </section>
 </div>
-<div class="view" data-view="opdateringer" hidden>
-<div class="view-head"><h1 id="updates-heading" tabindex="-1">Opdateringer</h1></div>
-<nav class="update-nav" aria-label="Opdateringstype">
-  <a href="#opdateringer" data-update-link="opdateringer">Elevcomputere</a>
-  <a href="#katalog" data-update-link="katalog">Apps</a>
-  <a href="#serveropdatering" data-update-link="serveropdatering">Server og køer</a>
-</nav>
-<section class="panel" data-update-page="opdateringer" aria-labelledby="updates-title"><div class="panel-head"><div><h2 id="updates-title">Opdatér computere</h2></div></div>
-<p>Bed eleverne gemme deres arbejde, før du sender opdateringen.</p>
-<div class="update-source-row"><p id="source-status" role="status">Henter status …</p><button id="source-refresh" class="btn" type="button" disabled>Søg efter opdateringer</button></div><p id="updates-status" role="status"></p>
-<p id="updates-pending-binding" hidden><span id="pending-binding-text"></span> <a href="#tilknyt-computere">Gå til tilknytning</a></p>
-<button id="updates-retry-request" class="btn" type="button" hidden>Tjek min bestilling</button><div id="updates-content"></div>
-<p class="spaced"><button id="updates-refresh" class="btn" type="button">Hent status igen</button></p>
-<p id="updates-read-status" class="muted" role="status">Henter opdateringsstatus …</p></section>
-<section data-update-page="katalog" hidden id="app-catalog" class="panel system-overblik" aria-labelledby="apps-title">
-        <div class="panel-head"><div><h2 id="apps-title">Apps på elevcomputerne</h2></div><button id="apps-refresh" class="sekundaer" type="button">Hent appstatus</button></div>
-        <p>Vælg elevcomputere og derefter en app. Gemte projekter bevares, når en app fjernes.</p>
-        <div class="app-order-feedback">
-          <p id="apps-status" role="status" tabindex="-1"></p>
-          <button id="apps-retry" type="button" class="sekundaer" hidden>Tjek min bestilling</button>
-        </div>
-        <p id="apps-read-status" class="small muted" role="status">Henter appstatus …</p>
-        <div id="apps-content">
-          <div id="app-targets"></div>
-          <div id="app-catalog-browse" hidden>
-            <div class="list-filters">
-              <div class="field"><label for="app-search">Find app</label><input id="app-search" type="search" autocomplete="off"></div>
-              <div class="field"><label for="app-filter">Vis apps</label><select id="app-filter"><option value="all">Alle apps</option><option value="updates">Kan opdateres</option></select></div>
-            </div>
-            <p id="app-filter-summary" class="muted" role="status"></p>
-            <div id="app-results"></div>
-          </div>
-          <div id="app-defaults-and-settings"></div>
-        </div>
-      </section>
-<section data-update-page="serveropdatering" hidden id="server-update-card" class="panel system-overblik" aria-labelledby="server-update-title">
-<h2 id="server-update-title">Hovedserver og maskinkøer</h2>
+<div class="view" data-view="serveropdatering" hidden>
+<section id="server-update-card" class="panel system-overblik" aria-labelledby="server-update-title">
+<h1 id="server-update-title">Server og køer</h1>
 <p class="spaced">Serverpakken opdaterer hovedserveren, printkøen og laserkøen sammen.</p>
 <p id="server-update-status" class="spaced" role="status" aria-live="polite" aria-atomic="true">Log ind for at se serverens opdateringsstatus.</p>
 <p id="server-update-error" class="error fejl" role="alert" tabindex="-1" hidden></p>

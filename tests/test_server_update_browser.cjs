@@ -60,7 +60,6 @@ async function fixture(entry='kontrolpanel.html',viewport={width:1366,height:900
     document.getElementById('app-shell')?.classList.toggle('signed-in',on);
     const card=document.getElementById('server-update-card');
     document.querySelectorAll('[data-view]').forEach(e=>e.hidden=!e.contains(card));
-    document.querySelectorAll('[data-update-page]').forEach(e=>e.hidden=!e.contains(card));
     if(window.ServerUpdate)window.ServerUpdate.onAuthFailure(()=>{document.getElementById('panel').hidden=true;document.getElementById('login').hidden=false;window.UpdateAdmin.stop();});
     if(on)window.UpdateAdmin.start();else window.UpdateAdmin.stop();
   },on);}

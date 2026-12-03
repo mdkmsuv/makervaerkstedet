@@ -323,13 +323,13 @@ footer{font-size:.82rem;color:var(--muted);padding-top:8px}
 #binding-content select { min-height: 44px; max-width: 100%; }
 #binding-content button, #binding-refresh, #binding-retry { min-height: 44px; }
 #binding-feedback:empty, #binding-read-status:empty { margin: 0; }
-[data-update-page] h2 { scroll-margin-block-start: 1rem; }
+[data-computer-page] h2, #server-update-title { scroll-margin-block-start: 1rem; }
 #updates-content form, #updates-content label, #updates-content fieldset {
   min-inline-size: 0;
   max-inline-size: 100%;
 }
 #updates-content select { min-inline-size: 0; max-inline-size: 100%; }
-[data-update-page] > p { margin-block: .6rem; }
+[data-computer-page="opdateringer"] > p, #app-catalog > p, #server-update-card > p { margin-block: .6rem; }
 .update-source-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-block: 1rem; }
 #updates-content { display: grid; gap: 1.5rem; margin-block-start: 1.25rem; }
 #updates-content h3 { margin-block-end: .75rem; }
