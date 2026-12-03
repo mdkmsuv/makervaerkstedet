@@ -2,38 +2,40 @@
   'use strict';
   const node = id => document.getElementById(id);
   const settings = JSON.parse(node('maker-settings').textContent);
-  let laserLoaded = false;
+  let laserLoaded = false, previousView;
 
-  // 3D-print og administration kan ikke indlejres (lærerlogin følger ikke med ind i en
-  // ramme), så kortene åbner dem i samme fane. #forside=<port> får de to sider til at
-  // vise deres egen "Tilbage til forsiden"-knap.
+  // Serverens sider åbnes i samme fane med en returvej til den lokale station.
   function link(name, url, missing) {
     const card = node(`maker-${name}-card`);
     const status = node(`maker-${name}-status`);
     if (url) {
       card.href = /^\d{2,5}$/.test(location.port) ? `${url}#forside=${location.port}` : url;
-      card.classList.remove('maker-coming');
-      status.hidden = true;
+      if (status) status.textContent = '';
     } else {
       card.removeAttribute('href');
-      card.classList.add('maker-coming');
-      status.textContent = settings.error || missing;
-      status.hidden = false;
+      if (status) status.textContent = settings.error || missing;
     }
   }
 
   async function links() {
-    link('print', settings.printUrl, 'Adressen til 3D-print er ikke sat op på denne computer.');
     let admin = settings.adminUrl;
     if (!admin) {
       // Uden egen adresse: kontrolpanelet på den server, laserkøen ligger på.
+      node('maker-admin-status').textContent = 'Finder lærerpanelets adresse …';
       try {
-        const state = await (await fetch('/api/station/state')).json();
-        if (/^https?:\/\//.test(state.server || '')) admin = `${state.server.replace(/\/+$/, '')}/kontrolpanel`;
+        const reply = await fetch('/api/station/state', {signal: AbortSignal.timeout(3000)});
+        if (reply.ok) {
+          const state = await reply.json();
+          if (/^https?:\/\//.test(state.server || '')) admin = new URL('/kontrolpanel', state.server).href;
+        }
       } catch { /* kortet viser, at adressen mangler */ }
     }
-    link('admin', admin, 'Adressen til administrationen er ikke sat op på denne computer.');
+    link('admin', admin, 'Lærerpanelets adresse er ikke sat op på denne computer.');
     link('plates', admin ? new URL('/ryd-plade', admin).href : '', 'Adressen til pladesiden mangler.');
+    if (!admin && settings.printUrl) {
+      link('print', settings.printUrl);
+      node('maker-print-card').hidden = false;
+    }
   }
 
   function show() {
@@ -52,7 +54,9 @@
       };
       document.body.append(script);
     }
-    (view === 'home' ? node('maker-home-title') : node('maker-back')).focus({preventScroll:true});
+    if (view === 'laser') node('maker-back').focus({preventScroll:true});
+    else if (previousView === 'laser') node('maker-laser-card').focus({preventScroll:true});
+    previousView = view;
     window.scrollTo(0,0);
   }
   node('maker-back').addEventListener('click', () => { location.hash = 'home'; });

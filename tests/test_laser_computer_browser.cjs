@@ -1,0 +1,91 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {chromium} = require('playwright');
+const {AxeBuilder} = require('@axe-core/playwright');
+
+const web = path.resolve(__dirname, '../system/web');
+const root = path.dirname(__dirname);
+const {source_aliases:aliases} = require('../REPOSITORY-LAYOUT.json');
+const station = 'http://127.0.0.1:8790';
+const school = 'https://school.example:8780';
+const oldPrint = 'https://print.example:8780/laerer';
+
+async function openStation(browser, settings, server) {
+  const context = await browser.newContext({viewport:{width:320,height:844}});
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route(station + '/**', async route => {
+    const file = new URL(route.request().url()).pathname.slice(1);
+    if (file === 'makervaerkstedet.html') {
+      const body = fs.readFileSync(path.join(web,file),'utf8')
+        .replace('<!--MAKER_SETTINGS-->',JSON.stringify(settings))
+        .replace('<!--LASER_BODY-->','<p id="station-test-body">Laserkø</p>');
+      return route.fulfill({contentType:'text/html; charset=utf-8',body});
+    }
+    if (file === 'api/station/state') {
+      if (server === 'waiting') return;
+      return route.fulfill({json:{server}});
+    }
+    if (file === 'laserstation.js') return route.fulfill({contentType:'text/javascript',body:'document.body.dataset.laserLoaded = "true";'});
+    const alias = aliases['web/'+file];
+    const asset = alias ? path.join(root,alias) : path.join(web,file);
+    if (fs.existsSync(asset) && fs.statSync(asset).isFile()) return route.fulfill({path:asset});
+    return route.fulfill({status:404});
+  });
+  await page.goto(station + '/makervaerkstedet.html');
+  return {context,page,errors};
+}
+
+async function main() {
+  const browser = await chromium.launch({channel:process.env.PLAYWRIGHT_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined)});
+  try {
+    const {context,page,errors} = await openStation(browser,{adminUrl:school+'/kontrolpanel',printUrl:oldPrint});
+    const admin = page.getByRole('link',{name:/Administrér 3D-printere og elevenheder/});
+    await admin.waitFor({timeout:3000});
+    assert.equal(await admin.getAttribute('href'),school+'/kontrolpanel#forside=8790');
+    assert.equal(await page.getByRole('link',{name:/Ryd printplade/}).getAttribute('href'),school+'/ryd-plade#forside=8790');
+    assert.equal(await page.locator('#maker-print-card').isVisible(),false);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),320);
+    assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(item=>item.id),[]);
+    if (process.env.MKV_BROWSER_REPORT) {
+      fs.mkdirSync(process.env.MKV_BROWSER_REPORT,{recursive:true});
+      await page.screenshot({path:path.join(process.env.MKV_BROWSER_REPORT,'lasercomputer-mobil.png'),fullPage:true});
+      await page.setViewportSize({width:1366,height:900});
+      await page.screenshot({path:path.join(process.env.MKV_BROWSER_REPORT,'lasercomputer-desktop.png'),fullPage:true});
+    }
+    const laser = page.getByRole('link',{name:/Laserstation/});
+    await laser.press('Enter');
+    await page.locator('#station-test-body').waitFor();
+    await page.locator('body[data-laser-loaded=true]').waitFor();
+    await page.getByRole('button',{name:/Tilbage til forsiden/}).press('Enter');
+    await laser.waitFor();
+    assert.equal(await laser.evaluate(el=>document.activeElement===el),true);
+    assert.deepEqual(errors,[]);
+    await context.close();
+
+    const discovered = await openStation(browser,{adminUrl:'',printUrl:oldPrint},school);
+    await discovered.page.waitForFunction(url=>document.getElementById('maker-admin-card').href===url,school+'/kontrolpanel#forside=8790');
+    assert.equal(await discovered.page.locator('#maker-print-card').isVisible(),false);
+    await discovered.context.close();
+
+    const legacy = await openStation(browser,{adminUrl:'',printUrl:oldPrint});
+    await legacy.page.locator('#maker-print-card').waitFor();
+    assert.equal(await legacy.page.locator('#maker-print-card').getAttribute('href'),oldPrint+'#forside=8790');
+    assert.equal(await legacy.page.locator('#maker-admin-card').getAttribute('href'),null);
+    await legacy.context.close();
+
+    const delayed = await openStation(browser,{adminUrl:'',printUrl:oldPrint},'waiting');
+    await delayed.page.getByText('Finder lærerpanelets adresse …',{exact:true}).waitFor({timeout:1500});
+    await delayed.page.locator('#maker-print-card').waitFor({timeout:5000});
+    assert.equal(await delayed.page.locator('#maker-print-card').getAttribute('href'),oldPrint+'#forside=8790');
+    await delayed.context.close();
+    console.log('PASS laser computer launcher, keyboard return, mobile, axe, discovery, timeout and print fallback');
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch(error=>{console.error(error);process.exitCode=1;});

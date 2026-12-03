@@ -21,10 +21,9 @@ def print_url(value, name='Printadressen'):
 
 
 def render(web, config_path=None):
-    """The laser computer's start page: laser, 3D print for teachers, administration.
+    """The laser computer's start page: laser, print plates and the teacher panel.
 
-    The two teacher pages forbid framing, so the page links to them in the
-    same tab; the browser's back button returns to the start page.
+    Server pages open in the same tab, with a link back to the local station.
     Without ``admin_url`` the browser links to the queue server's control panel.
     """
     web = Path(web)

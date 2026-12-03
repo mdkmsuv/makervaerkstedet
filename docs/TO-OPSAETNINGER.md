@@ -132,16 +132,15 @@ Computeren skal være tændt, når andre enheder skal bruge systemet.
    **Makerværkstedet** og **Stop laserstation** oprettes.
    Der oprettes ingen ekstra skole,
    køserver, Windows-opgave eller firewallregel på lasercomputeren.
-4. Åbn **Makerværkstedet**. Forsiden har tre indgange: **Laserstation**,
-   **3D-print for lærere** og **Administration** (serverens fælles
-   lærerpanel). Log ind med den kode, du oprettede på serveren.
+4. Åbn **Makerværkstedet**. Forsiden har **Laserstation**, **Ryd printplade**
+   og **Administrér 3D-printere og elevenheder**. Administration åbner
+   serverens fælles lærerpanel i samme fane. Log ind med serverens lærerkode.
 
-   Installationen udfylder adresserne til 3D-print for lærere og Administration
-   fra serverens forbindelsesfil. De gemmes i stationens
-   `data\makervaerkstedet.json`; allerede angivne adresser bevares ved opdatering.
-   Hvis en ældre installation stadig melder, at adressen mangler, skal IT
-   færdiggøre den med den relevante, kontrollerede stationsudgivelse. Prøv
-   begge indgange som del af installationskontrollen.
+   Installationen gemmer adresserne fra serverens forbindelsesfil i
+   `data\makervaerkstedet.json`. De bevares ved opdatering. Har en ældre
+   station kun en printeradresse, vises **Åbn printkøen**, når lærerpaneladressen
+   mangler og ikke kan findes via køserveren. Kontrollér forsidens links
+   efter installationen.
 5. Åbn **Laserstation**. Brug Laserværkstedets særskilte kode fra serverens
    `Manage-School.cmd`, punkt 5. Stationen henter opgaver i serverens laserkø.
 6. Kontrollér med en prøveaflevering, at samme job vises centralt og på
