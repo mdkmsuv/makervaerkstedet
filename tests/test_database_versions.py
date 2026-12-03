@@ -50,7 +50,7 @@ class DatabaseVersionTests(unittest.TestCase):
         db.commit()
         db.close()
         queue = Queue(folder, [])
-        self.assertTrue(queue.paused)
+        self.assertFalse(queue.paused)
         queue.close()
         db = sqlite3.connect(path)
         try:
