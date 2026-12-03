@@ -13,6 +13,9 @@ class MaintenanceError(ValueError):
         self.code = code
 
 
+SUBMISSION_MESSAGE = 'Serveren opdateres. Behold filen, og prøv at sende den igen om lidt.'
+
+
 def ensure_schema(db):
     db.execute('''CREATE TABLE IF NOT EXISTS maintenance_hold (
         id INTEGER PRIMARY KEY CHECK(id=1), holder_id TEXT NOT NULL, acquired REAL NOT NULL)''')
@@ -28,6 +31,15 @@ def current_holder(db):
 def require_open(db):
     if current_holder(db) is not None:
         raise MaintenanceError('maintenance_dispatch_paused')
+
+
+def review_print_dispatch(db, owner):
+    # A start was durably admitted before this hold. Do not replay it
+    # after restart or pretend that closing the process stopped it.
+    db.execute("INSERT OR REPLACE INTO maintenance_reviews SELECT id,?,? FROM jobs WHERE status IN ('dispatching','starting','recovering','attention')",
+                    (owner, 'update_during_uncertain_dispatch'))
+    db.execute("UPDATE jobs SET status='attention',isolated=1,physical_resolved=0,workflow_version=CASE WHEN workflow IS NOT NULL THEN workflow_version+1 ELSE workflow_version END,message=? WHERE status IN ('dispatching','starting')",
+                    ('Programmet opdateres; en allerede sendt printstart kræver lærerens kontrol og genafsendes ikke.',))
 
 
 def command(db, action, holder_id, *, facts, on_acquire=None, on_release=None):
@@ -55,5 +67,5 @@ def command(db, action, holder_id, *, facts, on_acquire=None, on_release=None):
             on_release()
         db.execute('DELETE FROM maintenance_hold WHERE id=1')
     held = action != 'release'
-    return dict(barrier_version=1, holder_id=holder_id, held=held, admission_closed=held,
+    return dict(barrier_version=1, holder_id=holder_id, held=held, admission_closed=held, submissions_closed=held,
                 physical_stop_sent=False, **facts())

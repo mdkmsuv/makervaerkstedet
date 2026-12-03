@@ -13,7 +13,7 @@ class Element{
 }
 const settle=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));};
 function fixture(kind,responses,confirmed=true){
-  const ids=kind==='print'?['print-workflow-status','print-workflow-error','print-workflow-bindings','print-workflow-jobs','print-queue-control','print-workflow-retry','print-workflow-refresh']:
+  const ids=kind==='print'?['print-workflow-status','print-workflow-error','print-workflow-bindings','print-workflow-jobs','print-queue-status','print-workflow-retry','print-workflow-refresh']:
     ['laser-status','laser-error','laser-retry','laser-refresh','laser-form','laser-id','laser-name','laser-location','laser-model','laser-enabled','laser-save','laser-cancel','laser-stations','laser-jobs'];
   const nodes=new Map(ids.map(id=>[id,new Element()])),calls=[],events={},prompts=[];
   const context={document:{getElementById:id=>nodes.get(id),createElement:tag=>new Element(tag)},window:{location:{href:''},addEventListener:(n,fn)=>events[n]=fn,reload(){}},

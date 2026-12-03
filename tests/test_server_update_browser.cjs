@@ -80,7 +80,7 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       assert.equal(f.sent.length,1);assert.equal(f.sent[0].path,endpoint+'/check');
       await f.available();await f.page.locator('#server-update-install').click();
       assert.equal(await f.page.evaluate(()=>document.activeElement.id),'server-update-confirm-cancel');
-      assert.match(await f.page.locator('#server-update-confirm').innerText(),/køerne.*pause/is);
+      assert.match(await f.page.locator('#server-update-confirm').innerText(),/køerne åbner automatisk/is);
       assert.match(await f.page.locator('#server-update-confirm').innerText(),/ikke.*genstartes/is);
       await f.page.locator('#server-update-confirm-cancel').click();
       assert.equal(f.sent.length,1);assert.equal(await f.page.evaluate(()=>document.activeElement.id),'server-update-install');
@@ -94,13 +94,14 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       await f.activate();await f.available();await f.confirm();await f.page.locator('#server-update-status').filter({hasText:'Henter'}).waitFor();
       Object.assign(f.state,{state:'downloading',downloaded_bytes:524288,total_bytes:1048576});await f.refresh();assert.equal(await f.page.locator('#server-update-progress').getAttribute('value'),'524288');
       f.state.state='installing';f.state.queues_paused=true;await f.refresh();assert.equal(await f.page.locator('#server-update-progress').isVisible(),false);
-      assert.equal(await f.page.locator('#server-update-resume').isVisible(),false,'Do not invite queue changes while installation is running');
+      assert.match(await f.page.locator('#server-update-queues').innerText(),/Vedligeholdelse er i gang/);
       f.control.offline=true;await f.page.locator('#server-update-refresh').click();await f.page.locator('#server-update-status').filter({hasText:'Henter status igen automatisk'}).waitFor();assert.equal(await f.page.locator('#server-update-install').isEnabled(),false);
       assert.match(await f.page.locator('#server-update-queues').innerText(),/Senest kendte/);
       f.control.offline=false;f.control.status=401;await f.page.locator('#server-update-refresh').click();await f.page.locator('#login').waitFor();
       assert((await f.page.evaluate(()=>sessionStorage.getItem('makervaerkstedet.server-update.v1'))),'Operation identity survives login');
       f.control.status=200;await f.activate();Object.assign(f.state,{state:'succeeded',installed_version:'2.1.0-20261117.2'});await f.refresh();assert.doesNotMatch(await f.page.locator('#server-update-status').innerText(),/er opdateret til/);
-      f.state.installed_version='2.1.0-20261117.3';await f.refresh();assert.match(await f.page.locator('#server-update-status').innerText(),/er opdateret til 2\.1\.0-20261117\.3/);assert.match(await f.page.locator('#server-update-queues').innerText(),/pause/);
+      f.state.installed_version='2.1.0-20261117.3';await f.refresh();assert.match(await f.page.locator('#server-update-status').innerText(),/er opdateret til 2\.1\.0-20261117\.3/);assert.match(await f.page.locator('#server-update-queues').innerText(),/stadig blokeret.+Kontakt IT/);
+      f.state.queues_paused=false;await f.refresh();assert.match(await f.page.locator('#server-update-queues').innerText(),/åbne for nye job/);
       assert.equal(f.sent.length,1,'Reconnect and login never resubmit an install');
       const accessible=await new AxeBuilder({page:f.page}).include('#server-update-card').analyze();assert.deepEqual(accessible.violations.map(v=>v.id),[]);
       if(output){fs.mkdirSync(output,{recursive:true});await f.page.locator('#server-update-card').screenshot({path:path.join(output,'server-update-succeeded.png')});}

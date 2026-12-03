@@ -73,8 +73,8 @@
               </section>
             </div>
           </div>
-          <div class="send-bar"><div><strong id="send-title">Vælg en model</strong><p id="send-help">Vælg en STL-fil for at komme i gang.</p></div><button id="send-button" class="primary" disabled>Send til print <span aria-hidden="true">↗</span></button></div>
-          <div id="upload-error" class="notice error form-notice" role="alert" hidden></div>
+          <div class="send-bar"><div><strong id="send-title">Vælg en model</strong><p id="send-help">Vælg en STL-fil for at komme i gang.</p></div><button id="send-button" class="primary" aria-describedby="send-help" disabled>Send til print <span aria-hidden="true">↗</span></button></div>
+          <div id="upload-error" tabindex="-1" class="notice error form-notice" role="alert" hidden></div>
           <div id="receipt" class="receipt" role="status" hidden></div>
         </div>
         <aside class="printers-panel" aria-labelledby="printers-heading"><div class="panel-heading"><h2 id="printers-heading">I værkstedet</h2><span id="ready-count" class="count-label">Forbinder…</span></div><div id="printers"></div>
@@ -100,7 +100,7 @@
       <div class="page-heading"><div><p class="eyebrow">TIL LÆREREN</p><h1>Hold værkstedet i gang</h1></div><button id="teacher-logout" class="secondary" type="button" hidden>Log ud</button><a class="text-link" href="/">Til elevsiden ↗</a></div>
       <form id="login-form" class="login-card"><h2>Åbn lærersiden</h2><label for="admin-token">Lærerkode</label><div class="input-action"><input id="admin-token" type="password" autocomplete="current-password" required><button class="primary" type="submit">Åbn</button></div><p class="small-note">Indtast lærerkoden for at åbne indstillinger og frigive printplader.</p><div id="login-error" class="notice error" hidden role="alert"></div></form>
       <div id="teacher-content" hidden>
-        <div class="teacher-toolbar"><div><strong id="queue-mode">Køen kører</strong><p class="muted">Næste print starter automatisk, når en passende printer har en frigivet plade.</p></div><button id="pause-queue" class="secondary">Sæt køen på pause</button></div>
+        <div class="teacher-toolbar"><div role="status" aria-atomic="true"><strong id="queue-mode">Henter printkøens status …</strong><p id="queue-mode-detail" class="muted"></p></div></div>
         <div id="maintenance-notice" class="notice maintenance-notice" role="status" hidden></div>
         <div id="print-access-notice" class="notice maintenance-notice" role="status" hidden></div>
         <div id="firmware-notice" class="notice maintenance-notice" role="status" hidden></div>

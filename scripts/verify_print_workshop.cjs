@@ -1,5 +1,7 @@
 // Runs only against the explicitly supplied isolated demo service.
 const fs = require('node:fs');
+const path = require('node:path');
+const {randomUUID} = require('node:crypto');
 const {createRequire} = require('node:module');
 const {chromium} = createRequire(__filename)('playwright');
 const base = process.env.PRINT_AUDIT_BASE;
@@ -10,6 +12,8 @@ const assert = (ok, text) => { if (!ok) throw Error(text); };
   const browser = await chromium.launch({channel:'msedge', headless:true});
   const context = await browser.newContext({viewport:{width:1280,height:656}});
   const page = await context.newPage();
+  const output = process.env.PRINT_AUDIT_OUTPUT;
+  if (output) fs.mkdirSync(output, {recursive:true});
   page.on('pageerror', e => errors.push(e.message));
   const check = async (name, run) => { await run(); checks.push({name,status:'PASS'}); console.log('PASS',name); };
   try {
@@ -44,21 +48,34 @@ const assert = (ok, text) => { if (!ok) throw Error(text); };
       await page.reload();
       await page.locator('#receipt').waitFor();
       assert((await page.locator('#receipt').innerText()).includes('i kø'),'Receipt status lost');
-      assert((await page.locator('#mini-queue-list .is-mine').innerText()).includes(submitted.filename),'Submitted file lost from personal queue');
+      assert((await page.locator('#mini-queue-list .is-mine').innerText()).includes(path.basename(process.env.PRINT_AUDIT_STL)),'Submitted file lost from personal queue');
     });
-    await check('Teacher pause, resume and cancellation update demo queue', async () => {
+    await check('Maintenance closes and reopens submissions automatically; teacher can cancel a queued job', async () => {
       const teacher = await context.newPage();
       teacher.on('pageerror', e=>errors.push(e.message));
       await teacher.goto(base+'/laerer');
       await teacher.locator('#admin-token').fill(process.env.PRINT_AUDIT_TOKEN);
       await teacher.locator('#login-form button').click();
       await teacher.locator('#teacher-content').waitFor();
-      await teacher.locator('#pause-queue').click();
-      await teacher.waitForFunction(()=>document.querySelector('#pause-queue').textContent.includes('Start'));
-      assert((await (await context.request.get(base+'/api/state')).json()).paused,'Pause failed');
-      await teacher.locator('#pause-queue').click();
-      await teacher.waitForFunction(()=>document.querySelector('#pause-queue').textContent.includes('pause'));
-      assert(!(await (await context.request.get(base+'/api/state')).json()).paused,'Resume failed');
+      const holder = randomUUID();
+      const maintenance = async action => {
+        const response = await fetch(base+'/api/makerspace/printers/maintenance', {method:'POST',
+          headers:{Authorization:'Bearer '+process.env.PRINT_AUDIT_SERVICE_TOKEN,'Content-Type':'application/json'},
+          body:JSON.stringify({action,holder_id:holder})});
+        assert(response.ok,'Demo maintenance '+action+' failed: '+response.status);
+      };
+      assert(await teacher.getByRole('button',{name:/køen på pause|start køen igen|genoptag printkøen/i}).count()===0,'Found a manual queue control');
+      await page.locator('#file-input').setInputFiles(process.env.PRINT_AUDIT_STL);
+      await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);
+      await maintenance('acquire');
+      try {
+        await teacher.locator('#queue-mode').filter({hasText:'vedligeholdelse'}).waitFor();
+        await page.locator('#send-help').filter({hasText:'vedligeholdelse'}).waitFor();
+        assert(await page.locator('#send-button').isDisabled(),'New submissions are enabled during maintenance');
+      } finally { await maintenance('release'); }
+      await teacher.locator('#queue-mode').filter({hasText:'åben'}).waitFor();
+      await page.waitForFunction(()=>!document.querySelector('#send-button').disabled);
+      assert((await page.locator('#file-name').innerText()).includes('audit-terning'),'Pending file lost');
       await teacher.locator('#teacher-queue [data-resolve="'+submitted.id+'"]').click();
       await teacher.waitForFunction(()=>document.querySelector('#teacher-queue').textContent.includes('Ingen print'));
       assert((await (await context.request.get(base+'/api/state')).json()).jobs.find(j=>j.id===submitted.id).status==='cancelled','Queue cancellation failed');
@@ -74,7 +91,7 @@ const assert = (ok, text) => { if (!ok) throw Error(text); };
       const size=await page.evaluate(()=>({body:document.documentElement.scrollWidth,viewport:innerWidth}));
       assert(size.body<=size.viewport+1,'Horizontal overflow');
       assert(errors.length===0,errors.join('\n'));
-      await page.screenshot({path:'.runtime/workshop-audit-print/browser.png',fullPage:true});
+      if (output) await page.screenshot({path:path.join(output,'browser.png'),fullPage:true});
     });
   } catch (error) {
     checks.push({name:'Stopped at failure',status:'FAIL',error:String(error)});
@@ -82,6 +99,6 @@ const assert = (ok, text) => { if (!ok) throw Error(text); };
     console.error(error.message);
   } finally {
     await browser.close();
-    fs.writeFileSync('output/windows-maker-20260922/workshop-audit-print-browser.json', JSON.stringify({checks,errors,demoOnly:true,physicalPrinterContacted:false},null,2));
+    if (output) fs.writeFileSync(path.join(output,'workshop-audit-print-browser.json'), JSON.stringify({checks,errors,demoOnly:true,physicalPrinterContacted:false},null,2));
   }
 })();

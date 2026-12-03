@@ -142,6 +142,7 @@ class PrinterBridge:
                 # contract complete for the teacher-panel adapter.
                 public.setdefault('bed_type', BED_TYPES[0])
                 public['certificate_trust'] = self._certificate_status(row)
+                public['certificate_repair_available'] = self._certificate_repair_available(row)
                 public.update(kind='3d_print', adapter='bambu', requires_restart=bool(
                     self.app.queue.printers.get(row['id'], {}).get('configuration_error')))
                 rows.append(public)
@@ -168,7 +169,8 @@ class PrinterBridge:
     def certificate_snapshot(self):
         with self.app.settings_lock, self.app.queue.lock:
             return {'printers': [
-                {'id': row['id'], 'name': row['name'], 'certificate_trust': self._certificate_status(row)}
+                {'id': row['id'], 'name': row['name'], 'certificate_trust': self._certificate_status(row),
+                 'certificate_repair_available': self._certificate_repair_available(row)}
                 for row in self.app.settings['printers']
             ], 'certificate_operations': self._certificate_operations_public()}
 
@@ -190,25 +192,30 @@ class PrinterBridge:
                 self.app.queue.offline(printer_id, 'Certifikatbekræftelsen er gemt, men forbindelsen kunne ikke genstartes.')
             return False
 
+    def _isolated_job(self, printer_id):
+        return self.app.queue.db.execute("""SELECT 1 FROM jobs WHERE printer_id=?
+            AND isolated=1 AND physical_resolved=0 AND workflow IS NULL LIMIT 1""",
+            (printer_id,)).fetchone() is not None
+
+    def _certificate_repair_available(self, config):
+        printer_id = config['id']
+        active = self.app.queue.active(printer_id)
+        if active and active['status'] in {'preparing', 'dispatching', 'starting'}:
+            return False
+        return (not config.get('enabled', False)
+                or bool(active and active['status'] in {'recovering', 'attention'})
+                or self.app.queue.workflow_blocks_bed(printer_id) or self._isolated_job(printer_id))
+
     def _certificate_preflight(self, config, *, repair=False):
-        """Reject trust changes while physical printer state is unresolved."""
         printer_id = config['id']
         with self.app.queue.lock:
-            active = self.app.queue.active(printer_id)
-            blocked = self.app.queue.workflow_blocks_bed(printer_id)
-            if (active or blocked) and not (repair and self.app.queue.paused):
+            if repair:
+                if not self._certificate_repair_available(config):
+                    raise ConfigConflict('Deaktivér printeren, eller vent, til dens aktuelle job er afklaret.')
+            elif self.app.queue.active(printer_id) or self.app.queue.workflow_blocks_bed(printer_id):
                 raise ConfigConflict('Vent, til printerens aktuelle job og eventuelle rydning er afsluttet.')
-            # An isolated job without a workflow is a teacher-marked physical
-            # uncertainty. A certificate change cannot silently turn that into
-            # a trusted printer; the teacher must resolve it first.
-            unresolved_isolated = self.app.queue.db.execute('''SELECT 1 FROM jobs
-                WHERE printer_id=? AND isolated=1 AND physical_resolved=0
-                AND workflow IS NULL LIMIT 1''',
-                (printer_id,)).fetchone()
-            if unresolved_isolated and not (repair and self.app.queue.paused):
+            elif self._isolated_job(printer_id):
                 raise ConfigConflict('Lærerens isolerede job skal afklares, før printercertifikatet ændres.')
-            if repair and not self.app.queue.paused:
-                raise ConfigConflict('Repair kræver, at printkøen er sat på pause.')
 
     def _invalidate_bed_for_certificate(self, config):
         """Invalidate physical-clearance evidence before any trust restart."""
@@ -221,11 +228,9 @@ class PrinterBridge:
     def _confirm_certificate(self, config, channel, fingerprint, expected, *, repair=False, resuming=False):
         if channel not in CERTIFICATE_CHANNELS:
             raise ValueError('Ugyldig printercertifikatkanal.')
-        self._certificate_preflight(config, repair=repair)
-        # A trust change invalidates physical-clearance evidence even if the
-        # subsequent pin or reconnect operation fails. Enabled/paused/workflow
-        # state is deliberately preserved.
-        self._invalidate_bed_for_certificate(config)
+        with self.app.queue.lock:
+            self._certificate_preflight(config, repair=repair)
+            self._invalidate_bed_for_certificate(config)
         pins = self._certificate_pins(config)
         pins.confirm(channel, fingerprint, allow_already=resuming)
         reconnected = self._restart_after_certificate(config)
@@ -314,7 +319,7 @@ class PrinterBridge:
         if not isinstance(data, dict):
             raise ValueError('Ugyldige printerfelter.')
         if action not in ('printer.create', 'printer.update', 'printer.workflow.assign',
-                          'printer.job.advance', 'printer.queue.pause'):
+                          'printer.job.advance'):
             if action not in ('printer.certificate.confirm', 'printer.certificate.probe',
                               'printer.certificate.cancel'):
                 raise ValueError('Ukendt printerhandling.')
@@ -347,15 +352,13 @@ class PrinterBridge:
                 raise ValueError('Ugyldig printercertifikatbekræftelse.')
         if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id) or type(expected) is not int or expected < 0:
             raise ValueError('Ugyldigt request-ID eller version.')
-        if action in ('printer.job.advance', 'printer.queue.pause'):
+        if action == 'printer.job.advance':
             with self.app.settings_lock, self.app.queue.lock:
                 # Both stores share the actor/request namespace, including a
                 # retry after the hub lost the first successful response.
                 if actor_id + ':' + request_id in self.app.settings.get('_makerspace_receipts', {}):
                     raise ConfigConflict('Request-ID er brugt til en anden ændring.')
-                if action == 'printer.job.advance':
-                    return self.app.queue.advance_workflow(actor_id, envelope)
-                return self.app.queue.control_queue(actor_id, envelope)
+                return self.app.queue.advance_workflow(actor_id, envelope)
         # HMAC avoids persisting a guessable digest of a short LAN access code.
         digest_envelope = envelope
         if action == 'printer.certificate.confirm' and 'confirmed' in digest_envelope:

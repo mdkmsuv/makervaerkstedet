@@ -295,6 +295,7 @@ class Inbox:
                 if old[1] != fingerprint:
                     raise ValueError('Tegningen blev ændret. Start en ny aflevering.')
                 return {'id':old[0], 'duplicate':True}
+            maintenance.require_open(db)
             # octet_length reads only the stored size, not the whole drawing.
             count, size = db.execute("SELECT count(*), coalesce(sum(octet_length(svg)),0) FROM jobs WHERE status IN ('received','ready') AND payload_available=1").fetchone()
             if count >= MAX_QUEUE_JOBS or size + len(svg.encode('utf-8')) > MAX_QUEUE_BYTES:
@@ -693,7 +694,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.reply(404,{'error':'Funktionen findes ikke.'})
         except maintenance.MaintenanceError as error:
-            self.reply(409, {'error': error.code})
+            if route == '/api/laser/submit' and error.code == 'maintenance_dispatch_paused':
+                self.reply(503, {'error': maintenance.SUBMISSION_MESSAGE, 'code': error.code}, headers={'Retry-After': '10'})
+            else:
+                self.reply(409, {'error': error.code})
         except ConfigConflict as error:
             self.reply(409, {'error': str(error)})
         except PermissionError as error:

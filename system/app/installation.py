@@ -73,7 +73,7 @@ def configure(root, transfer=None):
         marker = json.loads(marker_path.read_text(encoding='utf-8')) if marker_path.exists() else {}
         if marker.get('distribution') == 'klostermarksskolen' and marker.get('activate_imported_printers') is True:
             # This commissioned school package enables its saved connections.
-            # The new queue is still paused, has no jobs and no cleared beds.
+            # The new queue has no jobs and no cleared beds.
             for printer in settings['printers']:
                 printer['enabled'] = True
         imported = True
@@ -91,11 +91,7 @@ def configure(root, transfer=None):
         for name, value in pins.items():
             (certs / name).write_text(value, encoding='ascii')
     if not existed or imported:
-        queue = Queue(folder, settings['printers'])
-        try:
-            queue.pause(True)
-        finally:
-            queue.close()
+        Queue(folder, settings['printers']).close()
     return {'printers': len(settings['printers']), 'imported': imported, 'cameras_imported': camera_count, 'existing_data_preserved': existed and not imported}
 
 

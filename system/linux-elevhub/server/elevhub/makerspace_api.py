@@ -30,7 +30,6 @@ PARAMETERS = {
     'printer.update': ['id', 'name', 'location', 'model', 'host', 'serial', 'access_code', 'enabled', 'bed_type'],
     'printer.workflow.assign': ['id', 'workflow_id', 'revision'],
     'printer.job.advance': ['id', 'step_id', 'confirmed'],
-    'printer.queue.pause': ['id', 'paused'],
     'printer.certificate.confirm': ['id', 'channel', 'fingerprint', 'repair'],
     'printer.certificate.probe': ['id'],
     'printer.certificate.cancel': ['id', 'operation_request_id', 'operation_actor'],
@@ -119,7 +118,6 @@ class MakerspaceService:
                 'constraints': ['Printer- og laserworkflower styrer godkendelser; fysisk status forbliver en separat observation.',
                                 'A newly registered printer must have enabled=false; activate only after setup checks.',
                                 'Manual work orders retain their published workflow definition.',
-                                'Queue pause holds future dispatch; it does not stop a physical print. Resuming retains all printer and workflow checks.',
                                 'Teacher steps require the teacher session.'],
                 'outcomes': {'400': 'invalid request', '401': 'not authenticated', '403': 'not permitted',
                              '409': 'version or request-id conflict', '503': 'temporarily unavailable'}}

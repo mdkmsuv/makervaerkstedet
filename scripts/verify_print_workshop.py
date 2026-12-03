@@ -24,13 +24,14 @@ with tempfile.TemporaryDirectory(prefix='elevhub-print-audit-') as folder:
     stl = Path(folder) / 'audit-terning.stl'
     stl.write_bytes(cube())
     env = dict(os.environ, PRINT_AUDIT_BASE=f'http://127.0.0.1:{server.server_port}',
-               PRINT_AUDIT_TOKEN=server.app.token, PRINT_AUDIT_STL=str(stl))
+               PRINT_AUDIT_TOKEN=server.app.token, PRINT_AUDIT_STL=str(stl),
+               PRINT_AUDIT_SERVICE_TOKEN=server.app.printer_bridge.token,
+               PRINT_AUDIT_OUTPUT=os.environ.get('PRINT_AUDIT_OUTPUT', folder))
     try:
         result = subprocess.run(['node', str(source_path('scripts/verify_print_workshop.cjs', ROOT))], env=env, cwd=ROOT, timeout=120)
     finally:
         server.shutdown()
         runner.join()
         server.app.shutdown()
-        server.app.queue.close()
         server.server_close()
     sys.exit(result.returncode)

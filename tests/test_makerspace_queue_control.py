@@ -1,4 +1,4 @@
-"""Integration tests for the versioned makerspace print-queue control."""
+"""Manual queue commands must be unavailable at both service boundaries."""
 from pathlib import Path as _LayoutPath
 import sys as _layout_sys
 _LAYOUT_ROOT = next(p for p in _LayoutPath(__file__).resolve().parents if (p / 'REPOSITORY-LAYOUT.json').is_file())
@@ -23,7 +23,6 @@ if str(ELEVHUB) not in sys.path:
     sys.path.insert(0, str(ELEVHUB))
 from makerspace_api import MakerspaceService  # noqa: E402
 from makerspace_printers import PrinterAdministration  # noqa: E402
-from makerspace_store import Conflict  # noqa: E402
 
 
 TEACHER = "teacher:" + "9" * 32
@@ -61,8 +60,8 @@ class QueueControlIntegrationTests(unittest.TestCase):
                               "computers": [], "computers_status": "ok"},
             printer_administration=admin,
         )
-        self.writer = {"id": TEACHER, "name": "Lærer", "role": "teacher", "scopes": WRITE_SCOPES}
-        self.reader = {"id": TEACHER, "name": "Lærer", "role": "teacher", "scopes": READ_SCOPES}
+        self.writer = {"id": TEACHER, "name": "LÃ¦rer", "role": "teacher", "scopes": WRITE_SCOPES}
+        self.reader = {"id": TEACHER, "name": "LÃ¦rer", "role": "teacher", "scopes": READ_SCOPES}
 
     def tearDown(self):
         self.server.shutdown()
@@ -94,71 +93,14 @@ class QueueControlIntegrationTests(unittest.TestCase):
         finally:
             connection.close()
 
-    def test_initial_snapshot_and_local_http_command_are_versioned(self):
-        snapshot = self.bridge.snapshot()
-        self.assertEqual(snapshot["queue"], {"id": "print", "paused": False, "version": 1})
-        self.assertEqual(self.service.snapshot(self.reader)["computers"], [])
-        status, response = self.http_command(self.writer["id"], True, 1, "3" * 32)
-        self.assertEqual(status, 200)
-        self.assertEqual(response["result"], {"id": "print", "paused": True, "version": 2})
-        self.assertEqual(self.bridge.snapshot()["queue"]["version"], 2)
-        self.assertEqual(self.bridge.snapshot()["queue"]["paused"], True)
-
-    def test_makerspace_scope_boundary_and_revocation(self):
-        with self.assertRaises(PermissionError):
-            self.command(self.reader, True, 1, "4" * 32)
-        applied = self.command(self.writer, True, 1, "5" * 32)
-        self.assertEqual(applied["result"]["version"], 2)
-        with self.assertRaises(PermissionError):
-            self.command({"id": "agent:" + "b" * 32, "role": "agent", "scopes": WRITE_SCOPES}, False, 2, "8" * 32)
-
-    def test_stale_version_and_legacy_pause_increment_are_safe(self):
-        self.app.queue.pause(True)
-        self.assertEqual(self.bridge.snapshot()["queue"],
-                         {"id": "print", "paused": True, "version": 2})
-        with self.assertRaises(Conflict):
-            self.command(self.writer, False, 1, "9" * 32)
-        self.assertEqual(self.bridge.snapshot()["queue"]["version"], 2)
-
-    def test_lost_backend_response_replays_without_second_version_or_flag(self):
-        real = self.service.printers
-
-        class LostResponse:
-            def __init__(self):
-                self.calls = 0
-
-            def fingerprint(self, value):
-                return real.fingerprint(value)
-
-            def execute(self, actor, value):
-                result = real.execute(actor, value)
-                self.calls += 1
-                if self.calls == 1:
-                    raise OSError("simulated lost response")
-                return result
-
-        self.service.printers = LostResponse()
-        request_id = "a" * 32
-        with self.assertRaises(OSError):
-            self.command(self.writer, True, 1, request_id)
-        self.assertEqual(self.bridge.snapshot()["queue"],
-                         {"id": "print", "paused": True, "version": 2})
-        retried = self.command(self.writer, True, 1, request_id)
-        self.assertEqual(retried["result"], {"id": "print", "paused": True, "version": 2})
-        self.assertEqual(self.bridge.snapshot()["queue"]["version"], 2)
-        audits = self.app.queue.db.execute(
-            "SELECT count(*) FROM workflow_audit WHERE request_id=?", (request_id,)).fetchone()[0]
-        self.assertEqual(audits, 1)
-
-    def test_replay_of_old_pause_after_resume_does_not_reapply_it(self):
-        first = self.command(self.writer, True, 1, "b" * 32)
-        self.assertEqual(first["result"]["version"], 2)
-        resumed = self.command(self.writer, False, 2, "c" * 32)
-        self.assertEqual(resumed["result"]["version"], 3)
-        replay = self.command(self.writer, True, 1, "b" * 32)
-        self.assertEqual(replay, first)
-        self.assertEqual(self.bridge.snapshot()["queue"],
-                         {"id": "print", "paused": False, "version": 3})
+    def test_manual_control_removed_from_catalogue_store_and_local_bridge(self):
+        self.assertNotIn("printer.queue.pause", [a["action"] for a in self.service.actions(self.writer)["actions"]])
+        for paused in (True, False):
+            with self.assertRaises(ValueError):
+                self.command(self.writer, paused, 1, "4" * 32)
+            status, _ = self.http_command(TEACHER, paused, 1, "5" * 32)
+            self.assertEqual(status, 400)
+        self.assertFalse(self.bridge.snapshot()["queue"]["paused"])
 
 
 if __name__ == "__main__":

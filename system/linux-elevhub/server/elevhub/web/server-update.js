@@ -108,10 +108,14 @@
       $('server-update-bytes').textContent=mb(data.downloaded_bytes)+' af '+mb(data.total_bytes)+' MB hentet';
     }
     const paused=data?.queues_paused;
-    $('server-update-queues').textContent=paused === true ? 'Køerne er på pause. Kontrollér maskiner og køer, før du genoptager dem.'
-      : paused === false ? 'Observeret køstatus: køerne er ikke pauset.' : 'Køstatus er ikke oplyst.';
-    if (stale && paused !== undefined && paused !== null) $('server-update-queues').textContent='Senest kendte køstatus: '+(paused ? 'på pause.' : 'ikke pauset.');
-    $('server-update-resume').hidden=paused !== true || stale || !['succeeded','failed'].includes(data?.state) || data.state === 'succeeded' && !success();
+    let queueStatus = 'Køstatus er ikke oplyst.';
+    if (paused === true) {
+      queueStatus = ['failed','interrupted','succeeded'].includes(data.state)
+        ? 'Nye job er stadig blokeret. Hent serverstatus igen. Kontakt IT, hvis køerne forbliver lukkede.'
+        : 'Vedligeholdelse er i gang. Nye job må vente, til serveren åbner køerne igen.';
+    } else if (paused === false) queueStatus = 'Køerne er åbne for nye job.';
+    if (stale && typeof paused === 'boolean') queueStatus = 'Senest kendte køstatus: '+(paused ? 'lukket for nye job.' : 'åben for nye job.');
+    if ($('server-update-queues').textContent !== queueStatus) $('server-update-queues').textContent=queueStatus;
     const detail=data?.code === 'download_retained' && success() ? 'Opdateringen lykkedes. Installationsfilen er bevaret til senere oprydning.' : data?.code ? 'Fejlkode: '+data.code : '';
     $('server-update-detail').textContent=[data?.command_id ? 'Anmodning: '+data.command_id : '',detail,
       data?.updated_at ? 'Seneste serverstatus: '+new Date(data.updated_at).toLocaleString('da-DK') : ''].filter(Boolean).join(' · ') || 'Ingen tekniske oplysninger endnu.';

@@ -7,6 +7,8 @@ const qualityText={fast:'Hurtig',standard:'Standard',beautiful:'Smuk'};
 let state=null, connected=false, file=null, fileData=null, colour='any', quality='standard', submitting=false, requestId=null, recentJob=null;
 let adminReady=false, sessionChecked=false;
 let fileSelection=0;
+let unconfirmedUpload=null;
+let rejectedForMaintenance=false;
 // Remove the credential retained by older browser versions.
 try{sessionStorage.removeItem('pv_admin')}catch{}
 let mine=new Set(JSON.parse(localStorage.getItem('pv_jobs')||'[]'));
@@ -34,7 +36,10 @@ async function api(path, body, authenticated=false){
 }
 // Small authenticated bridge for teacher-only modules loaded after this file.
 window.teacherPrinterApi=(path,body)=>api(path,body,true);
-function showError(id,message){$(id).textContent=message;$(id).hidden=!message}
+function showError(id,message){
+  if(id==='upload-error')rejectedForMaintenance=false;
+  $(id).textContent=message;$(id).hidden=!message;
+}
 function renderColours(){
   const focusValue=document.activeElement?.dataset.colour;
   const available=availableColours();
@@ -56,20 +61,23 @@ function renderQueue(){
   const liveRecent=recentJob&&state.jobs.find(j=>j.id===recentJob);
   const recent=liveRecent ? (liveRecent.filename || recentReceipt?.id!==liveRecent.id || !recentReceipt?.filename ? liveRecent : {...liveRecent,filename:recentReceipt.filename}) : (recentReceipt?.id===recentJob ? recentReceipt : null);
   const shown=[...(recent?[recent]:[]),...active,...jobs].filter((j,i,all)=>all.findIndex(v=>v.id===j.id)===i).slice(0,5);
-  $('mini-queue-summary').textContent=`${state.paused?'Køen er på pause · ':''}${jobs.length} i kø · ${active.length} i gang`;
+  $('mini-queue-summary').textContent=`${state.paused?'Vedligeholdelse · ':''}${jobs.length} i kø · ${active.length} i gang`;
   $('mini-queue-list').innerHTML=shown.length?shown.map(j=>`<div class="mini-queue-row ${j.id===recentJob?'is-mine':''}"><strong>${esc(j.filename||'Printopgave')}</strong><span>${j.id===recentJob?'Dit seneste print · ':''}${esc(j.isolated&&!j.physical_resolved?'Afventer fysisk kontrol':statusText[j.status]||'Modtaget')}${j.printer_id?' · '+esc(printerName(j.printer_id)):''}</span></div>`).join(''):'<p class="small-note">Her vises dit print, når du har sendt det.</p>';
 }
 function renderSend(){
   const available=availableColours();
   const validColour=available.length>0&&(colour==='any'||available.some(c=>c.hex===colour));
-  $('send-button').disabled=!file||submitting||!connected||!validColour||!state?.printers.length;
-  $('send-button').innerHTML=submitting?'Sender din model…':'Send til print <span aria-hidden="true">↗</span>';
+  const retrying = !!requestId && requestId === unconfirmedUpload;
+  const held = state?.paused === true;
+  $('send-button').disabled = !file || submitting || !connected || (!retrying && (held || !validColour || !state?.printers.length));
+  $('send-button').innerHTML=submitting?'Sender din model…':retrying?'Hent svar på indsendelsen':'Send til print <span aria-hidden="true">↗</span>';
   if(!file){$('send-title').textContent='Vælg en model';$('send-help').textContent='Vælg en STL-fil for at komme i gang.';return}
   $('send-title').textContent=`${qualityText[quality]} · ${colour==='any'?'Printeren vælger farven':colourName(colour)}`;
   const ready=colour==='any'?state?.ready:available.find(c=>c.hex===colour)?.ready;
-  $('send-help').textContent=!connected?'Venter på forbindelsen til værkstedet.':!available.length?'Afventer en tilkoblet printer med PLA.':!validColour?'Vælg en farve, der er tilgængelig.':state?.paused?'Køen er på pause. Du kan stadig stille dit print i kø.':ready?'Vi finder en ledig printer, som din model passer til.':'Printet starter, når en passende printer er ledig.';
+  $('send-help').textContent=!connected?'Venter på forbindelsen til værkstedet.':!available.length?'Afventer en tilkoblet printer med PLA.':!validColour?'Vælg en farve, der er tilgængelig.':ready?'Vi finder en ledig printer, som din model passer til.':'Printet starter, når en passende printer er ledig.';
   // A retry may still retrieve an accepted receipt after a lost response.
   if(connected&&state?.print_access?.message)$('send-help').textContent=state.print_access.message;
+  if(connected&&held)$('send-help').textContent=retrying?'Serveren er under vedligeholdelse. Du kan hente svaret på din tidligere indsendelse.':'Serveren er under vedligeholdelse. Behold siden åben, og send din model, når køen åbner igen.';
 }
 function renderReceipt(){
   if(!recentJob)return;
@@ -99,9 +107,18 @@ function resolveJob(button){
   if(button.dataset.result==='isolated'&&!confirm('Isolér det uafklarede job i køen? Printeren kan stadig køre. Isolation stopper ikke printeren og frigiver ikke pladen. Kontrollér printeren fysisk, og ret forbindelsen.'))return;
   adminAction('/api/jobs/resolve',{id:button.dataset.resolve,result:button.dataset.result});
 }
+function renderQueueMode(){
+  const paused = connected ? state?.paused : null;
+  const title = paused === true ? 'Printkøen er lukket under vedligeholdelse' : paused === false ? 'Printkøen er åben' : 'Printkøens status er ukendt';
+  const detail = paused === true ? 'Nye print kan afleveres, når serveren åbner køen igen. Igangværende print fortsætter.' :
+    paused === false ? 'Næste print starter, når godkendelserne er på plads, og en passende printer har en frigivet plade.' :
+    'Venter på en aktuel status fra serveren.';
+  if ($('queue-mode').textContent !== title) $('queue-mode').textContent = title;
+  if ($('queue-mode-detail').textContent !== detail) $('queue-mode-detail').textContent = detail;
+}
 function renderTeacher(){
-  if(!adminReady)return;
-  $('queue-mode').textContent=state.paused?'Køen er sat på pause':'Køen kører';$('pause-queue').textContent=state.paused?'Start køen igen':'Sæt køen på pause';
+  if(!adminReady||!state)return;
+  renderQueueMode();
   $('teacher-printers').innerHTML=state.printers.length?state.printers.map(p=>`<article class="teacher-printer"><div class="panel-heading"><h2>${esc(p.name)}</h2><span class="muted">${esc(p.model)}</span></div><span class="printer-state ${p.status}">${printerText[p.status]}${p.status==='printing'?` · ${p.progress}%`:''}</span><div class="printer-swatches">${p.colours.map(c=>swatch(c)).join('')||'<span class="small-note">Ingen genkendte PLA-farver</span>'}</div><button class="primary" data-release="${p.id}" ${!p.can_release?'disabled':''}>${p.bed_clear?'Pladen er frigivet':'Pladen er ryddet'}</button>${stoppedJobAction(p)}${state.demo&&p.status==='printing'?`<button class="secondary" data-finish="${p.id}">Afslut demoprint</button>`:''}${!state.demo?`<p class="small-note">${['RUNNING','PREPARE','PAUSE'].includes(p.machine_state)?'Printer nu · '+p.progress+' %':p.machine_state==='OFFLINE'?'Ingen statusforbindelse':'Forbundet · afsluttet eller stoppet'}</p>${p.model==='H2D'?'<p class="small-note">Kamera og lærerprint i Bambu Studio / Handy.</p>':`<button class="secondary" data-camera="${p.id}" aria-label="Vis kamera: ${esc(p.name)}">Vis kamera</button>`}`:''}${p.message?`<p class="small-note">${esc(p.message)}</p>`:''}</article>`).join(''):'<p class="muted">Ingen printere er tilsluttet endnu.</p>';
   const jobs=state.jobs.filter(j=>['attention','recovering','failed'].includes(j.status));
   $('attention-jobs').innerHTML=jobs.length?jobs.map(j=>{const archived=libraryEntries.find(e=>e.jobs?.some(job=>job.id===j.id));return `<div class="attention-row"><div><strong>${esc(j.filename)} · ${esc(statusText[j.status])}</strong><p>${esc(j.message)} ${esc(j.printer_id?printerName(j.printer_id):'')}</p></div><div class="attention-actions">${j.status==='failed'?`<button class="secondary" data-diagnostic="${esc(j.id)}">Se fejl</button>${archived?`<button class="secondary" data-library-reprint="${esc(archived.digest)}" data-library-name="${esc(archived.filename)}" data-library-colour="${esc(archived.colour||'')}" data-library-quality="${esc(archived.quality||'standard')}">Send igen</button>`:''}`:''}${j.status!=='failed'?`<button class="secondary" data-diagnostic="${esc(j.id)}">Se fejl</button>`:''}${j.resolution_options?.includes('isolated')?isolateJobAction(j):''}${j.status==='attention'?`<button class="secondary" data-resolve="${j.id}" data-result="done" ${j.resolution_options?.includes('done')?'':'disabled'}>Printet er færdigt</button><button class="secondary" data-resolve="${j.id}" data-result="cancelled" ${j.resolution_options?.includes('cancelled')?'':'disabled'}>Printet er stoppet</button>`:''}</div></div>`}).join(''):'<p class="muted">Ingen print i fejlkøen.</p>';
@@ -189,12 +206,17 @@ async function poll(){
   try{const next=await api('/api/state');const previous=state;state=next;connected=true;$('connection-error').hidden=true;$('demo-banner').hidden=!state.demo;
     if(JSON.stringify(availableColours(previous))!==JSON.stringify(availableColours()))renderColours();
     renderPrinters();renderQueue();renderSend();renderReceipt();renderTeacher();
+    if(rejectedForMaintenance && state.paused===false){
+      const errorFocused=document.activeElement===$('upload-error');
+      showError('upload-error','');
+      if(errorFocused && !$('send-button').disabled)$('send-button').focus();
+    }
     if(teacher&&!sessionChecked){const session=await api('/api/auth/status');sessionChecked=true;setTeacherSession(session.teacher)}
     if(teacher&&adminReady)window.refreshMaintenance?.();
     if(teacher&&adminReady)window.refreshFirmware?.();
     if(teacher&&adminReady)window.refreshPrintAccess?.();
     if(teacher&&adminReady)refreshLibrary();
-  }catch(error){connected=false;$('connection-error').hidden=false;renderSend()}
+  }catch(error){connected=false;$('connection-error').hidden=false;renderQueueMode();renderSend()}
   setTimeout(poll,2500);
 }
 
@@ -234,19 +256,36 @@ $('dropzone').addEventListener('drop',event=>{if(event.dataTransfer.files.length
 $('colours').addEventListener('click',event=>{const button=event.target.closest('[data-colour]');if(!button||submitting)return;colour=button.dataset.colour;requestId=uuid();window.modelPreview?.colour(colour==='any'?'#c62b2f':colour);renderColours();renderSend()});
 $('qualities').addEventListener('click',event=>{const button=event.target.closest('[data-quality]');if(!button||submitting)return;quality=button.dataset.quality;requestId=uuid();document.querySelectorAll('[data-quality]').forEach(b=>{b.classList.toggle('selected',b.dataset.quality===quality);b.setAttribute('aria-pressed',b.dataset.quality===quality)});renderSend()});
 $('send-button').addEventListener('click',async()=>{
-  if(!file||submitting)return;
+  if(!file||submitting||$('send-button').disabled)return;
+  let maintenanceRefusal=false;
+  const restoreFocus = document.activeElement === $('send-button');
+  const missingReceipt = 'Svaret på din indsendelse mangler. Hent svaret igen med samme fil og indstillinger.';
+  unconfirmedUpload=requestId;
   submitting=true;renderSend();showError('upload-error','');
   try{
     const filename=file.name;
     const response=await fetch('/api/jobs',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(filename),'X-Colour':colour,'X-Quality':quality,'X-Request-ID':requestId},body:fileData});
-    const result=await response.json();if(!response.ok)throw new Error(result.error);
+    const result=await response.json().catch(()=>null);
+    if(!result || typeof result!=='object')throw new Error(missingReceipt);
+    if(!response.ok){
+      maintenanceRefusal=result.code==='maintenance_dispatch_paused';
+      if(maintenanceRefusal && state)state.paused=true;
+      if(result.code==='maintenance_dispatch_paused' || response.status<500)unconfirmedUpload=null;
+      throw new Error(typeof result.error==='string' && result.error || missingReceipt);
+    }
+    if(typeof result.id!=='string' || !result.id || typeof result.status!=='string')throw new Error(missingReceipt);
+    unconfirmedUpload=null;
     recentJob=result.id;recentReceipt={id:result.id,status:result.status,filename};mine.add(result.id);
     // An accepted upload stays accepted even if local storage or the next poll fails.
     try{localStorage.setItem('pv_jobs',JSON.stringify([...mine].slice(-100)));localStorage.setItem('pv_receipt',JSON.stringify(recentReceipt))}catch{}
     clearFile();renderReceipt();renderQueue();$('print-confirmation').showModal();
     try{state=await api('/api/state');renderReceipt();renderQueue()}catch{}
   }
-  catch(error){showError('upload-error',error instanceof TypeError?'Filen kunne ikke sendes. Prøv igen. Samme indsendelse oprettes kun én gang.':error.message)}
+  catch(error){
+    showError('upload-error',error instanceof TypeError ? missingReceipt : error.message);
+    rejectedForMaintenance=maintenanceRefusal;
+    if(restoreFocus && document.activeElement===document.body)$('upload-error').focus();
+  }
   finally{submitting=false;renderSend()}
 });
 $('receipt').addEventListener('click',event=>{if(event.target.closest('#new-print'))$('file-input').click()});
@@ -279,7 +318,6 @@ async function adminAction(path,body){
     showError('admin-error',error.message);$('admin-error').scrollIntoView({behavior:'smooth',block:'nearest'});return false;
   }finally{if(releasing)releasingPrinters.delete(body.id);}
 }
-$('pause-queue').addEventListener('click',()=>adminAction('/api/queue/pause',{paused:!state.paused}));
 $('teacher-printers').addEventListener('click',event=>{const resolve=event.target.closest('[data-resolve]');if(resolve){resolveJob(resolve);return}const release=event.target.closest('[data-release]'),finish=event.target.closest('[data-finish]');if(release)adminAction('/api/printers/release',{id:release.dataset.release});if(finish)adminAction('/api/demo/finish',{id:finish.dataset.finish})});
 ['attention-jobs','teacher-queue'].forEach(id=>$(id).addEventListener('click',event=>{const button=event.target.closest('[data-resolve]');if(button)resolveJob(button)}));
 $('library-refresh').addEventListener('click',()=>{libraryPolicyDirty=false;libraryPolicyRequest=null;refreshLibrary()});

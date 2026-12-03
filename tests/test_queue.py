@@ -168,7 +168,7 @@ class QueueTests(unittest.TestCase):
         self.assertFalse(self.q.printers['mini']['bed_clear'])
 
     def test_pause_prevents_dispatch_after_preparation(self):
-        self.job(); job = self.q.reserve(); self.q.pause(True)
+        self.job(); job = self.q.reserve(); self.q.maintenance_control('acquire', '39e815a7-f7bf-4f4b-9f4f-893f41cd965e')
         self.assertFalse(self.q.begin_dispatch(job['id']))
         self.assertEqual(self.q.get_job(job['id'])['status'], 'queued')
 

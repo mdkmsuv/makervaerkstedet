@@ -19,7 +19,7 @@ import secrets
 from .bambu import BambuPrinter
 from .camera import Cameras
 from .core import Queue, SubmissionBlocked
-from .maintenance import MaintenanceError
+from .maintenance import MaintenanceError, SUBMISSION_MESSAGE
 from .instance import InstanceLock
 from .runtime_health import runtime_snapshot
 from .backup_guard import assert_not_restored, write_protocol
@@ -618,10 +618,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.auth.logout(self.headers.get('Cookie'))
                 return self.send(200, {'ok': True}, headers={
                     'Set-Cookie': self.app.auth.cookie(secure=isinstance(self.connection, ssl.SSLSocket))})
-            elif path == '/api/queue/pause':
-                if type(data.get('paused')) is not bool:
-                    raise ValueError('Vælg om køen skal være sat på pause.')
-                self.app.queue.pause(data['paused'])
             elif path == '/api/library/policy':
                 self.send(200, self.app.queue.library_set_policy(data))
                 return
@@ -746,7 +742,10 @@ class Handler(BaseHTTPRequestHandler):
         except UploadDeadlineExceeded as error:
             self.send(error.status, {'error': str(error)})
         except MaintenanceError as error:
-            self.send(409, {'error': error.code})
+            if error.code == 'maintenance_dispatch_paused':
+                self.send(503, {'error': SUBMISSION_MESSAGE, 'code': error.code}, headers={'Retry-After': '10'})
+            else:
+                self.send(409, {'error': error.code})
         except (ValueError, KeyError) as error:
             self.send(400, {'error': str(error) if isinstance(error, ValueError) else 'Printeren eller printet blev ikke fundet.'})
         except (BrokenPipeError, ConnectionResetError):

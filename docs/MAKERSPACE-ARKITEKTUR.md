@@ -27,7 +27,7 @@ Makerværkstedets kontrolpanel og dets HTTP-funktioner. Se
 | Elevcomputere og værksteder | Elevhub har tilmelding, lærerpolitik, status og versioner. | Bevar enhedsrollerne og saml status med maskiner og køer. |
 | Kontrolpanel | `system_overview.py` samler printer- og elevstatus; `/makerspace` administrerer printere, laserstationer, laserworkflows og jobs bag lærerlogin. | Controller-bootstrap, fysisk hardwaretest og vedligeholdelse. |
 | Agentindgang | `AGENTS.md`, `docs/AGENTINDGANG.md` og `docs/SKOLETILPASNING.md` beskriver arkitektur og ændringspunkter for en kodeagent. Ingen driftsagent, agentnøgler eller agent-CLI. | Hold vejledninger og filhenvisninger i trit med koden. |
-| Køstyring | Læreren kan pause/genoptage printkøen med `printer.queue.pause`. Versionskontrol og atomiske kvitteringer beskytter mod genafspilning og gamle ændringer. | Afprøv forløbet i skolepiloten. |
+| Køstyring | Serveropdateringen lukker midlertidigt for nye print- og laserjob. Samme afleverings-ID henter kvitteringen for et allerede modtaget job. | Afprøv forløbet i skolepiloten. |
 
 De nye moduler ligger i `linux-elevhub/server/elevhub/`, fordi lærerens
 eksisterende HTTPS-tjeneste er værten. De kræver ingen elevregistrering.

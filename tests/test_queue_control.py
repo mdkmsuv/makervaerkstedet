@@ -1,143 +1,73 @@
-import json
-import sqlite3
+"""Maintenance controls the queue across retries, releases and restarts."""
 from pathlib import Path
-from types import SimpleNamespace
 import tempfile
 import unittest
-from unittest import mock
+from unittest.mock import patch
 import uuid
 
+from app import core, maintenance
 from app.core import Queue
-from app.printer_bridge import PrinterBridge
-from app.printer_config import ConfigConflict
+from app.laser_server import Inbox
+from scripts.smoke_slice import cube
 
-
-ACTOR = 'teacher:' + 'a' * 32
+SVG = '<svg xmlns="http://www.w3.org/2000/svg" data-laservaerksted="1" width="20mm" height="20mm" viewBox="0 0 20 20"><g data-operation="cut"><path data-operation="cut" d="M1 1H19V19H1Z"/></g></svg>'
 
 
 class QueueControlTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
-        self.queue = Queue(self.root, [])
-        self.addCleanup(self._close)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.owner = str(uuid.uuid4())
 
-    def _close(self):
-        if getattr(self, 'queue', None) is not None:
-            self.queue.close()
-            self.queue = None
-        self.temp.cleanup()
+    def test_receipt_and_new_submission_during_update(self):
+        queue = Queue(self.root / "print", [], demo=True)
+        self.addCleanup(queue.close)
+        inbox = Inbox(self.root / "laser", code="test-code")
+        def print_job(request):
+            return queue.submit(cube(5), "cube.stl", "any", request)
+        def laser_job(request):
+            return inbox.submit(dict(elevnavn="Elev", klasse="5.A", projekt="Skilt", requestId=request, svg=SVG))
+        for service, submit in ((queue, print_job), (inbox, laser_job)):
+            with self.subTest(service=type(service).__name__):
+                old = submit("before-update-request")
+                self.assertTrue(service.maintenance_control("acquire", self.owner)["submissions_closed"])
+                with self.assertRaises(maintenance.MaintenanceError):
+                    submit("during-update-request")
+                self.assertEqual(submit("before-update-request")["id"], old["id"])
+                with self.assertRaises(maintenance.MaintenanceError):
+                    service.maintenance_control("release", str(uuid.uuid4()))
+                self.assertFalse(service.maintenance_control("release", self.owner)["submissions_closed"])
+                new = submit("during-update-request")
+                self.assertEqual(submit("during-update-request")["id"], new["id"])
+                self.assertNotEqual(new["id"], old["id"])
+        self.assertFalse(queue.paused)
 
-    @staticmethod
-    def envelope(request_id=None, paused=True, expected=1):
-        return {'action': 'printer.queue.pause',
-                'params': {'id': 'print', 'paused': paused},
-                'expected_version': expected,
-                'request_id': request_id or uuid.uuid4().hex}
+    def test_update_starting_during_stl_validation_prevents_commit(self):
+        queue = Queue(self.root, [], demo=True)
+        self.addCleanup(queue.close)
+        inspect = core.inspect_stl
+        def start_update(data):
+            queue.maintenance_control("acquire", self.owner)
+            return inspect(data)
+        with patch.object(core, "inspect_stl", side_effect=start_update):
+            with self.assertRaises(maintenance.MaintenanceError):
+                queue.submit(cube(5), "cube.stl", "any", "during-model-inspection")
+        self.assertEqual(queue.snapshot()["jobs"], [])
 
-    def test_pause_receipt_audit_and_snapshot_share_version(self):
-        request = self.envelope()
-        result = self.queue.control_queue(ACTOR, request)
-        self.assertEqual(result['result'], {'id': 'print', 'paused': True, 'version': 2})
-        self.assertTrue(self.queue.paused)
-        self.assertEqual(self.queue.queue_control_version, 2)
-        row = self.queue.db.execute("SELECT value FROM settings WHERE key='queue_control_version'").fetchone()
-        self.assertEqual(row[0], '2')
-        audit = self.queue.db.execute('SELECT job_id,step_id FROM workflow_audit').fetchone()
-        self.assertEqual(tuple(audit), ('queue:print', 'pause'))
-
-    def test_replay_returns_old_receipt_after_opposite_change(self):
-        request = self.envelope(paused=True, expected=1)
-        first = self.queue.control_queue(ACTOR, request)
-        self.queue.control_queue(ACTOR, self.envelope(paused=False, expected=2))
-        replay = self.queue.control_queue(ACTOR, request)
-        self.assertEqual(replay, first)
-        self.assertFalse(self.queue.paused)
-        self.assertEqual(self.queue.queue_control_version, 3)
-
-    def test_legacy_pause_bumps_version_and_stales_agent(self):
-        self.queue.pause(True)
-        self.assertEqual(self.queue.queue_control_version, 2)
-        with self.assertRaises(ConfigConflict):
-            self.queue.control_queue(ACTOR, self.envelope(expected=1))
-
-    def test_restart_preserves_pause_and_version(self):
-        self.queue.control_queue(ACTOR, self.envelope())
-        self.queue.close()
-        self.queue = Queue(self.root, [])
-        self.assertTrue(self.queue.paused)
-        self.assertEqual(self.queue.queue_control_version, 2)
-
-    def test_database_error_rolls_back_pause_version_receipt_and_audit(self):
-        request = self.envelope()
-        trigger = 'fail_queue_control'
-        self.queue.db.execute(f'''CREATE TRIGGER {trigger} BEFORE INSERT ON workflow_commands
-            WHEN NEW.request_id = '{request['request_id']}'
-            BEGIN SELECT RAISE(ABORT, 'injected'); END''')
-        self.queue.db.commit()
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.queue.control_queue(ACTOR, request)
-        self.assertFalse(self.queue.paused)
-        self.assertEqual(self.queue.queue_control_version, 1)
-        self.assertIsNone(self.queue.db.execute("SELECT value FROM settings WHERE key='paused'").fetchone())
-        self.assertEqual(self.queue.db.execute("SELECT value FROM settings WHERE key='queue_control_version'").fetchone()[0], '1')
-        self.assertIsNone(self.queue.db.execute('SELECT 1 FROM workflow_commands WHERE request_id=?', (request['request_id'],)).fetchone())
-        self.assertEqual(self.queue.db.execute('SELECT count(*) FROM workflow_audit').fetchone()[0], 0)
-
-    def test_legacy_pause_rolls_back_memory_on_settings_error(self):
-        self.queue.db.execute('''CREATE TRIGGER fail_legacy_pause BEFORE INSERT ON settings
-            WHEN NEW.key='paused' BEGIN SELECT RAISE(ABORT, 'injected'); END''')
-        self.queue.db.commit()
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.queue.pause(True)
-        self.assertFalse(self.queue.paused)
-        self.assertEqual(self.queue.queue_control_version, 1)
-        self.assertEqual(self.queue.db.execute("SELECT value FROM settings WHERE key='queue_control_version'").fetchone()[0], '1')
-
-    def test_pause_does_not_change_active_job_or_bed_state_and_blocks_reserve(self):
-        self.queue.configs = {'p': {'id': 'p', 'name': 'P1S', 'enabled': True}}
-        self.queue.printers = {'p': {'id': 'p', 'name': 'P1S', 'state': 'IDLE', 'seen': 0,
-                                     'state_seen': 0, 'tray_seen': 0, 'bed_clear': True,
-                                     'trays': [], 'error': 0, 'task': '', 'enabled': True}}
-        self.queue.db.execute('''INSERT INTO jobs
-            (id,request_id,digest,filename,meta,created,updated,status,printer_id,workflow,
-             workflow_step,workflow_version,workflow_authorized,workflow_complete)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-            ('b' * 32, 'active-request', 'digest', 'active.svg', '{}', 1, 1,
-             'queued', 'p', '{"id":"w","revision":1,"definition":{"name":"W","kind":"3d_print","steps":[]}}',
-             0, 1, 1, 0))
-        self.queue.db.commit()
-        before = dict(self.queue.get_job('b' * 32))
-        self.queue.control_queue(ACTOR, self.envelope(paused=True))
-        self.assertIsNone(self.queue.reserve())
-        self.queue.control_queue(ACTOR, self.envelope(paused=False, expected=2))
-        after = dict(self.queue.get_job('b' * 32))
-        self.assertEqual(after, before)
-        self.assertTrue(self.queue.printers['p']['bed_clear'])
-
-    def test_queue_and_printer_receipts_share_request_namespace(self):
-        app = SimpleNamespace(folder=self.root, settings={'printers': []},
-                              settings_path=self.root / 'settings.json', settings_lock=__import__('threading').RLock(),
-                              queue=self.queue, demo=False, drivers={}, slicer=SimpleNamespace(profiles={}))
-        bridge = PrinterBridge(app, lambda *_: None)
-        request_id = uuid.uuid4().hex
-        queue_request = self.envelope(request_id=request_id)
-        bridge.execute(ACTOR, queue_request)
-        printer_request = {'action': 'printer.create', 'params': {
-            'name': 'P1S', 'model': 'P1S', 'host': '127.0.0.1', 'access_code': 'x',
-            'location': 'værksted', 'serial': 's', 'enabled': False,
-            'bed_type': 'Textured PEI Plate'}, 'expected_version': 0,
-                           'request_id': request_id}
-        with self.assertRaises(ConfigConflict):
-            bridge.execute(ACTOR, printer_request)
-
-    def test_bridge_snapshot_reports_queue_control(self):
-        app = SimpleNamespace(folder=self.root, settings={'printers': []},
-                              settings_path=self.root / 'settings.json', settings_lock=__import__('threading').RLock(),
-                              queue=self.queue, demo=False, drivers={}, slicer=SimpleNamespace(profiles={}))
-        bridge = PrinterBridge(app, lambda *_: None)
-        self.assertEqual(bridge.snapshot()['queue'], {'id': 'print', 'paused': False, 'version': 1})
-
-
-if __name__ == '__main__':
-    unittest.main()
+    def test_old_manual_pause_expires_but_an_update_hold_survives_restart(self):
+        queue = Queue(self.root, [])
+        with queue.db:
+            queue.db.execute("INSERT OR REPLACE INTO settings VALUES('paused','true')")
+        queue.close()
+        queue = Queue(self.root, [])
+        try:
+            self.assertFalse(queue.paused)
+            queue.maintenance_control("acquire", self.owner)
+        finally:
+            queue.close()
+        queue = Queue(self.root, [])
+        self.addCleanup(queue.close)
+        self.assertTrue(queue.paused)
+        queue.maintenance_control("release", self.owner)
+        self.assertFalse(queue.paused)

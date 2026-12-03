@@ -180,6 +180,8 @@ class PrinterAdministration:
         else:
             # Optional metadata is omitted when the backend has no binding.
             pass
+        if 'certificate_repair_available' in value:
+            result['certificate_repair_available'] = value['certificate_repair_available'] is True
         if 'certificate_trust' in value:
             result['certificate_trust'] = PrinterAdministration._certificate(value['certificate_trust'])
         return result
@@ -273,77 +275,69 @@ class PrinterAdministration:
         result = self._request({'actor': actor_id, 'envelope': envelope})
         if result.get('ok') is not True or result.get('action') != envelope['action']:
             raise OSError('Printerændringen kunne ikke bekræftes.')
-        if envelope['action'] == 'printer.queue.pause':
-            try:
-                public = public_queue(result.get('result'))
-            except ValueError as error:
-                raise OSError('Printkøens ændring kunne ikke bekræftes.') from error
-            if public['paused'] is not envelope['params']['paused']:
-                raise OSError('Printkøens ændring kunne ikke bekræftes.')
+        if envelope['action'] == 'printer.job.advance':
+            public = self._public_job(result.get('result'))
+        elif envelope['action'] == 'printer.certificate.confirm':
+            certificate = result.get('result')
+            if (not isinstance(certificate, dict)
+                    or set(certificate) != {'id', 'version', 'channel', 'fingerprint', 'reconnected'}
+                    or not isinstance(certificate.get('id'), str)
+                    or certificate.get('channel') not in ('mqtt', 'ftp')
+                    or type(certificate.get('version')) is not int
+                    or type(certificate.get('reconnected')) is not bool
+                    or not isinstance(certificate.get('fingerprint'), str)
+                    or not _FINGERPRINT.fullmatch(certificate['fingerprint'])):
+                raise OSError('Printercertifikatbekræftelsen kunne ikke bekræftes.')
+            public = certificate
+        elif envelope['action'] == 'printer.certificate.probe':
+            probe = result.get('result')
+            if (not isinstance(probe, dict)
+                    or set(probe) != {'id', 'version', 'identity', 'channels'}
+                    or not isinstance(probe.get('id'), str)
+                    or type(probe.get('version')) is not int
+                    or probe.get('version') < 1):
+                raise OSError('Printercertifikatproben kunne ikke bekræftes.')
+            identity = probe['identity']
+            if (not isinstance(identity, dict) or set(identity) != {'host', 'serial', 'version'}
+                    or not isinstance(identity['host'], str) or not isinstance(identity['serial'], str)
+                    or identity['version'] != probe['version']):
+                raise OSError('Printercertifikatproben havde en ugyldig identitet.')
+            channels = probe['channels']
+            if not isinstance(channels, dict) or set(channels) != {'mqtt', 'ftp'}:
+                raise OSError('Printercertifikatproben mangler en kanal.')
+            clean_channels = {}
+            for channel, value in channels.items():
+                if not isinstance(value, dict) or value.get('status') not in (
+                        'trusted', 'confirmation_required', 'error'):
+                    raise OSError('Printercertifikatproben havde ugyldig status.')
+                clean = {'status': value['status']}
+                for field in ('observed_fingerprint', 'old_fingerprint', 'new_fingerprint'):
+                    if value.get(field) is not None:
+                        if not isinstance(value[field], str) or not _FINGERPRINT.fullmatch(value[field]):
+                            raise OSError('Printercertifikatproben havde et ugyldigt fingeraftryk.')
+                        clean[field] = value[field]
+                if value.get('error') is not None:
+                    if not isinstance(value['error'], str) or len(value['error']) > 300:
+                        raise OSError('Printercertifikatproben havde en ugyldig fejl.')
+                    clean['error'] = value['error']
+                clean_channels[channel] = clean
+            public = {'id': probe['id'], 'version': probe['version'],
+                      'identity': identity.copy(), 'channels': clean_channels}
+        elif envelope['action'] == 'printer.certificate.cancel':
+            cancelled = result.get('result')
+            if (not isinstance(cancelled, dict)
+                    or set(cancelled) != {'id', 'version', 'operation_request_id',
+                                           'cancelled', 'trust_preserved'}
+                    or not isinstance(cancelled.get('id'), str)
+                    or type(cancelled.get('version')) is not int
+                    or not isinstance(cancelled.get('operation_request_id'), str)
+                    or type(cancelled.get('cancelled')) is not bool
+                    or type(cancelled.get('trust_preserved')) is not bool
+                    or cancelled.get('cancelled') is not True):
+                raise OSError('Printercertifikatforsøget kunne ikke afsluttes.')
+            public = cancelled
         else:
-            if envelope['action'] == 'printer.job.advance':
-                public = self._public_job(result.get('result'))
-            elif envelope['action'] == 'printer.certificate.confirm':
-                certificate = result.get('result')
-                if (not isinstance(certificate, dict)
-                        or set(certificate) != {'id', 'version', 'channel', 'fingerprint', 'reconnected'}
-                        or not isinstance(certificate.get('id'), str)
-                        or certificate.get('channel') not in ('mqtt', 'ftp')
-                        or type(certificate.get('version')) is not int
-                        or type(certificate.get('reconnected')) is not bool
-                        or not isinstance(certificate.get('fingerprint'), str)
-                        or not _FINGERPRINT.fullmatch(certificate['fingerprint'])):
-                    raise OSError('Printercertifikatbekræftelsen kunne ikke bekræftes.')
-                public = certificate
-            elif envelope['action'] == 'printer.certificate.probe':
-                probe = result.get('result')
-                if (not isinstance(probe, dict)
-                        or set(probe) != {'id', 'version', 'identity', 'channels'}
-                        or not isinstance(probe.get('id'), str)
-                        or type(probe.get('version')) is not int
-                        or probe.get('version') < 1):
-                    raise OSError('Printercertifikatproben kunne ikke bekræftes.')
-                identity = probe['identity']
-                if (not isinstance(identity, dict) or set(identity) != {'host', 'serial', 'version'}
-                        or not isinstance(identity['host'], str) or not isinstance(identity['serial'], str)
-                        or identity['version'] != probe['version']):
-                    raise OSError('Printercertifikatproben havde en ugyldig identitet.')
-                channels = probe['channels']
-                if not isinstance(channels, dict) or set(channels) != {'mqtt', 'ftp'}:
-                    raise OSError('Printercertifikatproben mangler en kanal.')
-                clean_channels = {}
-                for channel, value in channels.items():
-                    if not isinstance(value, dict) or value.get('status') not in (
-                            'trusted', 'confirmation_required', 'error'):
-                        raise OSError('Printercertifikatproben havde ugyldig status.')
-                    clean = {'status': value['status']}
-                    for field in ('observed_fingerprint', 'old_fingerprint', 'new_fingerprint'):
-                        if value.get(field) is not None:
-                            if not isinstance(value[field], str) or not _FINGERPRINT.fullmatch(value[field]):
-                                raise OSError('Printercertifikatproben havde et ugyldigt fingeraftryk.')
-                            clean[field] = value[field]
-                    if value.get('error') is not None:
-                        if not isinstance(value['error'], str) or len(value['error']) > 300:
-                            raise OSError('Printercertifikatproben havde en ugyldig fejl.')
-                        clean['error'] = value['error']
-                    clean_channels[channel] = clean
-                public = {'id': probe['id'], 'version': probe['version'],
-                          'identity': identity.copy(), 'channels': clean_channels}
-            elif envelope['action'] == 'printer.certificate.cancel':
-                cancelled = result.get('result')
-                if (not isinstance(cancelled, dict)
-                        or set(cancelled) != {'id', 'version', 'operation_request_id',
-                                               'cancelled', 'trust_preserved'}
-                        or not isinstance(cancelled.get('id'), str)
-                        or type(cancelled.get('version')) is not int
-                        or not isinstance(cancelled.get('operation_request_id'), str)
-                        or type(cancelled.get('cancelled')) is not bool
-                        or type(cancelled.get('trust_preserved')) is not bool
-                        or cancelled.get('cancelled') is not True):
-                    raise OSError('Printercertifikatforsøget kunne ikke afsluttes.')
-                public = cancelled
-            else:
-                public = self._public(result.get('result'))
+            public = self._public(result.get('result'))
         expected_version = (envelope['expected_version'] if envelope['action'] in
                             ('printer.certificate.confirm', 'printer.certificate.probe',
                              'printer.certificate.cancel')

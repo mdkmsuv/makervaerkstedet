@@ -207,7 +207,7 @@ begin
   else if ExistingInstallation then
     InfoPage := CreateOutputMsgPage(wpWelcome, 'Opdatering fundet', 'Din eksisterende opsætning beholdes.',
 #if AppRole == "server"
-      'Guiden opdaterer hovedsystemet. Skoleprofil, identitet, projekter og indstillinger bevares.' + #13#10#13#10 + 'Køerne sættes på pause under opdateringen og forbliver pauset bagefter. Læreren kontrollerer dem, før arbejdet fortsætter.')
+      'Guiden opdaterer hovedsystemet. Skoleprofil, identitet, projekter og indstillinger bevares.' + #13#10#13#10 + 'Nye job må vente under opdateringen. Køerne åbner automatisk igen, når vedligeholdelsen er afsluttet.')
 #else
       'Guiden opdaterer denne laserstation. Skolens forbindelse, maskinopsætning og gemte laserplader bevares. Skolens server og køer bliver ikke geninstalleret.' + #13#10#13#10 + 'Windows kan bede om godkendelse af skolens certifikat. Kontrollér aftrykket med skolens IT, før du vælger Ja. Vælg Nej og få hjælp, hvis du er i tvivl.')
 #endif
@@ -296,7 +296,7 @@ begin
   if ExistingInstallation then begin
     Result := Result + 'Opdatering af den eksisterende installation.' + NewLine + 'Skoleprofil og gemt arbejde bevares.';
 #if AppRole == "server"
-    Result := Result + NewLine + 'Køerne forbliver pauset, indtil læreren har kontrolleret dem.';
+    Result := Result + NewLine + 'Køerne åbner automatisk igen efter vedligeholdelsen.';
 #endif
     Exit;
   end;
@@ -415,7 +415,7 @@ begin
   WizardForm.FinishedHeadingLabel.Caption := 'Makerværkstedet er klar';
 #if AppRole == "server"
   if ExistingInstallation then
-    WizardForm.FinishedLabel.Caption := 'Hovedsystemet er opdateret, og opstarten er kontrolleret.' + #13#10#13#10 + 'Åbn lærerpanelet og kontroller de pausede køer, før arbejdet fortsætter.'
+    WizardForm.FinishedLabel.Caption := 'Hovedsystemet er opdateret, og opstarten er kontrolleret.' + #13#10#13#10 + 'Se status for køer og maskiner i lærerpanelet.'
   else if RolePage.SelectedValueIndex = 0 then
     WizardForm.FinishedLabel.Caption := 'Serveren er installeret og startet.' + #13#10#13#10 + 'Åbn lærerpanelet og vælg skolens lærerkode.' + #13#10#13#10 + 'På lasercomputeren: kør laserstationens EXE og vælg den eksporterede laserforbindelse. Brug knappen herunder til at finde filen.'
   else

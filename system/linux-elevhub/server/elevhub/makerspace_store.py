@@ -33,7 +33,6 @@ ACTIONS = {
     'printer.update': ('machines:write', 'Ret Bambu-printer i printertjenesten'),
     'printer.workflow.assign': ('machines:write', 'Knyt en publiceret workflowrevision til en printer'),
     'printer.job.advance': ('jobs:write', 'Bekræft næste trin for et printerjob'),
-    'printer.queue.pause': ('queues:write', 'Sæt printkøen på pause eller genoptag den'),
     'printer.certificate.confirm': ('machines:write', 'Bekræft et observeret printercertifikat'),
     'printer.certificate.probe': ('machines:write', 'Kontrollér printerens TLS-certifikater'),
     'printer.certificate.cancel': ('machines:write', 'Afslut et gammelt printercertifikatforsøg'),
@@ -263,11 +262,6 @@ class MakerspaceStore:
                     text(envelope['params']['step_id'], 40)
                     if envelope['params']['confirmed'] is not True or expected < 1:
                         raise ValueError('Printerjobbet kræver bekræftet trin og positiv kontrolversion.')
-                elif action == 'printer.queue.pause':
-                    fields(envelope['params'], ('id', 'paused'))
-                    if (envelope['params']['id'] != 'print'
-                            or type(envelope['params']['paused']) is not bool or expected < 1):
-                        raise ValueError('Vælg printkøens pause og aktuelle kontrolversion.')
                 elif action == 'printer.certificate.confirm':
                     if 'confirmed' in envelope and envelope['confirmed'] is not True:
                         raise ValueError('Certifikatbekræftelsen kræver lærerens eksplicitte bekræftelse.')
@@ -304,9 +298,6 @@ class MakerspaceStore:
                     value = response['result']
                     if action == 'printer.job.advance':
                         value = public_printer_job(value)
-                        response = {'ok': True, 'action': action, 'result': value}
-                    elif action == 'printer.queue.pause':
-                        value = public_queue(value)
                         response = {'ok': True, 'action': action, 'result': value}
                     elif action.startswith('laser.job.'):
                         value = public_laser_job(value)

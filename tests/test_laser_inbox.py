@@ -95,6 +95,18 @@ class LaserInboxTests(unittest.TestCase):
         self.request('/api/laser/logout',{},teacher=True,cookie=self.cookie)
         self.assertEqual(self.request('/api/laser/jobs',teacher=True,cookie=self.cookie)[0],401)
 
+    def test_update_refuses_new_laser_submission_then_accepts_same_request(self):
+        owner = str(uuid.uuid4())
+        payload = self.payload()
+        self.student.inbox.maintenance_control('acquire', owner)
+        status, headers, body = self.request('/api/laser/submit', payload)
+        self.assertEqual(status, 503)
+        self.assertEqual(json.loads(body)['code'], 'maintenance_dispatch_paused')
+        self.assertTrue(int(headers['Retry-After']) > 0)
+        self.assertEqual(self.student.inbox.jobs(), [])
+        self.student.inbox.maintenance_control('release', owner)
+        self.assertEqual(self.request('/api/laser/submit', payload)[0], 200)
+
     def test_submission_download_status_and_persistence(self):
         payload=self.payload()
         curve='M10 10C20 0 50 20 60 10L60 40H10Z'

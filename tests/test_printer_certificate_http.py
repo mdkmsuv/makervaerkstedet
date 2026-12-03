@@ -92,20 +92,20 @@ class PrinterCertificateHTTPTests(unittest.TestCase):
         conflict = dict(body, fingerprint='f' * 64)
         self.assertEqual(self.http.json('POST', '/api/printers/certificates/confirm', conflict, cookie=self.cookie)[0], 409)
 
-    def test_paused_repair_preserves_unresolved_job_and_never_clears_plate(self):
+    def test_confirmed_repair_preserves_unresolved_job_and_never_clears_plate(self):
         self.app.queue.demo = True
         job = self.app.queue.submit(cube(20), 'job.stl', 'any', 'cert-repair-job-0001')
         self.app.queue.db.execute("UPDATE jobs SET status='recovering',printer_id=? WHERE id=?", (self.id, job['id']))
         self.app.queue.db.commit()
         before = self.app.queue.get_job(job['id'])
         fingerprint = self.observe(label='repair')
-        body = self.confirm_body(fingerprint, repair=True)
+        body = self.confirm_body(fingerprint)
         self.assertEqual(self.http.json('POST', '/api/printers/certificates/confirm', body, cookie=self.cookie)[0], 409)
-        self.app.queue.pause(True)
+        body = self.confirm_body(fingerprint, repair=True)
         status, _, applied = self.http.json('POST', '/api/printers/certificates/confirm', body, cookie=self.cookie)
         self.assertEqual(status, 200, applied)
         self.assertEqual(before, self.app.queue.get_job(job['id']))
-        self.assertTrue(self.app.queue.paused)
+        self.assertFalse(self.app.queue.paused)
         self.assertFalse(self.app.queue.printers[self.id]['bed_clear'])
 
     def test_teacher_can_finish_another_panels_failed_journal_and_confirm_again(self):

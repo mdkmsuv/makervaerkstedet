@@ -139,8 +139,10 @@ class Queue:
             source TEXT PRIMARY KEY, reset_after INTEGER NOT NULL DEFAULT 0,
             blocked_until REAL NOT NULL DEFAULT 0, block_id TEXT,
             blocked_at REAL, trigger_count INTEGER)""")
-        row = self.db.execute("SELECT value FROM settings WHERE key='paused'").fetchone()
-        self.paused = row is not None and row[0] == 'true'
+        # A previous version may have left a manual pause behind. Only an
+        # installer-owned, durable hold keeps the queue closed across restart.
+        self.paused = maintenance.current_holder(self.db) is not None
+        self.db.execute("INSERT OR REPLACE INTO settings VALUES('paused',?)", (json.dumps(self.paused),))
         version_row = self.db.execute("SELECT value FROM settings WHERE key='queue_control_version'").fetchone()
         if version_row is None:
             self.queue_control_version = 1
@@ -496,55 +498,6 @@ class Queue:
                 self._mark_bed_clear(printer, PLATE_STATION if actor == PLATE_STATION else 'teacher')
             return response
 
-    def control_queue(self, actor, envelope):
-        """Apply a versioned pause/resume with the workflow receipt ledger."""
-        if not isinstance(actor, str) or not re.fullmatch(r'teacher:[a-f0-9]{32}', actor):
-            raise PermissionError('Ugyldig aktør.')
-        if (not isinstance(envelope, dict)
-                or set(envelope) != {'action', 'params', 'expected_version', 'request_id'}
-                or envelope['action'] != 'printer.queue.pause'):
-            raise ValueError('Ugyldig printkøkommando.')
-        params = envelope['params']
-        expected = envelope['expected_version']
-        request_id = envelope['request_id']
-        if (not isinstance(params, dict) or set(params) != {'id', 'paused'}
-                or params['id'] != 'print' or type(params['paused']) is not bool
-                or type(expected) is not int or expected < 1
-                or not isinstance(request_id, str) or not re.fullmatch(r'[a-f0-9]{32}', request_id)):
-            raise ValueError('Ugyldig printkøkommando.')
-        digest = hashlib.sha256(json.dumps(envelope, sort_keys=True, ensure_ascii=False,
-                                           separators=(',', ':'), allow_nan=False).encode()).hexdigest()
-        with self.lock:
-            previous = self.db.execute(
-                'SELECT digest,response FROM workflow_commands WHERE actor=? AND request_id=?',
-                (actor, request_id)).fetchone()
-            if previous:
-                if previous['digest'] != digest:
-                    raise ConfigConflict('Request-ID er allerede brugt til en anden ændring.')
-                return json.loads(previous['response'])
-            if expected != self.queue_control_version:
-                raise ConfigConflict('Printkøens pauseversion er ændret. Hent den aktuelle version.')
-            paused = params['paused']
-            if not paused:
-                maintenance.require_open(self.db)
-            version = expected + 1
-            response = {'ok': True, 'action': envelope['action'],
-                        'result': {'id': 'print', 'paused': paused, 'version': version}}
-            with self.db:
-                self.db.execute("INSERT OR REPLACE INTO settings VALUES('paused',?)",
-                                (json.dumps(paused),))
-                self.db.execute("INSERT OR REPLACE INTO settings VALUES('queue_control_version',?)",
-                                (str(version),))
-                self.db.execute('INSERT INTO workflow_commands VALUES(?,?,?,?)',
-                                (actor, request_id, digest, json.dumps(response, ensure_ascii=False)))
-                self.db.execute(
-                    'INSERT INTO workflow_audit(at,actor,request_id,job_id,step_id) VALUES(?,?,?,?,?)',
-                    (self.clock(), actor, request_id, 'queue:print',
-                     'pause' if paused else 'resume'))
-            self.paused = paused
-            self.queue_control_version = version
-            return response
-
     def online(self, printer):
         return printer.get('status_confirmed', False) and printer["state"] != "OFFLINE" and self.clock() - printer["state_seen"] < FRESH_SECONDS
 
@@ -704,6 +657,7 @@ class Queue:
             old = existing_or_conflict()
             if old:
                 return dict(old)
+            maintenance.require_open(self.db)
             access = self.print_access(source)
             if not access['allowed']:
                 raise SubmissionBlocked(access['message'], access['retry_after'])
@@ -726,6 +680,7 @@ class Queue:
                                           (digest,)).fetchone()
                 if current is None or current['generation'] != library_generation:
                     raise ConfigConflict('Modellen er slettet eller ændret. Hent biblioteket igen.')
+            maintenance.require_open(self.db)
             access = self.print_access(source)
             if not access['allowed']:
                 raise SubmissionBlocked(access['message'], access['retry_after'])
@@ -987,18 +942,6 @@ class Queue:
                                     (self.clock(), PLATE_STATION, plate_request, 'printer:' + printer_id, 'clear'))
             self._mark_bed_clear(p, PLATE_STATION if plate_request is not None else 'teacher')
 
-    def pause(self, paused):
-        with self.lock:
-            paused = bool(paused)
-            if not paused:
-                maintenance.require_open(self.db)
-            version = self.queue_control_version + 1
-            with self.db:
-                self.db.execute("INSERT OR REPLACE INTO settings VALUES('paused',?)", (json.dumps(paused),))
-                self.db.execute("INSERT OR REPLACE INTO settings VALUES('queue_control_version',?)", (str(version),))
-            self.paused = paused
-            self.queue_control_version = version
-
     def resolution_options(self, job):
         if job['status'] not in ('attention', 'recovering'):
             return []
@@ -1154,27 +1097,20 @@ class Queue:
         """Hold new dispatch atomically; active/unknown jobs never veto the update."""
         with self.lock, self.db:
             self.db.execute('BEGIN IMMEDIATE')
-            def pause_queue():
-                if not self.paused:
-                    self.queue_control_version += 1
-                    self.db.execute("INSERT OR REPLACE INTO settings VALUES('queue_control_version',?)", (str(self.queue_control_version),))
-                self.db.execute("INSERT OR REPLACE INTO settings VALUES('paused','true')")
-                self.paused = True
-            def acquire(owner):
-                pause_queue()
-                # A start was durably admitted before this hold. Do not replay it
-                # after restart or pretend that closing the process stopped it.
-                self.db.execute("INSERT OR REPLACE INTO maintenance_reviews SELECT id,?,? FROM jobs WHERE status IN ('dispatching','starting','recovering','attention')",
-                                (owner, 'update_during_uncertain_dispatch'))
-                self.db.execute("UPDATE jobs SET status='attention',isolated=1,physical_resolved=0,workflow_version=CASE WHEN workflow IS NOT NULL THEN workflow_version+1 ELSE workflow_version END,message=? WHERE status IN ('dispatching','starting')",
-                                ('Programmet opdateres; en allerede sendt printstart kræver lærerens kontrol og genafsendes ikke.',))
             def facts():
                 active = self.db.execute("SELECT COUNT(*) FROM jobs WHERE status='printing'").fetchone()[0]
                 uncertain = self.db.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('dispatching','starting','recovering','attention') AND physical_resolved=0").fetchone()[0]
-                return dict(queue_paused=self.paused, active_jobs=active, uncertain_jobs=uncertain,
+                return dict(queue_paused=maintenance.current_holder(self.db) is not None, active_jobs=active, uncertain_jobs=uncertain,
                             review_jobs=self.db.execute('SELECT COUNT(*) FROM maintenance_reviews').fetchone()[0])
-            result = maintenance.command(self.db, action, holder_id, facts=facts, on_acquire=acquire, on_release=pause_queue)
+            result = maintenance.command(self.db, action, holder_id, facts=facts,
+                                         on_acquire=lambda owner: maintenance.review_print_dispatch(self.db, owner))
+            paused = result['queue_paused']
+            version = self.queue_control_version + int(paused != self.paused)
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES('paused',?)", (json.dumps(paused),))
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES('queue_control_version',?)", (str(version),))
             self.db.commit()
+            self.paused = paused
+            self.queue_control_version = version
             return result
 
     def retry_preparation(self, job_id, message=None):

@@ -71,7 +71,6 @@ class GenerationRollbackTests(unittest.TestCase):
         queue = Queue(self.data / 'printvaerksted', [{'id': 'p1', 'name': 'P1S', 'model': 'P1S', 'enabled': True}])
         try:
             self.new_print = queue.submit(cube(8), 'fresh-after-upgrade.stl', 'any', 'rollback-new-print-001')
-            queue.pause(False)
         finally:
             queue.close()
         inbox = Inbox(self.data / 'designvaerksted', code='backup-code')

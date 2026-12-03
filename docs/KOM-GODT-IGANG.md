@@ -178,7 +178,7 @@ stier, opgaver og uændret runtime; se
 `Maintain-School.cmd` er kun til det særskilte `generation-v1`-layout.
 
 Kontrollér backup, kilde-/målversion, databevaring og installerede filhashes.
-Efter opdateringen holdes printkøen pauset til lærerens kontrol. En hentet
+Køerne åbner automatisk efter opdateringens kontrol af serveren. En hentet
 pakke eller bestået kildeprøve er ikke installationsbevis. Geninstallation
 med manuel filkopiering er ikke en opdatering.
 ## 4. Tilføj maskiner og workflows sikkert

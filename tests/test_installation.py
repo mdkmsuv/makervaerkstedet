@@ -34,7 +34,7 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(settings['studio_path'], str(self.root / 'tools' / 'bambu' / 'bambu-studio.exe'))
         with closing(sqlite3.connect(folder / 'queue.sqlite3')) as db, db:
             self.assertEqual(db.execute('SELECT count(*) FROM jobs').fetchone()[0], 0)
-            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='paused'").fetchone()[0], 'true')
+            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='paused'").fetchone()[0], 'false')
         self.assertFalse((folder / 'cameras').exists())
         self.assertEqual((folder / 'certificates' / (self.pid + '-mqtt.sha256')).read_text(), 'b' * 64)
 
@@ -55,7 +55,7 @@ class InstallationTests(unittest.TestCase):
         with closing(sqlite3.connect(folder / 'queue.sqlite3')) as db, db:
             self.assertEqual(db.execute("SELECT value FROM settings WHERE key='paused'").fetchone()[0], 'false')
 
-    def test_commissioned_school_package_enables_connections_but_starts_empty_and_paused(self):
+    def test_commissioned_school_package_enables_connections_but_starts_empty_and_open(self):
         (self.root / 'printvaerksted-package.json').write_text(json.dumps({
             'distribution': 'klostermarksskolen', 'activate_imported_printers': True}))
         configure(self.root, self.transfer)
@@ -65,7 +65,7 @@ class InstallationTests(unittest.TestCase):
         self.assertTrue(settings['printers'][0]['enabled'])
         with closing(sqlite3.connect(folder / 'queue.sqlite3')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM jobs').fetchone()[0], 0)
-            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='paused'").fetchone()[0], 'true')
+            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='paused'").fetchone()[0], 'false')
         settings['printers'][0]['enabled'] = False
         path.write_text(json.dumps(settings))
         configure(self.root, self.transfer)
@@ -120,7 +120,6 @@ class InstallationTests(unittest.TestCase):
         from scripts.smoke_slice import cube
         q = Queue(data / 'school', self.data['printers'])
         job = q.submit(cube(), 'history.stl', 'any', 'install-history-request-1234')
-        q.pause(False)
         q.close()
         camera = data / 'school' / 'cameras' / 'saved-settings.json'
         camera.parent.mkdir()

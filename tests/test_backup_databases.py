@@ -32,7 +32,7 @@ class BackupDatabaseTests(unittest.TestCase):
         hub_dir, print_dir, laser_dir = (self.root / n for n in ('hub', 'print', 'laser'))
         hub_dir.mkdir(); print_dir.mkdir(); laser_dir.mkdir()
         service = MakerspaceService(str(hub_dir / 'makerspace.sqlite3'))
-        queue = Queue(print_dir, [{'id': 'p1', 'name': 'P1S', 'model': 'P1S', 'enabled': True}]); queue.pause(False)
+        queue = Queue(print_dir, [{'id': 'p1', 'name': 'P1S', 'model': 'P1S', 'enabled': True}])
         from scripts.smoke_slice import cube
         job = queue.submit(cube(5), 'backup.stl', 'any', 'backup-db-request-001')
         queue.db.execute("UPDATE jobs SET status='dispatching' WHERE id=?", (job['id'],)); queue.db.commit()

@@ -101,8 +101,8 @@ rolle-EXE, der indeholder denne funktion.
 Serverprogrammet stopper kortvarigt under opdateringen. Windows genstartes
 ikke. Log ind igen, når panelet beder om det; opdateringen fortsætter imens.
 Panelet melder først succes, når den valgte version, installerens kvittering,
-bevaret opsætning og serverens svar er kontrolleret. Køerne forbliver på pause,
-indtil læreren har kontrolleret maskinerne og genoptager dem.
+bevaret opsætning og serverens svar er kontrolleret. Print- og laserkøerne lukker for nye afleveringer under installationen og
+åbner automatisk igen efter kontrollen.
 
 Ved et uafklaret afbrudt forløb undersøger **Afklar opdateringen** det
 allerede bestilte resultat. Den starter ikke installationen igen. Kontakt IT,

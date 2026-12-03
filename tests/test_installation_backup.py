@@ -37,7 +37,6 @@ class InstallationBackupTests(unittest.TestCase):
         actor = {'id': 'teacher:' + '1' * 32, 'role': 'teacher', 'scopes': ['makerspace:read', 'machines:write', 'workflows:write', 'jobs:write', 'audit:read']}
         self.service.execute(actor, {'action': 'machine.create', 'params': {'name': 'Bord', 'location': 'Rum', 'enabled': False, 'workflow_id': None}, 'expected_version': 0, 'request_id': '1' * 32})
         self.queue = Queue(self.print, [{'id': 'p1', 'name': 'P1S', 'model': 'P1S', 'enabled': True}])
-        self.queue.pause(False)
         # Queue database with a real job and durable file library entry.
         from scripts.smoke_slice import cube
         self.job = self.queue.submit(cube(5), 'backup.stl', 'any', 'backup-job-000001')

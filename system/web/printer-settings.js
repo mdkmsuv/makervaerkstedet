@@ -18,7 +18,6 @@
   let busy=false;
   let loaded=false;
   let sessionGeneration=0;
-  let certificatePaused=false;
   let certificateOperations=[];
   const certificateRequests=new Map();
   const certificateBusy=new Set();
@@ -132,9 +131,9 @@
       const [settings,certificates]=await Promise.all([request('/api/settings'),request('/api/printers/certificates')]);
       if(generation!==sessionGeneration||window.teacherSessionReady!==true)return;
       printers=Array.isArray(settings.printers)?settings.printers:[];
-      const trustById=new Map((certificates.printers||[]).map(item=>[item.id,item.certificate_trust]));
-      printers=printers.map(printer=>({...printer,certificate_trust:trustById.get(printer.id)}));
-      certificatePaused=certificates.queue?.paused===true;
+      const certificatesById=new Map((certificates.printers||[]).map(item=>[item.id,item]));
+      printers=printers.map(printer=>({...printer,certificate_trust:certificatesById.get(printer.id)?.certificate_trust,
+        certificate_repair_available:certificatesById.get(printer.id)?.certificate_repair_available===true}));
       certificateOperations=Array.isArray(certificates.certificate_operations)?certificates.certificate_operations:[];
       models=Array.isArray(settings.models)?settings.models:[];
       loaded=true;renderModels();renderList();
@@ -171,9 +170,10 @@
     let key;
     if(channel){
       const pending=printer.certificate_trust?.channels?.[channel]?.pending;if(!pending)return;
-      if(!confirm(`Bekræft ${channel==='ftp'?'FTPS':'MQTT'}-certifikatet for ${printer.name} (${printer.host}, ${printer.serial})?\nGammelt: ${pending.old_fingerprint||'ingen'}\nNyt: ${pending.new_fingerprint}\n${certificatePaused?'Køen er pauset. Dette kan reparere forbindelsen; job og pladekontrol bevares.':'Kontrollér, at adressen og serienummeret tilhører den tilsigtede printer.'}\nPladen skal godkendes på ny før næste print.`))return;
-      key=[id,channel,pending.new_fingerprint,printer.version,certificatePaused].join(':');
-      if(!certificateRequests.has(key))certificateRequests.set(key,{id,channel,fingerprint:pending.new_fingerprint,confirmed:true,repair:certificatePaused,expected_version:printer.version||1,request_id:certificateRequestId()});
+      const repair=printer.certificate_repair_available;
+      if(!confirm(`Bekræft ${channel==='ftp'?'FTPS':'MQTT'}-certifikatet for ${printer.name} (${printer.host}, ${printer.serial})?\nGammelt: ${pending.old_fingerprint||'ingen'}\nNyt: ${pending.new_fingerprint}\nKontrollér printerens adresse og serienummer.${repair?' Bekræftelsen tillader reparation af denne printers forbindelse. Uafklarede job skal stadig kontrolleres.':''}\nPladen skal godkendes på ny før næste print.`))return;
+      key=[id,channel,pending.new_fingerprint,printer.version,repair].join(':');
+      if(!certificateRequests.has(key))certificateRequests.set(key,{id,channel,fingerprint:pending.new_fingerprint,confirmed:true,repair,expected_version:printer.version||1,request_id:certificateRequestId()});
       body=certificateRequests.get(key);path='/api/printers/certificates/confirm';
     }
     const generation=sessionGeneration;certificateBusy.add(id);renderList();message(errorBox,'');

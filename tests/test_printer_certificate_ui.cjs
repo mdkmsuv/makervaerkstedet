@@ -16,7 +16,7 @@ const operation={id:'mini',channel:'mqtt',expected_version:1,request_id:'e'.repe
 const window={teacherSessionReady:true,teacherPrinterApi:async(path,body)=>{
   log.push({path,body});
   if(path==='/api/settings')return {printers:[printer],models:['A1 mini'],demo:false};
-  if(path==='/api/printers/certificates')return {printers:[{id:'mini',certificate_trust:{channels:{mqtt:{pending}}}}],queue:{paused:true},certificate_operations:[operation]};
+  if(path==='/api/printers/certificates')return {printers:[{id:'mini',certificate_repair_available:true,certificate_trust:{channels:{mqtt:{pending}}}}],certificate_operations:[operation]};
   if(body&&window.failOnce){window.failOnce=false;throw Error('Mistet svar')}
   return {ok:true};
 }};

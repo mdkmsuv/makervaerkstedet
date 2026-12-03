@@ -13,7 +13,7 @@
     const retry = $('print-workflow-retry'), refresh = $('print-workflow-refresh');
     if (retry) { retry.hidden = !pending; retry.disabled = !active || busy; }
     if (refresh) refresh.disabled = !active || busy || !!pending;
-    for (const rootId of ['print-queue-control', 'print-workflow-bindings', 'print-workflow-jobs']) {
+    for (const rootId of ['print-workflow-bindings', 'print-workflow-jobs']) {
       const root = $(rootId);
       if (!root) continue;
       const buttons = root.querySelectorAll ? root.querySelectorAll('button') : [];
@@ -138,24 +138,12 @@
     });
   }
   function renderQueue(config) {
-    const root = $('print-queue-control'); if (!root) return; root.replaceChildren();
     const queue = config?.status === 'ok' ? config.queue : null;
-    const valid = queue?.id === 'print' && typeof queue.paused === 'boolean'
-      && Number.isSafeInteger(queue.version) && queue.version >= 1;
-    const state = document.createElement('p'); state.setAttribute('role', 'status');
-    state.textContent = !valid ? 'Printkøens pause kan ikke styres fra dette overblik endnu.'
-      : queue.paused ? 'Printkøen er sat på pause. Nye print bliver i køen.'
-      : 'Printkøen kan klargøre nye print, når printeren og jobbets godkendelser er klar.';
-    root.append(state);
-    if (!valid) return;
-    const button = document.createElement('button'); button.type = 'button'; button.className = 'sekundaer';
-    button.textContent = queue.paused ? 'Genoptag printkøen' : 'Sæt printkøen på pause';
-    button.addEventListener('click', () => {
-      if (!active || button.disabled || busy || pending) return;
-      send({action: 'printer.queue.pause', body: JSON.stringify({action: 'printer.queue.pause',
-        params: {id: 'print', paused: !queue.paused}, expected_version: queue.version, request_id: requestId()})});
-    });
-    root.append(button);
+    const paused = queue?.id === 'print' ? queue.paused : null;
+    const text = paused === true ? 'Serveren er under vedligeholdelse. Nye print kan afleveres, når køen åbner automatisk igen. Igangværende print fortsætter.' :
+      paused === false ? 'Printkøen er åben. Print starter, når godkendelserne er på plads, og printerens plade er frigivet.' :
+      'Printkøens status er ukendt. Vælg “Opdatér printforløb” for at hente den igen.';
+    if ($('print-queue-status')?.textContent !== text) setText('print-queue-status', text);
   }
   function render(data) {
     current = data; const config = data?.printer_administration;
@@ -174,7 +162,6 @@
       const result = await request('/api/makerspace/commands', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: command.body});
       const envelope = JSON.parse(command.body);
       if (result?.ok !== true || result.action !== command.action || typeof result.result?.id !== 'string' || !Number.isInteger(result.result.version) || result.result.version !== envelope.expected_version + 1) { const error = new Error('Printer-workflowændringen kunne ikke bekræftes.'); error.retryable = true; throw error; }
-      if (command.action === 'printer.queue.pause' && (result.result.id !== 'print' || result.result.paused !== envelope.params.paused)) { const error = new Error('Printkøens ændring kunne ikke bekræftes.'); error.retryable = true; throw error; }
       pending = null;
       if (!await load()) message('Ændringen blev gemt, men overblikket kunne ikke opdateres.');
     } catch (error) {

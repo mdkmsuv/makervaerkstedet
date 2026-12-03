@@ -28,7 +28,7 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(self.q.maintenance_snapshot()['due_count'], 2)
 
     def test_completion_only_moves_one_printer_and_does_not_release_or_resume(self):
-        self.q.pause(True)
+        self.q.maintenance_control('acquire', '39e815a7-f7bf-4f4b-9f4f-893f41cd965e')
         self.now = datetime(2026, 10, 20, 12).timestamp()
         self.q.complete_maintenance('one')
         data = self.q.maintenance_snapshot()

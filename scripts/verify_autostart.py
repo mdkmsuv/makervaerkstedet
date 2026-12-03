@@ -72,8 +72,8 @@ def main():
                               capture_output=True, timeout=70, creationflags=subprocess.CREATE_NO_WINDOW)
 
     pid = eventually(health)['pid']
-    assert request('/api/state')['paused']
-    record('Installed task starts server without browser and restores pause')
+    assert not request('/api/state')['paused']
+    record('Installed task starts server without browser with open queues')
     with ThreadPoolExecutor(max_workers=4) as pool:
         assert all(result.returncode == 0 for result in pool.map(lambda _: desktop(), range(4)))
     assert health()['pid'] == pid
@@ -142,7 +142,6 @@ def main():
     try:
         eventually(health)
         first = submit(1)
-        post('/api/queue/pause', {'paused': False})
         time.sleep(2)
         assert not sends() and jobs()[first]['status'] == 'queued'
         change_machine(network=True)
@@ -163,17 +162,23 @@ def main():
         eventually(lambda: jobs()[first]['status'] == 'done')
         assert sends() == [first]
         record('Print completed while server was down is recovered as done')
-        post('/api/queue/pause', {'paused': True})
         second = submit(2)
+        owner = 'ee5d7776-88ff-46f5-991c-615fd04200b9'
+        def update_hold(action):
+            return request('/api/makerspace/printers/maintenance',
+                           json.dumps({'action': action, 'holder_id': owner}).encode(),
+                           {'Authorization': 'Bearer ' + (data / 'makerspace-bridge.key').read_text().strip(),
+                            'Content-Type': 'application/json'})
+        update_hold('acquire')
         crash_server()
         post('/api/printers/release', {'id': printer_id})
         time.sleep(2)
         assert request('/api/state')['paused'] and jobs()[second]['status'] == 'queued' and sends() == [first]
-        record('Teacher pause survives process restart and cleared plate')
+        record('Update hold survives process restart and cleared plate')
         # Crash at the narrowest safety boundary: printer started, no ACK recorded.
         change_machine(crash_after_send=True)
         old = health()['pid']
-        post('/api/queue/pause', {'paused': False})
+        update_hold('release')
         eventually(lambda: (h := health()) and h['pid'] != old and jobs()[second]['status'] == 'printing')
         assert sends() == [first, second]
         record('Crash immediately after start request never sends the job twice')
@@ -183,7 +188,6 @@ def main():
         third = submit(3)
         time.sleep(2)
         assert jobs()[third]['status'] == 'queued' and sends() == [first, second]
-        post('/api/queue/pause', {'paused': True})
         record('Ambiguous printer status holds job for teacher and blocks next print')
         post('/api/service/stop', {})
         supervisor.wait(timeout=20)

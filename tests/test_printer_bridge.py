@@ -255,7 +255,6 @@ class PrinterBridgeTests(unittest.TestCase):
         config = self.app.settings['printers'][0]
         self.app.queue.printers[printer_id]['bed_clear'] = True
         self.app.queue.printers[printer_id]['enabled'] = True
-        self.app.queue.paused = True
         pins = CertificatePins(self.path / 'certificates', printer_id, strict=True,
                                identity=config)
         pins._atomic_write(pins._path('mqtt'), 'a' * 64)
@@ -277,7 +276,7 @@ class PrinterBridgeTests(unittest.TestCase):
                 self.bridge.execute(ACTOR, command)
         self.assertEqual(self.app.queue.printers[printer_id]['bed_clear'], False)
         self.assertEqual(self.app.queue.printers[printer_id]['enabled'], True)
-        self.assertEqual(self.app.queue.paused, True)
+        self.assertFalse(self.app.queue.paused)
         operation_key = ACTOR + ':' + '6' * 32
         self.assertIn(operation_key, self.app.settings['_certificate_operations'])
         persisted = json.loads(self.app.settings_path.read_text(encoding='utf-8'))
@@ -360,7 +359,7 @@ class PrinterBridgeTests(unittest.TestCase):
         self.assertEqual(response['result']['version'], 1)
         self.assertNotIn(ACTOR + ':' + 'e' * 32, self.app.settings.get('_makerspace_receipts', {}))
 
-    def test_paused_repair_changes_trust_without_mutating_active_job(self):
+    def test_disabled_printer_repair_changes_trust_without_mutating_active_job(self):
         created = self.create('f' * 32)
         printer_id = created['result']['id']
         config = self.app.settings['printers'][0]
@@ -368,7 +367,6 @@ class PrinterBridgeTests(unittest.TestCase):
                                identity=config)
         pins._atomic_write(pins._path('mqtt'), 'a' * 64)
         pins._write_pending('mqtt', 'a' * 64, 'b' * 64)
-        self.app.queue.paused = True
         active = {'id': 'job', 'status': 'printing'}
         self.app.queue.active = lambda _printer_id: active
         command = self.command('printer.certificate.confirm',
@@ -378,7 +376,7 @@ class PrinterBridgeTests(unittest.TestCase):
         self.assertEqual(response['result']['fingerprint'], 'b' * 64)
         self.assertEqual(active, {'id': 'job', 'status': 'printing'})
         self.assertFalse(self.app.queue.printers[printer_id]['bed_clear'])
-        self.assertTrue(self.app.queue.paused)
+        self.assertFalse(self.app.queue.paused)
 
     def test_legacy_safe_slug_id_is_accepted_for_certificate_confirmation(self):
         config = {**BASE, 'id': 'mini', 'version': 1}

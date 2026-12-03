@@ -57,7 +57,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertIsNone(self.q.reserve())
 
     def test_paused_queue_stays_paused_after_restart_and_new_clear_bed(self):
-        self.q.pause(True)
+        self.q.maintenance_control('acquire', '39e815a7-f7bf-4f4b-9f4f-893f41cd965e')
         self.restart()
         self.report()
         self.q.release_bed('one')

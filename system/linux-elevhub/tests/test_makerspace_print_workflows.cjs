@@ -25,7 +25,7 @@ function state(authorized = true, jobStatus = 'workflow_wait', action = 'produce
 }
 
 function setup(responses) {
-  const ids = ['print-workflow-status', 'print-workflow-error', 'print-workflow-bindings', 'print-workflow-jobs', 'print-queue-control', 'print-workflow-retry', 'print-workflow-refresh'];
+  const ids = ['print-workflow-status', 'print-workflow-error', 'print-workflow-bindings', 'print-workflow-jobs', 'print-queue-status', 'print-workflow-retry', 'print-workflow-refresh'];
   const nodes = new Map(ids.map(id => [id, new Node('div', id)]));
   const document = {getElementById: id => nodes.get(id) || null, createElement: tag => new Node(tag)};
   const events = {};
@@ -128,67 +128,17 @@ function setup(responses) {
   await strict.settle();
   assert.equal(strict.nodes.get('print-workflow-retry').hidden, false, 'wrong result version must remain retryable');
 
-  const queue = setup([
-    {status: 200, body: state(false, 'workflow_wait', 'produce', {id: 'print', paused: false, version: 1})},
-    {status: 200, body: {ok: true, action: 'printer.queue.pause', result: {id: 'print', paused: true, version: 2}}},
-    {status: 200, body: state(false, 'workflow_wait', 'produce', {id: 'print', paused: true, version: 2})}
-  ]);
-  await queue.settle();
-  const queueControl = queue.nodes.get('print-queue-control');
-  let queueButton = queueControl.children.find(node => node.tagName === 'BUTTON');
-  assert.equal(queueButton.textContent, 'Sæt printkøen på pause');
-  queueButton.click();
-  await queue.settle();
-  const queueEnvelope = JSON.parse(queue.requests[1].options.body);
-  assert.equal(queueEnvelope.action, 'printer.queue.pause');
-  assert.deepEqual(queueEnvelope.params, {id: 'print', paused: true});
-  assert.equal(queueEnvelope.expected_version, 1);
-  queueButton = queueControl.children.find(node => node.tagName === 'BUTTON');
-  assert.equal(queueButton.textContent, 'Genoptag printkøen');
-
-  const queueRetry = setup([
-    {status: 200, body: state(false, 'workflow_wait', 'produce', {id: 'print', paused: false, version: 1})},
-    {status: 503, body: {error: 'midlertidig'}},
-    {status: 503, body: {error: 'midlertidig'}}
-  ]);
-  await queueRetry.settle();
-  queueRetry.nodes.get('print-queue-control').children.find(node => node.tagName === 'BUTTON').click();
-  await queueRetry.settle();
-  const retryBody = queueRetry.requests[1].options.body;
-  assert.equal(queueRetry.nodes.get('print-workflow-retry').hidden, false);
-  assert.equal(queueRetry.nodes.get('print-queue-control').children.find(node => node.tagName === 'BUTTON').disabled, true);
-  queueRetry.nodes.get('print-workflow-retry').click();
-  await queueRetry.settle();
-  assert.equal(queueRetry.requests[2].options.body, retryBody, 'queue retry must replay exact JSON');
-
-  const queueConflict = setup([
-    {status: 200, body: state(false, 'workflow_wait', 'produce', {id: 'print', paused: false, version: 1})},
-    {status: 409, body: {error: 'version conflict'}},
-    {status: 200, body: state(false, 'workflow_wait', 'produce', {id: 'print', paused: true, version: 2})}
-  ]);
-  await queueConflict.settle();
-  queueConflict.nodes.get('print-queue-control').children.find(node => node.tagName === 'BUTTON').click();
-  await queueConflict.settle();
-  assert.equal(queueConflict.requests.length, 3);
-  assert.equal(queueConflict.nodes.get('print-queue-control').children.find(node => node.tagName === 'BUTTON').textContent, 'Genoptag printkøen');
-  assert.equal(queueConflict.nodes.get('print-workflow-retry').hidden, true);
-
-  for (const malformed of [null, {id: 'other', paused: false, version: 1}, {id: 'print', paused: 'false', version: 1}, {id: 'print', paused: false, version: 0}]) {
-    const missing = setup([{status: 200, body: state(false, 'workflow_wait', 'produce', malformed)}]);
-    await missing.settle();
-    assert.equal(missing.nodes.get('print-queue-control').children.some(node => node.tagName === 'BUTTON'), false, 'invalid queue metadata must render no button');
+  for (const [queue, status] of [
+    [{id:'print', paused:false, version:1}, /Printkøen er åben/],
+    [{id:'print', paused:true, version:2}, /vedligeholdelse/],
+    [null, /ukendt/], [{id:'other', paused:false}, /ukendt/], [{id:'print', paused:'false'}, /ukendt/]
+  ]) {
+    const view = setup([{status:200, body:state(false, 'workflow_wait', 'produce', queue)}]);
+    await view.settle();
+    const statusNode = view.nodes.get('print-queue-status');
+    assert.match(statusNode.textContent, status);
+    assert.equal(statusNode.querySelectorAll('button').length, 0);
+    assert.equal(view.requests.length, 1, 'Rendering a queue state must only read');
   }
-
-  const wrong = setup([
-    {status: 200, body: state(false, 'workflow_wait', 'produce', {id: 'print', paused: false, version: 1})},
-    {status: 200, body: {ok: true, action: 'printer.queue.pause', result: {id: 'other', paused: true, version: 2}}}
-  ]);
-  await wrong.settle();
-  wrong.nodes.get('print-queue-control').children.find(node => node.tagName === 'BUTTON').click();
-  await wrong.settle();
-  assert.equal(wrong.nodes.get('print-workflow-retry').hidden, false, 'wrong queue result remains pending');
-  assert.equal(wrong.nodes.get('print-queue-control').children.find(node => node.tagName === 'BUTTON').disabled, true);
-  wrong.events.pagehide();
-  assert.equal(wrong.nodes.get('print-queue-control').children.find(node => node.tagName === 'BUTTON').disabled, true);
   console.log('makerspace print workflow fixture: OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -16,7 +16,6 @@ class HttpTests(unittest.TestCase):
     def test_print_block_and_teacher_unlock_over_http(self):
         queue = self.server.app.queue
         queue.demo = True
-        queue.pause(True)
         headers = {'X-Filename': 'test.stl', 'X-Colour': 'any'}
         for number in range(9):
             headers['X-Request-ID'] = f'quota-http-request-{number}'
@@ -48,6 +47,21 @@ class HttpTests(unittest.TestCase):
         status, body = self.request('/api/print-access/settings', settings, admin)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)['settings']['trigger_count'], 30)
+
+    def test_update_blocks_new_print_over_http_and_old_pause_button_cannot_override_it(self):
+        queue = self.server.app.queue
+        queue.demo = True
+        owner = '94bbb5a3-03ed-47b6-9a52-b90472621371'
+        queue.maintenance_control('acquire', owner)
+        admin = {'Authorization': 'Bearer ' + self.server.app.token}
+        self.assertEqual(self.request('/api/queue/pause', b'{"paused":false}', admin)[0], 404)
+        headers = {'X-Filename': 'test.stl', 'X-Request-ID': 'update-http-job-request'}
+        status, body = self.request('/api/jobs', cube(), headers)
+        self.assertEqual(status, 503)
+        self.assertEqual(json.loads(body)['code'], 'maintenance_dispatch_paused')
+        self.assertEqual(queue.snapshot()['jobs'], [])
+        queue.maintenance_control('release', owner)
+        self.assertEqual(self.request('/api/jobs', cube(), headers)[0], 201)
 
     def test_remote_client_cannot_spoof_source(self):
         handler = object.__new__(Handler)
@@ -202,7 +216,6 @@ class HttpTests(unittest.TestCase):
         queue = Queue(Path(self.temp.name)/'abort-case', [dict(id='mini', name='E1', model='A1 mini', enabled=True)])
         self.server.app.queue, self.server.app.cameras = queue, None
         try:
-            queue.pause(True)
             job = queue.submit(cube(), 'test.stl', 'any', 'http-aborted-print-case')
             queue._change(job['id'], status='attention', printer_id='mini', remote_name='pv_test.gcode.3mf')
             queue.update_report('mini', state='FAILED', task='pv_test', error=0)

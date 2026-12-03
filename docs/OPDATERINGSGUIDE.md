@@ -234,7 +234,7 @@ Følg `skole-privat/OPDATERING-AF-SKOLENS-SERVER.md`. Kort:
 2. `Foer-Opdatering.ps1` (standser skolens to egne indgange, som ellers blokerer opdateringen).
 3. Kør EXE-filen som administrator. Serveren er nede i 7-13 minutter.
 4. `Efter-Opdatering.ps1` (retter linket "Læreradgang" og starter indgangene igen).
-5. Kontrollér lærerpanelet, printere og laser, og genoptag printkøen, som står på pause efter opdateringen.
+5. Kontrollér lærerpanelet, printere og laser. Køerne åbner automatisk, når serverens opdatering og kontrol er gennemført.
 
 Går noget galt: rør ikke ved filerne, gå tilbage til øjebliksbilledet, og gem `C:\ProgramData\ElevhubServer\installer-updates\<nyeste>`.
 

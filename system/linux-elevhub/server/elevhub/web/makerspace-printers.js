@@ -167,13 +167,17 @@
 
   function confirmCertificate(printer, channel, pending) {
     if (!active || busy || pendingCommand()) return;
+    const repair = printer.certificate_repair_available === true;
     const oldFingerprint = pending.old_fingerprint || 'intet';
     const question = `Printer: ${printer.name} (${printer.host}, serienummer ${printer.serial})\n` +
       `Forbindelse: ${channel.toUpperCase()}\n` +
       `Gammelt certifikat: ${oldFingerprint}\nNyt certifikat: ${pending.new_fingerprint}\n\n` +
-      'Bekræft kun, hvis du har kontrolleret printerens adresse og identitet.';
+      'Bekræft kun, hvis du har kontrolleret printerens adresse og identitet.' +
+      (repair ? ' Bekræftelsen tillader reparation af denne printers forbindelse. Uafklarede job skal stadig kontrolleres.' : '') +
+      ' Godkend pladen på ny før næste print.';
     if (!window.confirm(question)) return;
     const params = {id: printer.id, channel, fingerprint: pending.new_fingerprint};
+    if (repair) params.repair = true;
     send({action: 'printer.certificate.confirm', draft: JSON.stringify(params),
       body: JSON.stringify({action: 'printer.certificate.confirm', params,
         expected_version: printer.version, request_id: requestId()})});
