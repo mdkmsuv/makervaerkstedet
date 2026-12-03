@@ -95,6 +95,126 @@ class ImportTests(ImportFixture, unittest.TestCase):
     def setUp(self):
         self.initialize_import()
 
+    def app_source(self, baseline, *, sequence=10, mutate=None):
+        from app import app_catalog
+        from app_admin import AppAdmin
+        from tests.test_app_catalog import envelope
+        if getattr(self.service, 'app_admin', None) is None:
+            crypto = patch.object(app_catalog.simple_release, '_minisign')
+            crypto.start()
+            self.addCleanup(crypto.stop)
+            self.service.app_admin = AppAdmin(self.service, verifier=app_catalog.verify_catalog)
+        candidate = {name: baseline[name] for name in imp.ROOT_FILES}
+        catalog = envelope()
+        catalog['sequence'] = sequence
+        entry = catalog['apps'][0]
+        app_data = b'synthetic independent app package'
+        entry['artifact'].update(size=len(app_data), sha256=hashlib.sha256(app_data).hexdigest())
+        raw = json.dumps(catalog).encode()
+        digest = hashlib.sha256(raw).hexdigest()
+        candidate.update({'manifests/'+digest+'.json':raw, 'manifests/'+digest+'.minisig':self.sign(raw),
+                          'pool/'+entry['artifact']['name']:app_data})
+        if mutate:
+            mutate(candidate)
+        tag = 'app-katalog-20261203.' + str(sequence)
+        inventory = {name:{'sha256':hashlib.sha256(data).hexdigest(),'size':len(data)}
+                     for name,data in candidate.items()}
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w', zipfile.ZIP_DEFLATED) as archive:
+            for name,data in candidate.items(): archive.writestr(name,data)
+            archive.writestr('snapshot-inventory.json', json.dumps({'schema':1,'files':inventory}))
+        snapshot = stream.getvalue()
+        feed = {'schema':1,'repository':imp.REPOSITORY,'release_tag':tag,'sequence':sequence,
+                'snapshot':{'name':imp.SNAPSHOT,'sha256':hashlib.sha256(snapshot).hexdigest(),'size':len(snapshot)}}
+        prefix = 'https://github.com/'+imp.REPOSITORY+'/releases/download/'+tag+'/'
+        self.responses.update({
+            'https://api.github.com/repos/'+imp.REPOSITORY+'/releases?per_page=30':json.dumps(
+                [{'tag_name':tag,'draft':False,'prerelease':False}]).encode(),
+            prefix+imp.DESCRIPTOR:json.dumps(feed).encode(),prefix+imp.DESCRIPTOR+'.minisig':self.sign(b''),
+            prefix+imp.SNAPSHOT:snapshot,
+        })
+        return digest
+
+    def independent_baseline(self, version='2.0.0'):
+        def index(files):
+            artifact = self.component['artifacts'][0]
+            row = (f"Package: {artifact['package']}\nVersion: {artifact['version']}\n"
+                   f"Architecture: all\nFilename: pool/{artifact['name']}\nSize: {artifact['size']}\n"
+                   f"SHA256: {artifact['sha256']}\n\n")
+            files['Packages'] = row.encode()
+            files['Packages.gz'] = gzip.compress(files['Packages'], mtime=0)
+        return self.build_source(version=version, mutate=index)
+
+    def independent_app(self, baseline, **kwargs):
+        def index(files):
+            package = next(name for name in files if name.startswith('pool/makervaerkstedet-app-'))
+            artifact = files[package]
+            row = (f"Package: makervaerkstedet-app-noter\nVersion: 1.0.0\nArchitecture: all\n"
+                   f"Filename: {package}\nSize: {len(artifact)}\nSHA256: {hashlib.sha256(artifact).hexdigest()}\n\n")
+            files['Packages'] += row.encode()
+            files['Packages.gz'] = gzip.compress(files['Packages'], mtime=0)
+            files['InRelease'] = b'synthetic combined apt index'
+            mutate = kwargs.get('mutate')
+            if mutate: mutate(files)
+        return self.app_source(baseline, sequence=kwargs.get('sequence',10), mutate=index)
+
+    def test_independent_app_catalog_does_not_replace_core_or_disappear_when_app_channel_is_offline(self):
+        self.config['source']['app_releases'] = True
+        self.importer = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
+        self.addCleanup(self.importer.stop)
+        baseline = self.independent_baseline()
+        app_hash = self.independent_app(baseline)
+        self.assertTrue(self.importer.refresh(), self.importer.status())
+        self.assertEqual(self.importer.status()['active_sequence'], self.sequence)
+        self.assertEqual(self.service.overview()['catalog'][0]['manifest_sha256'], self.component_hash)
+        self.assertEqual(self.service.app_admin.overview()['catalog'][0]['catalog_sha256'], app_hash)
+        published = self.current()
+        self.responses[imp.APP_RELEASES_URL] = OSError('synthetic app channel outage')
+        self.assertTrue(self.importer.refresh(), self.importer.status())
+        self.assertEqual(self.current(), published)
+
+    def test_independent_app_rejects_changes_to_core_package_index(self):
+        self.config['source']['app_releases'] = True
+        self.importer = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
+        self.addCleanup(self.importer.stop)
+        baseline = self.independent_baseline()
+        def mutate(files):
+            files['Packages'] = files['Packages'].replace(b'Version: 2.0.0', b'Version: 9.0.0')
+            files['Packages.gz'] = gzip.compress(files['Packages'], mtime=0)
+        self.independent_app(baseline, mutate=mutate)
+        self.assertTrue(self.importer.refresh())
+        self.assertEqual(self.current()['Packages'], baseline['Packages'])
+        self.assertEqual(self.service.app_admin.overview()['catalog'], [])
+
+    def test_conflicting_app_file_does_not_block_shared_publication(self):
+        self.config['source']['app_releases'] = True
+        self.importer = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
+        self.addCleanup(self.importer.stop)
+        baseline = self.independent_baseline()
+        self.independent_app(baseline)
+        conflict = self.service.cache/'pool'/'makervaerkstedet-app-noter_1.0.0_all.deb'
+        conflict.parent.mkdir(parents=True, exist_ok=True)
+        conflict.write_bytes(b'a different immutable app artifact')
+        self.assertTrue(self.importer.refresh(), self.importer.status())
+        self.assertEqual(self.current()['Packages'], baseline['Packages'])
+        self.assertEqual(conflict.read_bytes(), b'a different immutable app artifact')
+
+    def test_new_shared_base_remains_available_if_app_snapshot_is_for_an_older_base(self):
+        self.config['source']['app_releases'] = True
+        self.importer = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
+        self.addCleanup(self.importer.stop)
+        baseline = self.independent_baseline()
+        self.independent_app(baseline)
+        self.assertTrue(self.importer.refresh())
+        self.assertEqual(len(self.service.app_admin.overview()['catalog']), 1)
+        app_responses = {url:body for url,body in self.responses.items() if 'app-katalog-' in url or url == imp.APP_RELEASES_URL}
+        new_base = self.independent_baseline('2.1.0')
+        self.responses.update(app_responses)
+        self.assertTrue(self.importer.refresh())
+        self.assertEqual(self.current()['Packages'], new_base['Packages'])
+        self.assertEqual(self.service.overview()['catalog'][0]['version'], '2.1.0')
+        self.assertEqual(self.service.app_admin.overview()['catalog'], [])
+
     def test_signed_app_catalog_is_imported_separately_from_legacy_core(self):
         import sys
         sys.path.insert(0,str(Path(__file__).resolve().parents[3]))

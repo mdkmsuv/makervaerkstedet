@@ -108,6 +108,9 @@ class AppAdmin:
                     self._advance(db);current=digest;water=accepted
             except ValueError as error:errors.append(str(error))
         if current is None:return None,errors
+        if (self.service.config.get('source', {}).get('app_releases') is True
+                and not any(value['_manifest_sha256'] == current for value in values)):
+            return None, errors + ['accepted_app_catalog_not_in_active_feed']
         try:
             value=self._verify(current)
             if self.catalog_observer is not None:

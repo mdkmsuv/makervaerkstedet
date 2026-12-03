@@ -1,11 +1,13 @@
-"""One fixed GitHub source -> verified public APT cache. Never installs code.
+"""Verified system and app releases -> one public APT cache. Never installs code.
 
 The publisher signs the complete snapshot descriptor with minisign. APT clients
 still check the native GPG repository signature; Windows needs no GPG runtime.
 """
+import gzip
 import hashlib
 import importlib.util
 import json
+import logging
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -24,10 +26,15 @@ from simple_updates import UpdateError, canonical, fields, plain, verifier_path
 REPOSITORY = 'mdkmsuv/makervaerkstedet'
 DESCRIPTOR = 'makervaerkstedet-updates.json'
 SNAPSHOT = 'makervaerkstedet-apt-repository.zip'
+GITHUB_RELEASES = 'https://api.github.com/repos/' + REPOSITORY + '/releases'
+APP_RELEASES_URL = GITHUB_RELEASES + '?per_page=30'
+APP_TAG = re.compile(r'app-katalog-([0-9]{8})\.([1-9][0-9]{0,3})')
+MAX_APT_INDEX = 4 * 1024**2
 MAX_TOTAL = 4 * 1024**3
 MAX_FILES = 10000
 ROOT_FILES = {'Packages', 'Packages.gz', 'Release', 'InRelease', 'Release.gpg'}
 PUBLIC_METADATA = ROOT_FILES | {'makervaerkstedet.gpg'}
+LOG = logging.getLogger(__name__)
 
 
 def sha(path):
@@ -66,6 +73,34 @@ def member_name(name):
     return name
 
 
+def apt_packages(stage, files):
+    packages = stage / 'Packages'
+    if packages.stat().st_size > MAX_APT_INDEX:
+        raise UpdateError('apt_package_index_too_large')
+    raw = packages.read_bytes()
+    with gzip.open(stage / 'Packages.gz', 'rb') as compressed:
+        if compressed.read(MAX_APT_INDEX + 1) != raw:
+            raise UpdateError('apt_package_indexes_differ')
+    result = {}
+    for stanza in raw.decode('utf-8').strip().split('\n\n'):
+        values = {}
+        for line in stanza.splitlines():
+            if line.startswith((' ', '\t')):
+                continue
+            key, separator, value = line.partition(': ')
+            if not separator or key in values:
+                raise UpdateError('invalid_apt_package_index')
+            values[key] = value
+        name, filename = values.get('Package'), values.get('Filename')
+        size = values.get('Size', '')
+        if (not name or name in result or not filename or not filename.startswith('pool/')
+                or not size.isdecimal() or len(size) > 12
+                or files.get(filename) != {'size': int(size), 'sha256': values.get('SHA256')}):
+            raise UpdateError('invalid_apt_package_index')
+        result[name] = (stanza, filename)
+    return result
+
+
 class UpdateImporter:
     def __init__(self, service, *, opener=open_github, feed_verifier=None, publication_hook=None):
         self.service, self.opener, self.feed_verifier = service, opener, feed_verifier
@@ -74,10 +109,14 @@ class UpdateImporter:
         self.thread = None
         self.backup = plain(service.path.parent / 'simple-update-publication')
         config = service.config.get('source', {'enabled': False, 'refresh_seconds': 86400})
-        fields(config, ('enabled', 'refresh_seconds'))
-        if type(config['enabled']) is not bool or type(config['refresh_seconds']) is not int or not 60 <= config['refresh_seconds'] <= 604800:
+        if not isinstance(config, dict):
+            raise UpdateError('invalid_update_source_configuration')
+        fields(config, ('enabled', 'refresh_seconds', 'app_releases') if 'app_releases' in config else ('enabled', 'refresh_seconds'))
+        if (type(config['enabled']) is not bool or type(config['refresh_seconds']) is not int
+                or not 60 <= config['refresh_seconds'] <= 604800 or type(config.get('app_releases', False)) is not bool):
             raise UpdateError('invalid_update_source_configuration')
         self.enabled, self.interval = config['enabled'], config['refresh_seconds']
+        self.app_releases = config.get('app_releases', False)
         if service.config['repository'] != REPOSITORY:
             raise UpdateError('update_source_repository_mismatch')
         with service.transaction() as db:
@@ -87,6 +126,10 @@ class UpdateImporter:
                     state TEXT NOT NULL, last_attempt TEXT, last_success TEXT, code TEXT);
                 INSERT OR IGNORE INTO import_state VALUES(1,0,NULL,0,'idle',NULL,NULL,NULL);
                 CREATE TABLE IF NOT EXISTS import_commands(id TEXT PRIMARY KEY, receipt TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS app_import_state(
+                    id INTEGER PRIMARY KEY CHECK(id=1), seen_sequence INTEGER NOT NULL, seen_hash TEXT,
+                    base_hash TEXT, active_manifest TEXT, active_index TEXT);
+                INSERT OR IGNORE INTO app_import_state VALUES(1,0,NULL,NULL,NULL,NULL);
             ''')
         self._recover_publication()
 
@@ -218,9 +261,10 @@ class UpdateImporter:
                     raise UpdateError('snapshot_member_hash_mismatch')
             return inventory['files']
 
-    def _components(self, stage, files):
+    def _components(self, stage, files, *, inherited=None, apps_only=False):
         verify = self.service.release_verifier()
         descriptors = []
+        artifact_files = files if inherited is None else inherited | files
         manifests = sorted(name for name in files if re.fullmatch(r'manifests/[a-f0-9]{64}\.json', name))
         if not manifests or len(manifests) > 128:
             raise UpdateError('component_manifests_missing')
@@ -235,6 +279,8 @@ class UpdateImporter:
             if len(raw) > 1024**2 or files[name[:-5] + '.minisig']['size'] > 16384:
                 raise UpdateError('release_metadata_too_large')
             value = strict_json(raw)
+            if apps_only and value.get('component') != 'app-catalog':
+                raise UpdateError('app_snapshot_system_manifest')
             if value.get('schema') == 2 and value.get('component') == 'app-catalog':
                 from app_admin import contract
                 admin = getattr(self.service,'app_admin',None)
@@ -255,7 +301,7 @@ class UpdateImporter:
                 raise UpdateError('non_apt_component_in_snapshot')
             for artifact in artifacts:
                 if verified['platform'] == 'debian-amd64':
-                    if files.get('pool/' + artifact['name']) != {'sha256': artifact['sha256'], 'size': artifact['size']}:
+                    if artifact_files.get('pool/' + artifact['name']) != {'sha256': artifact['sha256'], 'size': artifact['size']}:
                         raise UpdateError('component_artifact_not_in_snapshot')
             descriptors.append({'manifest': 'public-apt-cache/' + name, 'signature': 'public-apt-cache/' + name[:-5] + '.minisig',
                                 **{key: verified[key] for key in ('role', 'platform', 'component')}})
@@ -342,6 +388,98 @@ class UpdateImporter:
             raise
         self._clear_backup()
 
+    def _release_feed(self, tag, high, old_hash):
+        prefix = 'https://github.com/' + REPOSITORY + '/releases/download/' + quote(tag, safe='') + '/'
+        raw = self._download(prefix + DESCRIPTOR, 65536)
+        signature = self._download(prefix + DESCRIPTOR + '.minisig', 16384)
+        feed = self._verify_feed(raw, signature, high, old_hash)
+        if feed['release_tag'] != tag or feed['repository'] != REPOSITORY or feed['_snapshot_url'] != prefix + SNAPSHOT:
+            raise UpdateError('feed_release_binding_mismatch')
+        return feed, raw, signature
+
+    def _stage_snapshot(self, root, stage, feed):
+        stage.mkdir()
+        item = feed['snapshot']
+        archive = root / (stage.name + '.zip')
+        self._download(feed['_snapshot_url'], item['size'], destination=archive, size=item['size'], digest=item['sha256'])
+        return self._unpack(archive, stage)
+
+    def _app_release_tag(self):
+        releases = strict_json(self._download(APP_RELEASES_URL, 2 * 1024**2), root_type=list)
+        if len(releases) > 30:
+            raise UpdateError('invalid_app_release_list')
+        candidates = []
+        for item in releases:
+            if not isinstance(item, dict) or item.get('draft') is not False or item.get('prerelease') is not False:
+                continue
+            tag = item.get('tag_name')
+            if isinstance(tag, str) and (match := APP_TAG.fullmatch(tag)):
+                candidates.append((int(match[1]), int(match[2]), tag))
+        return max(candidates)[2] if candidates else None
+
+    def _app_snapshot(self, root, stage, files, descriptors):
+        tag = self._app_release_tag()
+        if tag is None:
+            return None
+        with self.service.transaction() as db:
+            state = db.execute('SELECT seen_sequence,seen_hash FROM app_import_state').fetchone()
+        feed, raw, signature = self._release_feed(tag, state['seen_sequence'], state['seen_hash'])
+        with self.service.transaction() as db:
+            db.execute('UPDATE app_import_state SET seen_sequence=?,seen_hash=? WHERE id=1',
+                       (feed['sequence'], feed['_descriptor_sha256']))
+        candidate = root / 'app'
+        overlay = self._stage_snapshot(root, candidate, feed)
+        records = self._components(candidate, overlay, inherited=files, apps_only=True)
+        if len(records) != 1:
+            raise UpdateError('app_snapshot_catalog_count')
+        manifest_path = records[0]['manifest'].removeprefix('public-apt-cache/')
+        catalog = strict_json((candidate / manifest_path).read_bytes())
+        if catalog['sequence'] != feed['sequence']:
+            raise UpdateError('app_snapshot_catalog_sequence_mismatch')
+        app_files = {item['descriptor']['package']:'pool/'+item['artifact']['name'] for item in catalog['apps']}
+        previous = next((record for record in descriptors if record['component'] == 'app-catalog'), None)
+        old_apps = set()
+        if previous:
+            old_catalog = strict_json((stage / previous['manifest'].removeprefix('public-apt-cache/')).read_bytes())
+            old_apps = {item['descriptor']['package'] for item in old_catalog['apps']}
+            if not old_apps <= app_files.keys() or catalog['sequence'] <= old_catalog['sequence']:
+                raise UpdateError('app_snapshot_catalog_older_than_base')
+            from app_admin import contract
+            old_catalog['_manifest_sha256'] = PurePosixPath(previous['manifest']).stem
+            catalog['_manifest_sha256'] = PurePosixPath(manifest_path).stem
+            highwater = contract().accept_catalog(old_catalog, {})
+            contract().accept_catalog(catalog, highwater)
+        if any((name.startswith('pool/') and name not in app_files.values())
+               or (name in files and name not in ROOT_FILES and info != files[name]) for name, info in overlay.items()):
+            raise UpdateError('app_snapshot_changes_base_artifact')
+        base_rows = apt_packages(stage, files)
+        combined = files | overlay
+        app_rows = apt_packages(candidate, combined)
+        protected = {name: row for name, row in base_rows.items() if name not in old_apps}
+        if any(app_rows.get(name) != row for name, row in protected.items()):
+            raise UpdateError('app_snapshot_changes_base_index')
+        if {name:row[1] for name, row in app_rows.items() if name not in protected} != app_files:
+            raise UpdateError('app_snapshot_catalog_index_mismatch')
+        self._verify_feed(raw, signature, feed['sequence'], feed['_descriptor_sha256'])
+        # Keep the verified baseline intact if building the combined view fails.
+        for name in files.keys() - overlay.keys():
+            target = candidate / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.link(stage / name, target)
+        return candidate, combined, [entry for entry in descriptors if entry['component'] != 'app-catalog'] + records, manifest_path
+
+    def _app_snapshot_still_active(self, base_hash):
+        with self.service.transaction() as db:
+            app = db.execute('SELECT base_hash,active_manifest,active_index FROM app_import_state').fetchone()
+        if app['base_hash'] != base_hash:
+            return False
+        try:
+            active = strict_json(plain(self.service.catalog_path).read_bytes())
+            return (any(record['manifest'] == 'public-apt-cache/' + app['active_manifest'] for record in active['catalog'])
+                    and sha(plain(self.service.cache / 'InRelease')) == app['active_index'])
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
     def refresh(self):
         if not self.enabled or not self.run_lock.acquire(blocking=False):
             return False
@@ -350,30 +488,45 @@ class UpdateImporter:
                 previous = db.execute('SELECT * FROM import_state').fetchone()
                 high, old_hash = previous['seen_sequence'], previous['seen_hash']
                 db.execute("UPDATE import_state SET state='refreshing',last_attempt=?,code=NULL", (self.service.clock().isoformat(),))
-            metadata = strict_json(self._download('https://api.github.com/repos/' + REPOSITORY + '/releases/latest', 2 * 1024**2))
+            metadata = strict_json(self._download(GITHUB_RELEASES + '/latest', 2 * 1024**2))
             tag = metadata.get('tag_name')
             if not isinstance(tag, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+~\-]{0,127}', tag) or '..' in tag:
                 raise UpdateError('invalid_release_tag')
-            prefix = 'https://github.com/' + REPOSITORY + '/releases/download/' + quote(tag, safe='') + '/'
-            feed_raw = self._download(prefix + DESCRIPTOR, 65536)
-            feed_signature = self._download(prefix + DESCRIPTOR + '.minisig', 16384)
-            feed = self._verify_feed(feed_raw, feed_signature, high, old_hash)
-            if feed['release_tag'] != tag or feed['repository'] != REPOSITORY or feed['_snapshot_url'] != prefix + SNAPSHOT:
-                raise UpdateError('feed_release_binding_mismatch')
+            feed, feed_raw, feed_signature = self._release_feed(tag, high, old_hash)
             # Seeing authenticated newer metadata advances replay protection even
             # if its payload download later fails. Existing catalog stays intact.
             with self.service.transaction() as db:
                 db.execute('UPDATE import_state SET seen_sequence=?,seen_hash=?', (feed['sequence'], feed['_descriptor_sha256']))
             with tempfile.TemporaryDirectory(prefix='simple-import-', dir=self.service.path.parent) as temporary:
-                root = Path(temporary); archive = root / 'snapshot.zip'; stage = root / 'public'; stage.mkdir()
-                item = feed['snapshot']
-                self._download(feed['_snapshot_url'], item['size'], destination=archive, size=item['size'], digest=item['sha256'])
-                files = self._unpack(archive, stage)
+                root = Path(temporary); stage = root / 'public'
+                files = self._stage_snapshot(root, stage, feed)
                 descriptors = self._components(stage, files)
+                app = None
+                if self.app_releases:
+                    try:
+                        app = self._app_snapshot(root, stage, files, descriptors)
+                    except (ValueError, OSError, EOFError, zipfile.BadZipFile) as error:
+                        # The optional app transport never blocks a valid shared system release.
+                        LOG.warning('Independent app import skipped (%s)', getattr(error, 'code', type(error).__name__))
                 # Revalidate the authenticated feed identity at publication
                 # after the potentially long payload transfer.
                 feed = self._verify_feed(feed_raw, feed_signature, feed['sequence'], feed['_descriptor_sha256'])
-                self._publish(stage, files, descriptors, feed)
+                app_published = False
+                if app is not None:
+                    combined_stage, app_files, app_descriptors, manifest = app
+                    try:
+                        self._publish(combined_stage, app_files, app_descriptors, feed)
+                    except (ValueError, OSError) as error:
+                        LOG.warning('Independent app publication skipped (%s)', getattr(error, 'code', type(error).__name__))
+                    else:
+                        with self.service.transaction() as db:
+                            db.execute('UPDATE app_import_state SET base_hash=?,active_manifest=?,active_index=? WHERE id=1',
+                                       (feed['_descriptor_sha256'], manifest, app_files['InRelease']['sha256']))
+                        app_published = True
+                if not app_published and not (self.app_releases and self._app_snapshot_still_active(feed['_descriptor_sha256'])):
+                    self._publish(stage, files, descriptors, feed)
+                    with self.service.transaction() as db:
+                        db.execute('UPDATE app_import_state SET base_hash=NULL,active_manifest=NULL,active_index=NULL WHERE id=1')
             with self.service.transaction() as db:
                 db.execute("UPDATE import_state SET state='ready',active_sequence=?,last_success=?,code=NULL", (feed['sequence'], self.service.clock().isoformat()))
             return True

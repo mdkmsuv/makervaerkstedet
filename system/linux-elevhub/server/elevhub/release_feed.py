@@ -48,7 +48,7 @@ def plain(path):
     return path
 
 
-def strict_json(value):
+def strict_json(value, *, root_type=dict):
     def pairs(items):
         result={}
         for key,item in items:
@@ -57,7 +57,7 @@ def strict_json(value):
         return result
     try: result=json.loads(value,object_pairs_hook=pairs)
     except (ValueError,UnicodeError) as error: raise FeedInvalid('invalid_json') from error
-    if not isinstance(result,dict): raise FeedInvalid('invalid_json')
+    if not isinstance(result,root_type): raise FeedInvalid('invalid_json')
     return result
 
 
@@ -97,7 +97,8 @@ def trusted_url(url,repository):
         if (parsed.scheme!='https' or parsed.hostname not in HOSTS or parsed.username or parsed.password
                 or parsed.port not in (None,443) or parsed.fragment): raise FeedInvalid('untrusted_url')
     except ValueError as error: raise FeedInvalid('untrusted_url') from error
-    if parsed.hostname=='api.github.com' and (parsed.path!=f'/repos/{repository}/releases/latest' or parsed.query):
+    api_paths = {(f'/repos/{repository}/releases/latest',''), (f'/repos/{repository}/releases','per_page=30')}
+    if parsed.hostname=='api.github.com' and (parsed.path,parsed.query) not in api_paths:
         raise FeedInvalid('untrusted_api_url')
     if parsed.hostname=='github.com' and not parsed.path.startswith(f'/{repository}/releases/download/'):
         raise FeedInvalid('untrusted_asset_url')

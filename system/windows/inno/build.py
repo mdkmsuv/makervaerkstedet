@@ -114,7 +114,7 @@ def build(value,output,*,test_artifact=False,payload_output=None):
             copy_file_verified(value['release_trust']['provenance_file'],notices/'upstream-provenance.json',value['release_trust']['provenance_sha256'])
             config_path=target/'hub/konfiguration.windows.json';config=json.loads(config_path.read_text(encoding='utf-8-sig'))
             config['apps']=[entry for entry in config.get('apps',[]) if entry.get('id')!='cadoodle' and entry.get('native_app')!='cadoodle']
-            config['simple_updates']={'repository':'mdkmsuv/makervaerkstedet','minisign_exe':str(Path(os.environ.get('ProgramFiles','C:/Program Files'))/'ElevhubServer/tools/minisign/minisign.exe'),'minisign_sha256':value['release_trust']['minisign_sha256'],'public_key':value['release_trust']['public_key'],'apt_cache':'public-apt-cache','device_bindings':{},'catalog':[],'source':{'enabled':True,'refresh_seconds':86400}}
+            config['simple_updates']={'repository':'mdkmsuv/makervaerkstedet','minisign_exe':str(Path(os.environ.get('ProgramFiles','C:/Program Files'))/'ElevhubServer/tools/minisign/minisign.exe'),'minisign_sha256':value['release_trust']['minisign_sha256'],'public_key':value['release_trust']['public_key'],'apt_cache':'public-apt-cache','device_bindings':{},'catalog':[],'source':{'enabled':True,'refresh_seconds':86400,'app_releases':True}}
             config_path.write_text(json.dumps(config,ensure_ascii=False,indent=2),encoding='utf-8')
         (target/'runtime-release.json').write_text(json.dumps({'schema':1,'release_id':value['version'],'role':value['role']},sort_keys=True)+'\n',encoding='utf-8')
         shutil.copyfile(source_path('app/runtime_health.py', ROOT),target/'app/runtime_health.py')
