@@ -271,7 +271,8 @@ Indstillinger: ${qualityText[request.quality]||request.quality}, ${optionColour}
 }
 async function downloadLibrary(id,name){try{const response=await fetch(`/api/library/${encodeURIComponent(id)}/download`,{credentials:'same-origin'});if(response.status===401)setTeacherSession(false);const data=await response.blob();if(!response.ok)throw new Error((await data.text())||'Filen kunne ikke hentes.');const url=URL.createObjectURL(data),link=document.createElement('a');link.href=url;link.download=name||'model.stl';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(error){showError('library-error',error.message)}}
 async function poll(){
-  try{const next=await api('/api/state');const previous=state;state=next;connected=true;$('connection-error').hidden=true;$('demo-banner').hidden=!state.demo;
+  const access = adminReady;
+  try{const next=await api('/api/state');if(access!==adminReady)return;const previous=state;state=next;connected=true;$('connection-error').hidden=true;$('demo-banner').hidden=!state.demo;
     if(JSON.stringify(availableColours(previous))!==JSON.stringify(availableColours()))renderColours();
     renderPrinters();renderQueue();renderSend();renderReceipt();renderTeacher();
     if(rejectedForMaintenance && state.paused===false){
@@ -279,13 +280,16 @@ async function poll(){
       showError('upload-error','');
       if(errorFocused && !$('send-button').disabled)$('send-button').focus();
     }
-    if(teacher&&!sessionChecked){const session=await api('/api/auth/status');sessionChecked=true;setTeacherSession(session.teacher)}
+    if(teacher&&!sessionChecked){
+      const session=await api('/api/auth/status');
+      if(!sessionChecked){sessionChecked=true;setTeacherSession(session.teacher)}
+    }
     if(teacher&&adminReady)window.refreshMaintenance?.();
     if(teacher&&adminReady)window.refreshFirmware?.();
     if(teacher&&adminReady)window.refreshPrintAccess?.();
     if(teacher&&adminReady)refreshLibrary();
-  }catch(error){connected=false;$('connection-error').hidden=false;renderQueueMode();renderSend()}
-  setTimeout(poll,2500);
+  }catch(error){if(access===adminReady){connected=false;$('connection-error').hidden=false;renderQueueMode();renderSend()}}
+  finally{setTimeout(poll,2500)}
 }
 
 async function selectFile(selected, imported=false){
@@ -369,8 +373,14 @@ function setTeacherSession(ready){
 }
 async function login(){
   const button=$('login-form').querySelector('button');button.disabled=true;showError('login-error','');
-  try{await api('/api/auth/login',{code:$('admin-token').value});sessionChecked=true;setTeacherSession(true)}
-  catch(error){setTeacherSession(false);showError('login-error',error.message)}
+  try{
+    await api('/api/auth/login',{code:$('admin-token').value});
+    sessionChecked=true;
+    try{state=await api('/api/state')}
+    catch{state=null;$('connection-error').hidden=false;}
+    setTeacherSession(true);
+  }
+  catch(error){setTeacherSession(false);showError('login-error',error.message);$('admin-token').focus()}
   finally{$('admin-token').value='';button.disabled=false}
 }
 $('login-form').addEventListener('submit',event=>{event.preventDefault();login()});
