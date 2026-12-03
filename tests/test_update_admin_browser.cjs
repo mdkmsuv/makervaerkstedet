@@ -76,38 +76,43 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       await page.evaluate(()=>{
         document.getElementById('panel').hidden=false;document.getElementById('nav').hidden=false;
         document.getElementById('app-shell').classList.add('signed-in');
-        document.querySelectorAll('[data-view]').forEach(n=>n.hidden=n.dataset.view!=='teknik');
+        document.querySelectorAll('[data-view]').forEach(n=>n.hidden=n.dataset.view!=='opdateringer');
       });
     }
-    async function settled(){await page.waitForFunction(()=>document.querySelector('#updates-status').textContent.includes('Status hentet'));}
+    async function settled(){await page.waitForFunction(()=>document.querySelector('#updates-read-status').textContent.includes('Status hentet'));}
     async function start(){await page.evaluate(()=>window.UpdateAdmin.start());await page.locator('#simple-order').waitFor();await page.locator('#source-status').filter({hasText:'Seneste søgning'}).waitFor();}
     async function refresh(){
       const requested=page.waitForRequest(request=>new URL(request.url()).pathname==='/api/admin/updates' && request.method()==='GET');
       await page.locator('#updates-refresh').click();await (await (await requested).response()).finished();
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await settled();
     }
-    async function selectStudent(){await page.locator('[name=release]').selectOption(hashes.student);await page.locator('[name=device][value="elev-01"]').check();}
-    await load();return {context,page,state,source,control,sent,reads,receipts,releaseRead,load,start,settled,refresh,selectStudent};
+    async function backgroundRead(){
+      const response=await page.waitForResponse(r=>new URL(r.url()).pathname==='/api/admin/updates' && r.request().method()==='GET');
+      await response.finished();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    }
+    async function selectStudent(){if(await page.locator('select[name=release]').count())await page.locator('[name=release]').selectOption(hashes.student);await page.locator('[name=device][value="elev-01"]').check();}
+    await load();return {context,page,state,source,control,sent,reads,receipts,releaseRead,load,start,settled,refresh,backgroundRead,selectStudent};
   }
   try {
     const fx=await fixture();const {page,state,sent,control}=fx;
     await check('No feed or version reads before authorized start; current panel renders safe text',async()=>{
       assert.deepEqual(fx.reads,[]);assert.equal(sent.length,0);
       await fx.start();await page.getByRole('heading',{name:'Opdatér computere',exact:true}).waitFor();
+      assert.equal(await page.locator('#updates-status').innerText(),'');assert.equal(await page.locator('#updates-read-status').innerText(),'');
       assert.equal(await page.locator('#updates-content img').count(),0);assert.equal(await page.evaluate(()=>Boolean(window.injected)),false);
-      assert.match(await page.locator('#updates-content').innerText(),/Installeret, rapporteret af computeren/);
-      assert.match(await page.locator('#updates-content').innerText(),/Ikke rapporteret/);
+      assert.match(await page.locator('#updates-content').innerText(),/Installeret:/);
+      assert.equal(await page.locator('#send-computer-update').isDisabled(),true);
       assert.equal(sent.length,0,'Opening status must not order or install anything');
       if(process.env.ELEVHUB_TEST_OUTPUT){fs.mkdirSync(process.env.ELEVHUB_TEST_OUTPUT,{recursive:true});await page.screenshot({path:path.join(process.env.ELEVHUB_TEST_OUTPUT,'updates-current.png')});}
     });
     await check('Windows requires signed role installers; rollback catalog entries are not offered',async()=>{
-      const values=await page.locator('[name=release] option').evaluateAll(items=>items.map(x=>x.value));
-      assert.deepEqual(values,['',hashes.student]);
-      assert.match(await page.locator('#updates-content').innerText(),/Windows-opdateringer installeres med den signerede rolle-EXE/);
-      await page.locator('[name=release]').selectOption(hashes.student);assert.equal(sent.length,0);
-      await page.locator('[name=device][value="server-01"]').check();await page.locator('#simple-order button').click();
-      assert.match(await page.locator('#updates-status').innerText(),/samme rolle og platform/);assert.equal(sent.length,0);
-      await page.locator('[name=device][value="server-01"]').uncheck();
+      assert.equal(await page.locator('select[name=release]').count(),0,'One release needs no dropdown');
+      assert.equal(await page.locator('[name=release]').inputValue(),hashes.student);
+      assert.equal(await page.locator('[name=device][value="server-01"]').count(),0);
+      assert.equal(await page.locator('[name=device][value="laser-01"]').count(),0);
+      await page.locator('#other-device-summary').click();
+      assert.match(await page.locator('#other-device-status').innerText(),/laserstation opdateres på stationen/);
+      assert.equal(sent.length,0);
     });
     await check('Order binds exact catalog hash, revision and selected device; desired is not installed',async()=>{
       await fx.selectStudent();await page.locator('#simple-order button').click();
@@ -116,10 +121,11 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       assert.deepEqual({...sent[0].body,command_id:null},{command_id:null,expected_revision:7,devices:['elev-01'],component:'studentcore',manifest_sha256:hashes.student,rollback_manifest_sha256:null});
       assert.equal(state.devices[0].installed[0].version,'2026.10.20');
       const card=page.locator('#updates-content article').filter({has:page.getByRole('heading',{name:'elev-01',exact:true})});
-      assert.match(await card.innerText(),/Installeret, rapporteret af computeren:.*2026\.10\.20/);
-      assert.match(await card.innerText(),/Ønsket:.*2026\.10\.21/);
+      assert.match(await card.innerText(),/Installeret:.*2026\.10\.20/);
+      assert.match(await card.innerText(),/Bestilt:.*2026\.10\.21/);
     });
     await check('Device binding uses explicit role/platform and current revision',async()=>{
+      await page.locator('#unbound-summary').click();
       await page.locator('[data-bind="pc-new"] select').selectOption('laser_station');
       await page.locator('[data-bind="pc-new"] button').click();await page.waitForFunction(()=>document.querySelector('#simple-order button')?.disabled===false);
       assert.equal(sent[1].path,'/api/admin/updates/bind');
@@ -130,18 +136,23 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       control.nextError={status:409,code:'update_revision_conflict'};
       const previousRevision=state.revision;state.revision++;const count=sent.length;
       await fx.selectStudent();await page.locator('#simple-order button').click();
-      await page.locator('#updates-status').filter({hasText:'update_revision_conflict'}).waitFor();
+      await page.locator('#updates-status').filter({hasText:'Bestillingen er ændret'}).waitFor();
       assert.equal(sent.at(-1).body.expected_revision,previousRevision);
       assert.equal(await page.locator('#simple-order button').isDisabled(),true);
       assert.equal(await page.locator('#updates-retry-request').isVisible(),false);
       releaseSnapshot();await page.waitForFunction(()=>document.querySelector('#simple-order button')?.disabled===false);
+      await fx.backgroundRead();
+      assert.match(await page.locator('#updates-status').innerText(),/Bestillingen er ændret/);assert.equal(await page.locator('#updates-read-status').innerText(),'');
       assert.equal(sent.length,count+1,'Fetching current revision must not resend a refused order');
     });
     await check('Lost receipt survives reload; retry uses the same command ID and cannot duplicate revision',async()=>{
       control.dropNext=true;await fx.selectStudent();await page.locator('#simple-order button').click();await page.locator('#updates-retry-request').waitFor();
       const applied=structuredClone(sent.at(-1)), revision=state.revision;
       assert.equal(await page.locator('#simple-order button').isDisabled(),true);
-      await fx.load();await fx.start();await page.locator('#updates-retry-request').click();
+      control.readStatus=503;await fx.backgroundRead();
+      assert.match(await page.locator('#updates-read-status').innerText(),/Status kunne ikke hentes/);
+      assert.match(await page.locator('#updates-status').innerText(),/Svaret mangler/);assert.equal(await page.locator('#updates-retry-request').isEnabled(),true);
+      control.readStatus=200;await fx.load();await fx.start();await page.locator('#updates-retry-request').click();
       await page.locator('#updates-retry-request').waitFor({state:'hidden'});
       assert.deepEqual(sent.at(-1),applied);assert.equal(state.revision,revision);
     });
@@ -160,12 +171,27 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
     });
     await check('Failed/recovery reports are observations; viewing or refreshing never retries installation',async()=>{
       state.devices[0].result={state:'failed',revision:10,code:'recovery_required'};const count=sent.length;
-      await fx.refresh();assert.match(await page.locator('#updates-content').innerText(),/Fejl · revision 10 · recovery_required/);
+      await fx.refresh();assert.match(await page.locator('#updates-content').innerText(),/Seneste forsøg mislykkedes/);
+      await page.locator('#pc-summary-elev-01').click();assert.match(await page.locator('#pc-details-elev-01').innerText(),/Fejlkode: recovery_required/);
       assert.equal(sent.length,count);assert.equal(state.devices[0].installed[0].version,'2026.10.20');
+    });
+    await check('Background refresh preserves the chosen release, computers, open details and focus',async()=>{
+      state.catalog.push({...state.catalog[0],component:'updater',manifest_sha256:'e'.repeat(64)});
+      await fx.refresh();await page.locator('#update-release').selectOption(hashes.student);
+      await page.locator('#update-pc-elev-01').check();
+      await page.locator('#update-release').focus();
+      state.devices[0].last_seen='2026-11-14T08:13:00Z';
+      const read=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/admin/updates');
+      // Trigger the normal background timer without clicking or shifting focus.
+      await read;await page.waitForFunction(()=>document.getElementById('pc-details-elev-01').textContent.match(/[.:]13/));
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'update-release');
+      assert.equal(await page.locator('#update-release').inputValue(),hashes.student);
+      assert.equal(await page.locator('#update-pc-elev-01').isChecked(),true);
+      assert.equal(await page.locator('#pc-details-elev-01').getAttribute('open'),'');
     });
     await check('Expired authentication disables stale controls and never sends a new order',async()=>{
       const count=sent.length;control.readStatus=401;await page.locator('#updates-refresh').click();
-      await page.locator('#updates-status').filter({hasText:'Log ind igen'}).waitFor();
+      await page.locator('#updates-read-status').filter({hasText:'Log ind igen'}).waitFor();
       assert.equal(await page.locator('#simple-order button').isDisabled(),true);assert.equal(sent.length,count);
     });
     await page.evaluate(()=>window.UpdateAdmin.stop());await fx.context.close();

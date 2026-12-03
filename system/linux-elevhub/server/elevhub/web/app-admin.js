@@ -5,10 +5,12 @@
   const esc = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const key='mkv.app-order.v1';
   let active=false,epoch=0,timer,busy=false,stale=true,state=null,pending=null,confirmation=null,last='';
-  const selected=new Set();let defaultDraft=null;
+  const selected=new Set();let defaultDraft=null, returnFocus='', showOrders=false;
   try {const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved&&[endpoint+'/order',endpoint+'/defaults'].includes(saved.path)&&/^[a-f0-9-]{36}$/.test(saved.body?.command_id||''))pending=saved;}catch{}
   function persist(){try{if(pending)sessionStorage.setItem(key,JSON.stringify(pending));else sessionStorage.removeItem(key);}catch{}}
-  function message(text){$('apps-status').textContent=text;}
+  function message(text){if($('apps-status').textContent!==text)$('apps-status').textContent=text;}
+  const computerCount=count=>count===1?'1 computer':count+' computere';
+  const actions={install:'Installér',update:'Opdatér',remove:'Fjern'};
   async function request(path,body){
     const response=await fetch(path,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
     const value=await response.json();if(!response.ok){const error=Error(value.error||'request_failed');error.status=response.status;throw error;}return value;
@@ -22,17 +24,22 @@
     $('apps-retry').hidden=!pending;$('apps-retry').disabled=!active||busy;
     $('apps-refresh').disabled=busy;
     $('apps-content').querySelectorAll('input,button').forEach(el=>el.disabled=locked||el.dataset.unavailable==='true');
-    $('apps-confirm-submit').disabled=locked;
+    const changed=confirmation && confirmation.body.expected_revision!==state?.revision;
+    $('apps-confirm-submit').disabled=locked || !!changed;
+    if(changed && $('apps-confirm').open)$('apps-confirm-detail').textContent='Status har ændret sig. Luk vinduet, og tjek de valgte computere igen.';
   }
   function card(entry,scope){
     const app=entry.descriptor,installed=scope.filter(d=>present(d,app.id));
     const partial=installed.filter(d=>inventory(d,app.id)?.state==='incomplete').length;
     const unknown=scope.filter(d=>!d.inventory_known).length;
-    const detail=scope.length?`${unknown?'Mindst ':''}${installed.length} af ${scope.length} ${selected.size?'valgte':'tilknyttede'} computere har appen${partial?` · ${partial} med ufuldstændig installation`:''}.${unknown?` Appstatus er ukendt på ${unknown} computere.`:''}`:'Ingen computere har rapporteret endnu.';
-    const commands=[['install','Installér på manglende'],['update','Opdatér installerede'],['remove','Afinstallér']].map(([action,label])=>{
+    const coverage=scope.length===1 ? (unknown?'Appstatus er ukendt på 1 computer':partial?'Installationen er ufuldstændig':installed.length?'Appen er installeret':'Appen er ikke installeret') :
+      `${unknown?'Mindst ':''}${installed.length} af ${scope.length} ${selected.size?'valgte':'tilknyttede'} computere har appen${partial?` · ${partial} med ufuldstændig installation`:''}${unknown?`. Appstatus er ukendt på ${computerCount(unknown)}`:''}`;
+    const detail=scope.length?coverage+'.':'Ingen computere har rapporteret endnu.';
+    const commands=Object.entries(actions).map(([action,label])=>{
       const names=targets(app,action);if(!names.length||entry.retired&&action!=='remove')return '';
       const blocked=devices().some(d=>!d.capable||!d.inventory_known);
-      return `<button id="app-${esc(app.id)}-${action}" type="button" class="sekundaer" data-app="${esc(app.id)}" data-action="${action}" data-unavailable="${blocked}">${label} (${names.length})</button>`;
+      const button=`<button id="app-${esc(app.id)}-${action}" type="button" class="${action==='remove'?'sekundaer':'primaer'}" data-app="${esc(app.id)}" data-action="${action}" data-unavailable="${blocked}">${label} ${action==='remove'?'fra':'på'} ${computerCount(names.length)}</button>`;
+      return action==='remove'?`<details class="app-remove"><summary id="remove-options-${esc(app.id)}">Fjern appen</summary>${button}</details>`:button;
     }).join('');
     const versions=installed.map(d=>`${d.device}: ${inventory(d,app.id).version||'version ukendt'}`).join(' · ');
     // offline = usable without the school server; kraever_internet = needs the internet itself.
@@ -45,49 +52,76 @@
     const container=$('apps-content'),focus=container.contains(document.activeElement)?document.activeElement.id:null;
     const detailKey=node=>(node.closest('[data-catalog-app]')?.dataset.catalogApp||'')+'|'+node.querySelector('summary')?.textContent;
     const opened=new Set([...container.querySelectorAll('details[open]')].map(detailKey));
+    const known=new Set(state.devices.map(d=>d.device));
+    for(const device of selected)if(!known.has(device))selected.delete(device);
     const scope=selected.size?devices():state.devices;
     const installed=state.catalog.filter(e=>scope.some(d=>present(d,e.descriptor.id)));
     const available=state.catalog.filter(e=>!e.retired&&!installed.includes(e));
-    const checks=state.devices.map(d=>`<label class="device-choice"><input id="app-device-${esc(d.device)}" type="checkbox" name="app-device" value="${esc(d.device)}" ${selected.has(d.device)?'checked':''}> <span><strong>${esc(d.device)}</strong><small>${d.capable?(d.inventory_known?'Status rapporteret':'Afventer appstatus'):'Skal have opdateringstjenesten klargjort først'}${d.last_seen?' · '+esc(new Date(d.last_seen).toLocaleString('da-DK')):''}</small></span></label>`).join('');
-    const errors=state.catalog_errors.length?'<p class="fejl">Appkataloget kunne ikke godkendes fuldt ud. Hent udgivelsesstatus under Opdatér computere.</p>':'';
-    const jobs=state.jobs.slice(0,24).map(j=>`<li><strong>${esc(state.catalog.find(e=>e.descriptor.id===j.app_id)?.descriptor.navn||j.app_id)}</strong> · ${esc(j.device)} · ${{install:'Installation',update:'Opdatering',remove:'Afinstallation'}[j.action]}: ${{queued:'bestilt, afventer computer',succeeded:'gennemført ifølge computerens rapport',failed:'mislykkedes — prøv at hente status',superseded:'afløst af en nyere bestilling'}[j.state]||'status ukendt'}</li>`).join('');
+    const checks=state.devices.map(d=>`<label class="device-choice"><input id="app-device-${esc(d.device)}" type="checkbox" name="app-device" value="${esc(d.device)}" ${selected.has(d.device)?'checked':''}> <span><strong>${esc(d.device)}</strong><small>${d.capable?(d.inventory_known?'Klar':'Afventer appstatus'):'Opdatér først elevcomputeren'}${d.last_seen?' · '+esc(new Date(d.last_seen).toLocaleString('da-DK')):''}</small></span></label>`).join('');
+    const errors=state.catalog_errors.length?'<p class="fejl">Nogle apps mangler i kataloget. Kontakt en IT-ansvarlig, hvis de fortsat mangler.</p>':'';
+    const unavailable=devices().filter(d=>!d.capable || !d.inventory_known);
+    const selectHelp=unavailable.length
+      ? 'Fjern markeringen ved '+unavailable.map(d=>esc(d.device)).join(', ')+', eller vent, til de er klar, før du sender en bestilling.'
+      : selected.size ? computerCount(selected.size)+' valgt.' : 'Vælg de computere, der skal have ændret deres apps.';
+    const jobs=state.jobs.slice(0,24).map(j=>`<li><strong>${esc(state.catalog.find(e=>e.descriptor.id===j.app_id)?.descriptor.navn||j.app_id)}</strong> · ${esc(j.device)} · ${{install:'Installation',update:'Opdatering',remove:'Afinstallation'}[j.action]}: ${{queued:'bestilt, afventer computer',succeeded:'computeren har meldt færdig',failed:'mislykkedes. Tjek computeren og hent status igen',superseded:'afløst af en nyere bestilling'}[j.state]||'status ukendt'}</li>`).join('');
+    const history=jobs?`<details id="app-order-history"><summary id="app-jobs-summary">Seneste appbestillinger</summary><ul class="app-job-list">${jobs}</ul></details>`:'';
     const defaults=defaultDraft||new Set(state.defaults);
     const choices=state.catalog.filter(e=>!e.retired).map(e=>`<label class="device-choice"><input id="default-app-${esc(e.descriptor.id)}" type="checkbox" name="default-app" value="${esc(e.descriptor.id)}" ${defaults.has(e.descriptor.id)?'checked':''}> ${esc(e.descriptor.navn)}</label>`).join('');
-    $('apps-content').innerHTML=`${errors}<fieldset><legend>Vælg elevcomputere</legend>${checks||'<p>Ingen elevcomputere er tilknyttet. Tilknyt dem under Opdatér computere.</p>'}</fieldset><p>${selected.size?`${selected.size} computere valgt. Handlinger gælder de relevante valgte computere.`:'Vælg computere for at installere eller afinstallere. Oversigten viser alle tilknyttede computere.'}</p><section aria-labelledby="installed-apps-title"><h3 id="installed-apps-title">Installerede apps</h3><div class="catalog-grid">${installed.map(e=>card(e,scope)).join('')||'<p>Ingen apps er registreret installeret i dette udvalg.</p>'}</div></section><section aria-labelledby="available-apps-title"><h3 id="available-apps-title">Kan installeres</h3><div class="catalog-grid">${available.map(e=>card(e,scope)).join('')||'<p>Der er ingen yderligere apps i det godkendte katalog.</p>'}</div></section><details><summary id="app-defaults-summary">Apps til nye elevcomputere</summary><p>Disse valg installeres på nye tilknyttede computere, når opdateringstjenesten er klar. Eksisterende computere ændres gennem knapperne ovenfor.</p><form id="apps-defaults"><fieldset><legend>Standardvalg</legend>${choices||'<p>Afventer et godkendt katalog.</p>'}</fieldset><button id="app-defaults-save" class="sekundaer" type="submit" data-unavailable="${!state.catalog_sha256}">Gem standardvalg</button></form></details><details><summary id="app-jobs-summary">Seneste appbestillinger</summary><ul class="app-job-list">${jobs||'<li>Ingen appbestillinger endnu.</li>'}</ul></details>`;
+    $('apps-content').innerHTML=`${errors}<fieldset><legend>Vælg elevcomputere</legend>${checks||'<p>Ingen elevcomputere er tilknyttet. Tilknyt dem under Elevcomputere.</p>'}</fieldset><p>${selectHelp}</p>${history}<section aria-labelledby="installed-apps-title"><h3 id="installed-apps-title">Installerede apps</h3><div class="catalog-grid">${installed.map(e=>card(e,scope)).join('')||'<p>Ingen apps er registreret installeret i dette udvalg.</p>'}</div></section><section aria-labelledby="available-apps-title"><h3 id="available-apps-title">Kan installeres</h3><div class="catalog-grid">${available.map(e=>card(e,scope)).join('')||'<p>Der er ingen yderligere apps i det godkendte katalog.</p>'}</div></section><details><summary id="app-defaults-summary">Apps til nye elevcomputere</summary><p>Disse valg installeres på nye tilknyttede computere, når opdateringstjenesten er klar. Eksisterende computere ændres gennem knapperne ovenfor.</p><form id="apps-defaults"><fieldset><legend>Standardvalg</legend>${choices||'<p>Afventer et godkendt katalog.</p>'}</fieldset><button id="app-defaults-save" class="sekundaer" type="submit" data-unavailable="${!state.catalog_sha256}">Gem standardvalg</button></form></details>`;
     sync();
     container.querySelectorAll('details').forEach(node=>{if(opened.has(detailKey(node)))node.open=true;});
-    if(focus){const target=document.getElementById(focus)||$('apps-status');if(!target.id.startsWith('app-')&&!target.hasAttribute('tabindex'))target.tabIndex=-1;target.focus({preventScroll:true});}
+    if(showOrders && $('app-order-history'))$('app-order-history').open=true;
+    if(focus){const target=document.getElementById(focus);if(target && !target.disabled)target.focus({preventScroll:true});else focusStatus();}
+  }
+  function focusStatus(){
+    $('apps-status').tabIndex=-1;$('apps-status').focus({preventScroll:true});
+  }
+  function closeConfirmation(){
+    confirmation=null;$('apps-confirm').close();
+    const origin=document.getElementById(returnFocus);
+    if(origin && !origin.disabled)origin.focus({preventScroll:true});else focusStatus();
+    returnFocus='';
   }
   async function refresh(keepMessage=false){
     if(!active||busy)return;const run=epoch;
     try{const next=await request(endpoint);if(!active||run!==epoch)return;
       if(next.schema!==1||!Number.isSafeInteger(next.revision)||!Array.isArray(next.catalog)||!Array.isArray(next.devices)||!Array.isArray(next.jobs)||!Array.isArray(next.defaults)||!Array.isArray(next.catalog_errors))throw Error('invalid_response');
       state=next;stale=false;const encoded=JSON.stringify(next);if(encoded!==last){last=encoded;render();}else sync();
-      if(!pending&&!keepMessage)message('Appstatus hentet. En bestilling er først gennemført, når computeren har rapporteret resultatet.');
+      if(pending&&!busy)message('Svaret mangler. Vælg “Tjek min bestilling” for at få svar.');
+      else if(!pending&&!keepMessage)message('Appstatus hentet.');
     }catch(error){if(!active||run!==epoch)return;stale=true;message(error.status===401?'Log ind igen for at se appkataloget.':'Appstatus kunne ikke hentes. Hent status igen, før du bestiller ændringer.');sync();}
   }
   async function send(command){
     if(!active||busy)return;const run=epoch;busy=true;pending=command;persist();sync();
     try{const receipt=await request(command.path,command.body);if(receipt.command_id!==command.body.command_id||!Number.isSafeInteger(receipt.revision))throw Error('invalid_response');
       pending=null;persist();stale=true;if(command.path.endsWith('/defaults'))defaultDraft=null;
-      if(active&&run===epoch)message(command.path.endsWith('/defaults')?'Standardvalget er gemt.':'Bestillingen er gemt. Afventer computerens rapport; gem elevernes arbejde inden installation.');
+      else {showOrders=true;if($('app-order-history'))$('app-order-history').open=true;}
+      if(active&&run===epoch)message(command.path.endsWith('/defaults')?'Standardvalget er gemt.':'Bestillingen er gemt. Afventer svar fra '+computerCount(command.body.devices.length)+'.');
     }catch(error){if(error.status>=400&&error.status<500&&error.status!==401){pending=null;persist();stale=true;if(active&&run===epoch)message(error.status===409?'Status er ændret. Hent status og vælg handlingen igen.':error.status===401?'Log ind igen.':'Bestillingen blev afvist. Kontroller de valgte computere og hent status igen.');}
-      else if(active&&run===epoch)message(error.status===401?'Log ind igen, og afklar derefter samme bestilling.':'Svaret mangler. Afklar samme bestilling, før du laver en ny.');
-    }finally{busy=false;sync();}if(!pending&&active&&run===epoch)await refresh(true);
+      else if(active&&run===epoch)message(error.status===401?'Log ind igen, og afklar derefter samme bestilling.':'Svaret mangler. Vælg “Tjek min bestilling” for at få svar.');
+    }finally{busy=false;sync();}
+    if(active && run===epoch){
+      if(pending)$('apps-retry').focus({preventScroll:true});
+      else { await refresh(true); if(active && run===epoch && document.activeElement===document.body)focusStatus(); }
+    }
   }
   $('apps-content').addEventListener('change',event=>{if(event.target.name==='app-device'){event.target.checked?selected.add(event.target.value):selected.delete(event.target.value);render();}if(event.target.name==='default-app')defaultDraft=new Set([...$('apps-content').querySelectorAll('[name=default-app]:checked')].map(x=>x.value));});
   $('apps-content').addEventListener('click',event=>{
     const button=event.target.closest('[data-action]');if(!button||busy||pending||stale)return;
     const entry=state.catalog.find(e=>e.descriptor.id===button.dataset.app);if(!entry)return;
     const action=button.dataset.action,names=targets(entry.descriptor,action);if(!names.length)return;
+    returnFocus=button.id;
     confirmation={path:endpoint+'/order',body:{command_id:crypto.randomUUID(),expected_revision:state.revision,devices:names,app_id:entry.descriptor.id,action,catalog_sha256:entry.catalog_sha256}};
-    $('apps-confirm-title').textContent=({install:'Installér ',update:'Opdatér ',remove:'Afinstallér '})[action]+entry.descriptor.navn;
-    $('apps-confirm-detail').textContent=`${action==='remove'?'Appen fjernes. Gemte projekter bevares.':'Version '+entry.descriptor.version+'. Gem elevernes arbejde først.'} Gælder: ${names.join(', ')}.`;
+    $('apps-confirm-title').textContent=actions[action]+' '+entry.descriptor.navn+'?';
+    $('apps-confirm-submit').textContent=actions[action]+' appen';
+    $('apps-confirm-detail').textContent=`${action==='remove'?'Appen fjernes. Gemte projekter bevares.':'Version '+entry.descriptor.version+'. Gem elevernes arbejde først.'} ${names.length===1?'Computer':'Computere'}: ${names.join(', ')}.`;
     $('apps-confirm').showModal();$('apps-confirm-cancel').focus();
   });
-  $('apps-content').addEventListener('submit',event=>{if(event.target.id!=='apps-defaults')return;event.preventDefault();if(busy||pending||stale)return;void send({path:endpoint+'/defaults',body:{command_id:crypto.randomUUID(),expected_revision:state.revision,catalog_sha256:state.catalog_sha256,apps:[...event.target.querySelectorAll('[name=default-app]:checked')].map(x=>x.value)}});});
-  $('apps-confirm-form').addEventListener('submit',event=>{event.preventDefault();if(confirmation){const command=confirmation;confirmation=null;$('apps-confirm').close();void send(command);}});
-  $('apps-confirm-cancel').onclick=()=>$('apps-confirm').close();
+  $('apps-content').addEventListener('submit',event=>{if(event.target.id!=='apps-defaults')return;event.preventDefault();if(busy||pending||stale)return;focusStatus();void send({path:endpoint+'/defaults',body:{command_id:crypto.randomUUID(),expected_revision:state.revision,catalog_sha256:state.catalog_sha256,apps:[...event.target.querySelectorAll('[name=default-app]:checked')].map(x=>x.value)}});});
+  $('apps-confirm-form').addEventListener('submit',event=>{event.preventDefault();if(confirmation && !$('apps-confirm-submit').disabled){const command=confirmation;confirmation=null;$('apps-confirm').close();returnFocus='';focusStatus();void send(command);}});
+  $('apps-confirm-cancel').onclick=closeConfirmation;
+  $('apps-confirm').addEventListener('cancel',event=>{event.preventDefault();closeConfirmation();});
+  $('apps-content').addEventListener('toggle',event=>{if(event.target.id==='app-order-history')showOrders=event.target.open;},true);
   $('apps-refresh').onclick=()=>void refresh();$('apps-retry').onclick=()=>pending&&void send(pending);
   async function poll(run){await refresh();if(active&&run===epoch)timer=setTimeout(()=>void poll(run),15000);}
   window.AppAdmin={start(){if(active)return;active=true;epoch++;void poll(epoch);sync();},stop(){active=false;epoch++;clearTimeout(timer);if($('apps-confirm').open)$('apps-confirm').close();sync();}};

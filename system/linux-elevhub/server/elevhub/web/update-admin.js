@@ -6,19 +6,33 @@
   const names = {studentcore:'Elevsystem',scratch:'Scratch',datatraener:'Datatræner',matchbox:'Vinduesstyring',updater:'Opdateringstjeneste',server:'Hovedserver',laser:'Laserstation'};
   const roles = {student:'Elevcomputer',server:'Hovedserver',laser_station:'Laserstation'};
   const storage = 'makervaerkstedet.simple-update.pending.v1';
-  const unknownResult = 'Svaret mangler. Serveren kan have gemt anmodningen. Afklar samme anmodning før en ny bestilling.';
+  const unknownResult = 'Svaret mangler. Vælg “Tjek min bestilling” for at få svar på det, du allerede har sendt.';
   let active=false, busy=false, stale=true, timer, generation=0, state=null, source=null, pending=null;
   try {
     const saved=JSON.parse(sessionStorage.getItem(storage)||'null');
     if (saved && ['/api/admin/updates','/api/admin/updates/bind','/api/admin/updates/refresh','/api/admin/updates/cancel-migration'].includes(saved.path) && /^[a-f0-9-]{36}$/.test(saved.body?.command_id || '')) pending=saved;
   } catch { /* An invalid saved request is never sent. */ }
   function persist(){try{if(pending)sessionStorage.setItem(storage,JSON.stringify(pending));else sessionStorage.removeItem(storage);}catch{/* Same-page retry remains available. */}}
+  const eligible = (device,release) => release && device.role===release.role && device.platform===release.platform;
+  const computerCount = count => count===1 ? '1 computer' : count+' computere';
+  const date = value => {
+    const time=new Date(value);
+    return value && Number.isFinite(time.getTime()) ? time.toLocaleString('da-DK',{dateStyle:'short',timeStyle:'short'}) : '';
+  };
   function sync(){
     $('updates-retry-request').hidden=!pending;
     $('updates-retry-request').disabled=busy || !active;
     $('updates-refresh').disabled=busy;
     $('source-refresh').disabled=busy || !!pending || !active || !source?.enabled || source.state==='refreshing';
-    $('updates-content').querySelectorAll('button,select,input').forEach(el=>{el.disabled=busy || !!pending || stale;});
+    const locked=!active || busy || !!pending || stale;
+    $('updates-content').querySelectorAll('button,select,input').forEach(el=>{el.disabled=locked;});
+    const form=$('simple-order');
+    if(form){
+      const count=form.querySelectorAll('[name=device]:checked').length;
+      const button=$('send-computer-update');
+      button.disabled=locked || !form.elements.release.value || !count;
+      button.textContent=count?'Send til '+computerCount(count):'Send opdatering';
+    }
   }
   async function request(path,body){
     const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),10000);
@@ -29,33 +43,58 @@
       return data;
     }finally{clearTimeout(timeout);}
   }
-  function render(){
-    const selection=$('updates-content').querySelector('[name=release]')?.value;
-    const checked=new Set([...$('updates-content').querySelectorAll('[name=device]:checked')].map(x=>x.value));
-    const releases=state.catalog.filter(x=>x.orderable===true&&!x.rollback_required);
-    const windows=state.catalog.filter(x=>x.orderable===false&&x.platform==='windows-amd64'&&x.role!=='server');
-    const cards=state.devices.map(d=>{
-      const installed=d.installed.map(i=>`${escape(names[i.component]||i.component)}: ${escape(i.version)}`).join(' · ')||'Ikke rapporteret';
-      const desired=d.desired.map(x=>{
-        const release=state.catalog.find(c=>c.manifest_sha256===x.hash);
-        return `${escape(names[x.component]||x.component)}: ${escape(release?.version||'Udgivelse ikke tilgængelig')} · revision ${escape(x.revision)}${x.available?'':' · kan ikke tilbydes lige nu'}`;
-      }).join('<br>')||'Ingen bestilling';
-      const result=d.result ? `${d.result.state==='failed'?'Fejl':d.result.state==='succeeded'?'Forsøget rapporteres gennemført':'Ukendt resultat'} · revision ${escape(d.result.revision)}${d.result.code?' · '+escape(d.result.code):''}` : 'Intet resultat rapporteret';
-      const seen=d.last_seen ? escape(d.last_seen) : 'Ingen rapport';
-      const migration=d.migration?`<form data-cancel-migration="${escape(d.device)}"><p><b>Overgang til tilvalgsapps:</b> Ikke afsluttet. Ved en vedvarende fejl kan du stoppe genforsøg. En installation, der allerede kører på computeren, afbrydes ikke.</p><button type="submit" class="btn migration-retry-stop" aria-label="Stop genforsøg på ${escape(d.device)}">Stop genforsøg</button></form>`:'';
-      return `<article class="system-liste"><h4>${escape(d.device)}</h4><p>${escape(roles[d.role]||d.role)} · ${escape(d.platform)}</p><p><b>Installeret, rapporteret af computeren:</b> ${installed}</p><p><b>Ønsket:</b> ${desired}</p><p><b>Seneste resultat:</b> ${result}</p><p>Seneste rapport: ${seen}</p>${migration}</article>`;
-    }).join('');
-    const unbound=state.unbound_devices.map(d=>`<form data-bind="${escape(d)}"><label>${escape(d)} <select name="role" aria-label="Rolle for ${escape(d)}"><option value="student">Elevcomputer · Debian</option><option value="server">Hovedserver · Windows</option><option value="laser_station">Laserstation · Windows</option></select></label> <button class="sekundaer" type="submit">Tilknyt computer</button></form>`).join('');
-    const options=releases.map(r=>`<option value="${escape(r.manifest_sha256)}">${escape(names[r.component]||r.component)} · ${escape(r.version)} · ${escape(roles[r.role]||r.role)} (${escape(r.platform)})</option>`).join('');
-    const windowsText=windows.length ? `<p>Separate Windows-laserstationer opdateres med deres signerede rolle-EXE: ${windows.map(r=>escape((roles[r.role]||r.role)+' '+r.version)).join(' · ')}.</p>` : '';
-    const checks=state.devices.map(d=>`<label><input type="checkbox" name="device" value="${escape(d.device)}"> ${escape(d.device)} (${escape(roles[d.role]||d.role)})</label>`).join(' ');
-    const errors=state.catalog_errors.map(e=>`${escape(e.component||'Udgivelse')}: ${escape(e.code||'ukendt fejl')}`).join('<br>');
-    $('updates-content').innerHTML=`${errors?`<p class="fejl">Udgivelser kunne ikke godkendes:<br>${errors}</p>`:''}<section class="system-liste"><h3>Tilknyt registrerede computere</h3>${unbound||'<p>Ingen computere afventer tilknytning.</p>'}</section><section class="system-liste"><h3>Bestil opdatering</h3>${windowsText}${releases.length&&state.devices.length?`<form id="simple-order"><label>Kontrolleret udgivelse <select name="release" required><option value="">Vælg udgivelse</option>${options}</select></label><fieldset><legend>Computere</legend>${checks}</fieldset><button type="submit">Opdatér valgte computere</button></form>`:'<p>Der skal være en kontrolleret udgivelse og en tilknyttet computer.</p>'}</section><section><h3>Computernes status</h3>${cards||'<p>Ingen computere er tilknyttet endnu.</p>'}</section>`;
-    const select=$('updates-content').querySelector('[name=release]');
-    if(select && [...select.options].some(x=>x.value===selection))select.value=selection;
-    $('updates-content').querySelectorAll('[name=device]').forEach(x=>x.checked=checked.has(x.value));
-    sync();
+  function deviceCard(device){
+    const installed=device.installed.map(i=>escape(names[i.component]||i.component)+' '+escape(i.version)).join(' · ');
+    const orders=device.desired.map(item=>{
+      const release=state.catalog.find(r=>r.manifest_sha256===item.hash);
+      const label=escape(names[item.component]||item.component)+(release?' '+escape(release.version):'');
+      return label+(item.available?'':' (afventer en tilgængelig opdatering)');
+    });
+    const result=device.result;
+    let outcome='';
+    if(result?.state==='failed') outcome='Seneste forsøg mislykkedes. Tjek computeren, før du prøver igen.';
+    if(result?.state==='succeeded') outcome='Computeren har meldt seneste forsøg gennemført.';
+    const migration=device.migration?`<form data-cancel-migration="${escape(device.device)}"><p>Computeren skifter til apps fra Appkataloget. Hvis skiftet gentagne gange fejler, kan du stoppe nye forsøg.</p><button id="stop-migration-${escape(device.device)}" type="submit" class="btn migration-retry-stop" aria-label="Stop genforsøg på ${escape(device.device)}">Stop genforsøg</button></form>`:'';
+    const reported=date(device.last_seen);
+    return `<article class="system-liste"><h4>${escape(device.device)}</h4><p>Installeret: ${installed||'Afventer computerens første status.'}</p>${orders.length?'<p>Bestilt: '+orders.join(' · ')+'</p>':''}${outcome?'<p>'+outcome+'</p>':''}${reported||result?.code?`<details id="pc-details-${escape(device.device)}"><summary id="pc-summary-${escape(device.device)}">Flere oplysninger</summary>${reported?'<p>Seneste kontakt: '+escape(reported)+'</p>':''}${result?.code?'<p>Fejlkode: '+escape(result.code)+'</p>':''}</details>`:''}${migration}</article>`;
   }
+  function render(){
+    const root=$('updates-content'), previous=$('update-release')?.value || '';
+    const focus=root.contains(document.activeElement)?document.activeElement.id:'';
+    const opened=[...root.querySelectorAll('details[open]')].map(d=>d.id);
+    const checked=new Set([...root.querySelectorAll('[name=device]:checked')].map(input=>input.value));
+    const bindings=new Map([...root.querySelectorAll('[data-bind]')].map(f=>[f.dataset.bind,f.elements.role.value]));
+    const releases=state.catalog.filter(r=>r.orderable===true && !r.rollback_required && r.role==='student');
+    const chosen=releases.find(r=>r.manifest_sha256===previous) || (releases.length===1 ? releases[0] : null);
+    if(previous && chosen?.manifest_sha256!==previous)checked.clear();
+    const label=r=>escape(names[r.component]||r.component)+' '+escape(r.version);
+    const releaseField=releases.length===1
+      ? `<input type="hidden" name="release" id="update-release" value="${escape(chosen.manifest_sha256)}"><p><b>Opdatering:</b> ${label(chosen)}</p>`
+      : `<label for="update-release">Hvad skal opdateres?</label> <select required name="release" id="update-release"><option value="">Vælg en opdatering</option>${releases.map(r=>`<option value="${escape(r.manifest_sha256)}"${r===chosen?' selected':''}>${label(r)}</option>`).join('')}</select>`;
+    const students=state.devices.filter(d=>d.role==='student');
+    const checks=students.filter(d=>eligible(d,chosen)).map(d=>`<label class="device-choice"><input type="checkbox" name="device" id="update-pc-${escape(d.device)}" value="${escape(d.device)}" ${checked.has(d.device)?'checked':''}> ${escape(d.device)}</label>`).join('');
+    const choices=chosen ? checks ? '<fieldset><legend>Vælg elevcomputere</legend>'+checks+'</fieldset>' : '<p>Ingen af de tilknyttede elevcomputere kan modtage denne opdatering.</p>' : '';
+    const form=releases.length && students.length ? `<form id="simple-order">${releaseField}${choices}<button class="btn primary primaer" id="send-computer-update" type="submit">Send opdatering</button></form>`
+      : students.length ? '<p>Ingen godkendte opdateringer er tilgængelige. Søg efter opdateringer igen senere.</p>' : '<p>Ingen elevcomputere er tilknyttet endnu.</p>';
+    const unbound=state.unbound_devices.map(d=>`<form data-bind="${escape(d)}"><label for="bind-role-${escape(d)}">${escape(d)}</label> <select id="bind-role-${escape(d)}" name="role" aria-label="Type for ${escape(d)}"><option value="student">Elevcomputer</option><option value="server">Hovedserver</option><option value="laser_station">Laserstation</option></select> <button id="bind-pc-${escape(d)}" class="btn sekundaer" type="submit">Tilknyt computer</button></form>`).join('');
+    const otherDevices=state.devices.filter(d=>d.role!=='student');
+    const stationRelease=state.catalog.find(r=>r.role==='laser_station' && r.platform==='windows-amd64' && !r.rollback_required);
+    const others=otherDevices.length||stationRelease?`<details id="other-device-status"><summary id="other-device-summary">Server og laserstationer</summary>${stationRelease?'<p>En separat laserstation opdateres på stationen med installationsfilen til version '+escape(stationRelease.version)+'.</p>':''}${otherDevices.map(deviceCard).join('')}</details>`:'';
+    const warnings=state.catalog_errors.map(e=>escape(names[e.component]||e.component||'Opdatering')+' · '+escape(e.code||'ukendt fejl')).join('<br>');
+    root.innerHTML=`<section class="system-liste"><h3>Send en opdatering</h3>${form}</section>${unbound?`<details id="unbound-computers"><summary id="unbound-summary">Tilknyt nye computere (${state.unbound_devices.length})</summary>${unbound}</details>`:''}${students.length?`<section><h3>Status på elevcomputerne</h3>${students.map(deviceCard).join('')}</section>`:''}${others}${warnings?`<details id="release-errors"><summary id="release-error-summary">Nogle opdateringer kunne ikke godkendes</summary><p>Søg igen, eller giv en IT-ansvarlig disse oplysninger.</p><p>${warnings}</p></details>`:''}`;
+    for(const f of root.querySelectorAll('[data-bind]'))if(bindings.has(f.dataset.bind))f.elements.role.value=bindings.get(f.dataset.bind);
+    for(const id of opened)if($(id))$(id).open=true;
+    sync();
+    if(focus){
+      const target=$(focus);
+      if(target && !target.disabled && target.type!=='hidden')target.focus({preventScroll:true});
+      else { $('updates-status').tabIndex=-1; $('updates-status').focus({preventScroll:true}); }
+    }
+  }
+  $('updates-content').addEventListener('change',event=>{
+    if(event.target.name==='release')render();
+    else if(event.target.name==='device')sync();
+  });
   async function refreshSource(){
     if(!active)return;const epoch=generation;
     try{
@@ -63,21 +102,23 @@
       if(!active||epoch!==generation)return;
       if(next.schema!==1||typeof next.enabled!=='boolean'||!['idle','refreshing','ready','failed'].includes(next.state))throw Error('unreadable_response');
       source=next;
-      const label={idle:'Afventer søgning',refreshing:'Søger efter opdateringer',ready:'Seneste søgning er gennemført',failed:'Seneste søgning mislykkedes'}[next.state];
-      $('source-status').textContent=next.enabled ? label+(next.code?' · fejlkode: '+next.code:'')+(next.last_attempt?' · seneste forsøg: '+next.last_attempt:'')+(next.last_success?' · seneste gennemførte søgning: '+next.last_success:' · ingen gennemført søgning endnu')+(next.active_sequence!=null?' · aktiv udgivelsesrevision: '+next.active_sequence:'')+(next.seen_sequence!=null?' · senest set revision: '+next.seen_sequence:'') : 'Automatisk søgning er ikke aktiveret.';
-    }catch(error){if(!active||epoch!==generation)return;source=null;$('source-status').textContent='Kildestatus kunne ikke hentes'+(error.status?' · fejl: '+error.message:'')+'.';}
+      const last=date(next.last_success);
+      const label={idle:'Der er endnu ikke søgt efter opdateringer.',refreshing:'Søger efter opdateringer …',ready:last?'Seneste søgning: '+last+'.':'Søgningen er gennemført.',failed:'Søgningen mislykkedes. Prøv igen, eller kontakt en IT-ansvarlig.'};
+      $('source-status').textContent=next.enabled ? label[next.state] : 'Automatisk søgning er slået fra.';
+    }catch(error){if(!active||epoch!==generation)return;source=null;$('source-status').textContent='Status for søgningen kunne ikke hentes.';}
     sync();
   }
-  async function refresh(preserveStatus=false){
+  async function refresh(manual=false){
     if(!active||busy)return;const epoch=generation;
     try{
       const next=await request('/api/admin/updates');
       if(!active||epoch!==generation)return;
       if(next.schema!==1||!Number.isSafeInteger(next.revision)||!Array.isArray(next.devices)||!Array.isArray(next.catalog)||!Array.isArray(next.catalog_errors)||!Array.isArray(next.unbound_devices))throw Error('unreadable_response');
-      state=next;stale=false;render();
-      if(pending&&!busy)$('updates-status').textContent=unknownResult;
-      else if(!pending && !preserveStatus)$('updates-status').textContent='Status hentet. Installation vises ud fra computerens egen rapport.';
-    }catch(error){if(!active||epoch!==generation)return;stale=true;$('updates-status').textContent=error.status===401?'Log ind igen for at se opdateringer.':'Status kunne ikke hentes. Prøv igen. '+(error.status?'Fejl: '+error.message:'');sync();}
+      const changed=JSON.stringify(next)!==JSON.stringify(state);
+      state=next;stale=false;if(changed)render();else sync();
+      if(pending && !busy && $('updates-status').textContent!==unknownResult)$('updates-status').textContent=unknownResult;
+      $('updates-read-status').textContent=manual?'Status hentet.':'';
+    }catch(error){if(!active||epoch!==generation)return;stale=true;$('updates-read-status').textContent=error.status===401?'Log ind igen for at se opdateringer.':'Status kunne ikke hentes. Tjek forbindelsen og prøv igen.';sync();}
   }
   async function send(command){
     if(!active||busy)return;busy=true;pending=command;persist();sync();
@@ -85,13 +126,21 @@
       const receipt=await request(command.path,command.body);
       const isSource=command.path==='/api/admin/updates/refresh';
       if(receipt.command_id!==command.body.command_id||receipt.schema!==1||(isSource?receipt.accepted!==true:!Number.isSafeInteger(receipt.revision)))throw Error('unreadable_response');
-      pending=null;persist();stale=true;$('updates-status').textContent=command.path.endsWith('/cancel-migration')?'Genforsøg er stoppet på serveren. En igangværende installation kan stadig blive afsluttet. Hent computerens status, før du bestiller igen.':isSource?'Søgningen er bestilt. Se kildestatus for resultatet.':'Bestillingen er gemt på serveren. Computeren skal stadig modtage og rapportere den.';
+      pending=null;persist();stale=true;$('updates-status').textContent=command.path.endsWith('/cancel-migration')?'Genforsøg er stoppet på serveren. En igangværende installation kan stadig blive afsluttet. Hent computerens status, før du bestiller igen.':isSource?'Søgningen er bestilt.':command.path.endsWith('/bind')?'Computeren er tilknyttet.':'Bestillingen er gemt. Afventer svar fra '+computerCount(command.body.devices.length)+'.';
     }catch(error){
-      if(error.status>=400&&error.status<500&&error.status!==401){pending=null;persist();stale=true;$('updates-status').textContent=error.message==='update_revision_conflict'?'Bestillingen er ændret af en anden. Hent den nye status og prøv igen.':error.message==='migration_not_pending'?'Overgangen er allerede afsluttet eller stoppet. Hent den nye status.':'Anmodningen blev afvist: '+error.message+'. Hent status og prøv igen.';}
+      if(error.status>=400&&error.status<500&&error.status!==401){pending=null;persist();stale=true;$('updates-status').textContent=({
+        update_revision_conflict:'Bestillingen er ændret. Tjek den nye status, og vælg igen.',
+        migration_not_pending:'Skiftet til Appkataloget er allerede afsluttet eller stoppet.',
+        updater_bridge_required:'Opdatér først opdateringstjenesten på de valgte computere.',
+        legacy_core_baseline_required:'Elevsystemet skal først opdateres på de valgte computere. Kontakt en IT-ansvarlig.',
+        legacy_scratch_suppressed:'Brug Appkataloget til Scratch på disse computere.',
+        migration_pending_apps:'Der er appbestillinger i gang. Vent, til computerne har svaret.',
+        migration_in_progress:'Computeren er allerede ved at skifte til apps fra Appkataloget.'
+      }[error.message] || 'Opdateringen blev afvist. Tjek de valgte computere, eller kontakt en IT-ansvarlig.');}
       else $('updates-status').textContent=unknownResult;
     }finally{busy=false;sync();}
     if(pending&&active)$('updates-retry-request').focus();
-    if(!pending){await refresh(true);await refreshSource();if(command.path.endsWith('/cancel-migration')){$('updates-status').tabIndex=-1;$('updates-status').focus();}}
+    if(!pending){await refresh();await refreshSource();if(active && document.activeElement===document.body){$('updates-status').tabIndex=-1;$('updates-status').focus({preventScroll:true});}}
   }
   $('updates-content').addEventListener('submit',event=>{
     event.preventDefault();if(busy||pending||stale||!state)return;
@@ -107,15 +156,15 @@
       void send({path:'/api/admin/updates/bind',body:{command_id:crypto.randomUUID(),expected_revision:state.revision,device:form.dataset.bind,role,platform}});return;
     }
     if(form.id!=='simple-order')return;
-    const release=state.catalog.find(r=>r.manifest_sha256===form.elements.release.value&&r.orderable===true&&!r.rollback_required);
+    const release=state.catalog.find(r=>r.manifest_sha256===form.elements.release.value&&r.orderable===true&&!r.rollback_required&&r.role==='student');
     const devices=[...form.querySelectorAll('[name=device]:checked')].map(x=>x.value);
     if(!release||!devices.length){$('updates-status').textContent='Vælg en udgivelse og mindst én computer.';return;}
     if(devices.some(name=>{const d=state.devices.find(x=>x.device===name);return !d||d.role!==release.role||d.platform!==release.platform;})){$('updates-status').textContent='Udgivelsen passer ikke til alle valgte computere. Vælg computere med samme rolle og platform.';return;}
     void send({path:'/api/admin/updates',body:{command_id:crypto.randomUUID(),expected_revision:state.revision,devices,component:release.component,manifest_sha256:release.manifest_sha256,rollback_manifest_sha256:null}});
   });
-  $('updates-refresh').addEventListener('click',()=>{void refresh();void refreshSource();});
+  $('updates-refresh').addEventListener('click',()=>{void refresh(true);void refreshSource();});
   $('source-refresh').addEventListener('click',()=>{if(!busy&&!pending&&source?.enabled)void send({path:'/api/admin/updates/refresh',body:{command_id:crypto.randomUUID()}});});
   $('updates-retry-request').addEventListener('click',()=>{if(pending)void send(pending);});
   async function poll(epoch){await Promise.all([refresh(),refreshSource()]);if(active&&epoch===generation)timer=setTimeout(()=>void poll(epoch),15000);}
-  window.UpdateAdmin={start(){window.ServerUpdate?.start();if(active)return;active=true;generation++;void poll(generation);sync();},stop(){window.ServerUpdate?.stop();active=false;generation++;clearTimeout(timer);sync();}};
+  window.UpdateAdmin={start(){window.ServerUpdate?.start();if(active)return;active=true;generation++;if(pending)$('updates-status').textContent=unknownResult;void poll(generation);sync();},stop(){window.ServerUpdate?.stop();active=false;generation++;clearTimeout(timer);sync();}};
 })();
