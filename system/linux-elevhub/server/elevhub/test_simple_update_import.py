@@ -173,6 +173,41 @@ class ImportTests(ImportFixture, unittest.TestCase):
         self.assertTrue(self.importer.refresh(), self.importer.status())
         self.assertEqual(self.current(), published)
 
+    def test_committed_app_index_survives_exit_at_the_end_of_publication(self):
+        self.config['source']['app_releases'] = True
+        self.importer = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
+        self.addCleanup(self.importer.stop)
+        baseline = self.independent_baseline()
+        app_hash = self.independent_app(baseline)
+        publish = self.importer._publish
+
+        def exit_after_publication(*args):
+            publish(*args)
+            raise SystemExit(75)
+
+        with patch.object(self.importer, '_publish', side_effect=exit_after_publication), self.assertRaises(SystemExit):
+            self.importer.refresh()
+        latest = self.current()
+        self.assertIn(app_hash, latest['catalog'].decode())
+        self.responses[imp.APP_RELEASES_URL] = OSError('synthetic app channel outage')
+        restarted = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
+        self.addCleanup(restarted.stop)
+        self.assertTrue(restarted.refresh())
+        self.assertEqual(self.current(), latest)
+
+    def test_app_publication_waits_while_native_installation_is_uncommitted(self):
+        self.config['source']['app_releases'] = True
+        self.importer = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
+        self.addCleanup(self.importer.stop)
+        baseline = self.independent_baseline()
+        self.independent_app(baseline)
+        with patch.object(imp, 'windows_installer_running', return_value=True), patch.object(self.importer.stop_event, 'wait', return_value=False):
+            self.assertFalse(self.importer.refresh())
+            self.assertFalse(self.service.catalog_path.exists())
+        with patch.object(imp, 'windows_installer_running', return_value=False):
+            self.assertTrue(self.importer.refresh())
+            self.assertEqual(len(self.service.app_admin.overview()['catalog']), 1)
+
     def test_independent_app_rejects_changes_to_core_package_index(self):
         self.config['source']['app_releases'] = True
         self.importer = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)

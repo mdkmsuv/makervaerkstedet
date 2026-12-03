@@ -101,6 +101,26 @@ def apt_packages(stage, files):
     return result
 
 
+def windows_installer_running():
+    """Defer app activation until the native installer can no longer roll back."""
+    if os.name != 'nt':
+        return False
+    import ctypes
+    program = plain(Path(os.environ['ProgramFiles']) / 'ElevhubServer')
+    key = hashlib.sha256(str(program).casefold().encode('utf-8')).hexdigest()[:20]
+    name = 'Global\\Makervaerkstedet.Install.server.' + key
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenMutexW.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_wchar_p]
+    kernel.OpenMutexW.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.OpenMutexW(0x00100000, False, name)  # SYNCHRONIZE
+    if handle:
+        kernel.CloseHandle(handle)
+        return True
+    # ACCESS_DENIED also indicates that the privileged installer owns the name.
+    return ctypes.get_last_error() != 2
+
+
 class UpdateImporter:
     def __init__(self, service, *, opener=open_github, feed_verifier=None, publication_hook=None):
         self.service, self.opener, self.feed_verifier = service, opener, feed_verifier
@@ -127,9 +147,11 @@ class UpdateImporter:
                 INSERT OR IGNORE INTO import_state VALUES(1,0,NULL,0,'idle',NULL,NULL,NULL);
                 CREATE TABLE IF NOT EXISTS import_commands(id TEXT PRIMARY KEY, receipt TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS app_import_state(
-                    id INTEGER PRIMARY KEY CHECK(id=1), seen_sequence INTEGER NOT NULL, seen_hash TEXT,
-                    base_hash TEXT, active_manifest TEXT, active_index TEXT);
-                INSERT OR IGNORE INTO app_import_state VALUES(1,0,NULL,NULL,NULL,NULL);
+                    id INTEGER PRIMARY KEY CHECK(id=1), seen_sequence INTEGER NOT NULL, seen_hash TEXT);
+                INSERT OR IGNORE INTO app_import_state(id,seen_sequence,seen_hash) VALUES(1,0,NULL);
+                CREATE TABLE IF NOT EXISTS app_publications(
+                    base_hash TEXT NOT NULL, manifest TEXT NOT NULL, index_hash TEXT NOT NULL,
+                    PRIMARY KEY(base_hash,manifest));
             ''')
         self._recover_publication()
 
@@ -466,22 +488,29 @@ class UpdateImporter:
             target = candidate / name
             target.parent.mkdir(parents=True, exist_ok=True)
             os.link(stage / name, target)
-        return candidate, combined, [entry for entry in descriptors if entry['component'] != 'app-catalog'] + records, manifest_path
+        return candidate, combined, [entry for entry in descriptors if entry['component'] != 'app-catalog'] + records, records[0]['manifest']
 
     def _app_snapshot_still_active(self, base_hash):
-        with self.service.transaction() as db:
-            app = db.execute('SELECT base_hash,active_manifest,active_index FROM app_import_state').fetchone()
-        if app['base_hash'] != base_hash:
-            return False
         try:
             active = strict_json(plain(self.service.catalog_path).read_bytes())
-            return (any(record['manifest'] == 'public-apt-cache/' + app['active_manifest'] for record in active['catalog'])
-                    and sha(plain(self.service.cache / 'InRelease')) == app['active_index'])
+            if active['descriptor_sha256'] != base_hash:
+                return False
+            manifest = next((record['manifest'] for record in active['catalog'] if record['component'] == 'app-catalog'), None)
+            with self.service.transaction() as db:
+                app = db.execute('SELECT index_hash FROM app_publications WHERE base_hash=? AND manifest=?',
+                                 (base_hash, manifest)).fetchone()
+            return app is not None and sha(plain(self.service.cache / 'InRelease')) == app['index_hash']
         except (OSError, ValueError, KeyError, TypeError):
             return False
 
     def refresh(self):
-        if not self.enabled or not self.run_lock.acquire(blocking=False):
+        if not self.enabled:
+            return False
+        if self.app_releases and windows_installer_running():
+            if not self.stop_event.wait(5):
+                self.wake.set()
+            return False
+        if not self.run_lock.acquire(blocking=False):
             return False
         try:
             with self.service.transaction() as db:
@@ -514,19 +543,19 @@ class UpdateImporter:
                 app_published = False
                 if app is not None:
                     combined_stage, app_files, app_descriptors, manifest = app
+                    # The journalled catalog selects the active view. Save its index
+                    # binding before publication so a restart never loses a committed view.
+                    with self.service.transaction() as db:
+                        db.execute('INSERT OR REPLACE INTO app_publications VALUES(?,?,?)',
+                                   (feed['_descriptor_sha256'], manifest, app_files['InRelease']['sha256']))
                     try:
                         self._publish(combined_stage, app_files, app_descriptors, feed)
                     except (ValueError, OSError) as error:
                         LOG.warning('Independent app publication skipped (%s)', getattr(error, 'code', type(error).__name__))
                     else:
-                        with self.service.transaction() as db:
-                            db.execute('UPDATE app_import_state SET base_hash=?,active_manifest=?,active_index=? WHERE id=1',
-                                       (feed['_descriptor_sha256'], manifest, app_files['InRelease']['sha256']))
                         app_published = True
                 if not app_published and not (self.app_releases and self._app_snapshot_still_active(feed['_descriptor_sha256'])):
                     self._publish(stage, files, descriptors, feed)
-                    with self.service.transaction() as db:
-                        db.execute('UPDATE app_import_state SET base_hash=NULL,active_manifest=NULL,active_index=NULL WHERE id=1')
             with self.service.transaction() as db:
                 db.execute("UPDATE import_state SET state='ready',active_sequence=?,last_success=?,code=NULL", (feed['sequence'], self.service.clock().isoformat()))
             return True

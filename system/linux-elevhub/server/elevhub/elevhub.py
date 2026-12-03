@@ -1096,9 +1096,9 @@ def run(args):
             from app_admin import AppAdmin
             service.app_admin = AppAdmin(service)
             service.app_admin.catalog_observer = tilstand.include_app_descriptors
-            service.app_admin.overview()
             if service.config.get('source') is not None:
                 simple_runner = service.source_worker = UpdateImporter(service)
+            service.app_admin.overview()
         laerer.navn, laerer.tilstand, laerer.kode, laerer.apps, laerer.pause = 'laerer', tilstand, kode, konf['apps'], pause
         laerer.enheder = enheder
         laerer.update_administration = UpdateAdministration(args.data)
