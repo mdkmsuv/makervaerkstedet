@@ -6,10 +6,10 @@
 <div id="app-shell" class="shell">
 <nav class="side" id="nav" aria-label="Sektioner" hidden>
   <a href="#forside" data-v="forside">Forside</a>
-  <a href="#opdateringer" data-v="opdateringer">Opdateringer</a>
   <a href="#computere" data-v="computere">Computere</a>
-  <a href="#apps" data-v="apps">Apps og internet</a>
+  <a href="#apps" data-v="apps">Elevernes adgang</a>
   <a href="#printere" data-v="printere">3D-printere</a>
+  <a href="#opdateringer" data-v="opdateringer">Opdateringer</a>
   <a href="#skoleprofil" data-v="skoleprofil">Skoleprofil</a>
   <div class="side-foot">Udviklet af Mathias Kusk Damgaard<br><a href="/om">Open source og kreditering</a></div>
 </nav>
@@ -17,34 +17,157 @@
 <p id="status" class="small muted" role="status" aria-live="polite">Kontrollerer login …</p><p id="error" class="error" role="alert"></p>
 <section id="help" class="help" hidden aria-labelledby="help-title"><h2 id="help-title">Sådan bruger du lærerpanelet</h2><ol>
 <li><b>Opdatér værkstedet</b><span>Åbn Opdateringer. Vælg elevcomputere, apps eller server og køer.</span></li>
-<li><b>Styr adgangen i timen</b><span>Åbn Apps og internet for at vælge de værksteder, eleverne må bruge.</span></li>
+<li><b>Styr adgangen i timen</b><span>Åbn Elevernes adgang for at vælge de værksteder, eleverne må bruge.</span></li>
 <li><b>Se print og laserjob</b><span>Åbn maskinadministrationen fra forsiden for at følge opgaverne.</span></li></ol></section>
 <section id="login" class="panel login-panel" hidden aria-labelledby="login-title"><p class="eyebrow">Kun for lærere</p><h1 id="login-title">Log ind</h1><form id="login-form"><input class="sr-only" type="text" name="username" autocomplete="username" value="Lærer" readonly tabindex="-1" aria-hidden="true"><label for="password">Lærerkode</label><input id="password" type="password" autocomplete="current-password" required maxlength="1024"><button id="login-submit" class="btn primary" type="submit">Log ind</button></form></section>
 <section id="setup" class="panel login-panel" hidden><h1>Vælg lærerkode</h1><form id="setup-form"><label for="setup-code">Lærerkode</label><input id="setup-code" type="password" autocomplete="new-password" required><label for="setup-confirm">Gentag lærerkode</label><input id="setup-confirm" type="password" autocomplete="new-password" required><button class="btn primary" type="submit">Gem lærerkode</button></form></section>
 <div id="panel" hidden>
 <div class="view" data-view="forside">
-<section id="overview-hero" class="hero"><span class="mark" aria-hidden="true">✓</span><div><p id="overview-date" class="eyebrow"></p><h1>Overblik over værkstedet</h1><p id="overview-lead" class="hero-sub">Henter registrerede computere …</p></div></section>
+<h1 class="home-title">Administrér værkstedet</h1>
 <p id="server-update-overview" class="note" hidden><span id="server-update-summary" role="status" aria-atomic="true"></span> <a href="#serveropdatering">Se server- og køstatus</a></p>
-<section class="quick" aria-label="Hurtige handlinger"><div><p class="eyebrow">Computere</p><p id="quick-computers" class="state">Afventer status</p><div class="row"><a class="btn" href="#computere">Se computerne</a></div></div><div><p class="eyebrow">Maskiner</p><p class="state">Printere, laser og opgaver</p><div class="row"><a class="btn" href="/makerspace">Åbn maskinadministration</a></div></div><div><p class="eyebrow">Opdateringer</p><p class="state">Computere, apps og server</p><div class="row"><a class="btn" href="#opdateringer">Se opdateringer</a></div></div></section>
-<section class="panel" aria-labelledby="room-title"><div class="panel-head"><h2 id="room-title">Computerne i lokalet</h2><span class="small muted">Registrerede elevcomputere · klik for detaljer</span></div><div id="room" class="room"></div><div class="legend"><span><i class="dot ok"></i>Online</span><span><i class="dot"></i>Slukket eller uden forbindelse</span><span><i class="dot crit"></i>Kræver kontrol af IT</span></div></section>
+<div class="home-sections">
+  <section class="home-section home-section-daily" aria-labelledby="daily-title">
+    <h2 id="daily-title">I undervisningen</h2>
+    <ul class="home-actions">
+      <li><a href="#apps"><strong>Styr elevernes adgang</strong><span>Værksteder, internet og skærmpause</span></a></li>
+      <li><a href="#computere"><strong>Se elevcomputerne</strong><span id="home-computers">Henter forbindelsesstatus …</span></a></li>
+      <li><a href="/makerspace"><strong>Se maskiner og opgaver</strong><span>Print, laser og manuelle stationer</span></a></li>
+      <li><a href="#printadgang"><strong>Styr printadgang</strong><span>Giv en elevcomputer printadgang igen</span></a></li>
+    </ul>
+  </section>
+  <section class="home-section" aria-labelledby="maintenance-title">
+    <h2 id="maintenance-title">Opdatering og opsætning</h2>
+    <ul class="home-actions">
+      <li><a href="#opdateringer"><strong>Opdatér elevcomputerne</strong><span>Elevsystem og opdateringstjeneste</span></a></li>
+      <li><a href="#katalog"><strong>Installér og opdatér apps</strong><span>Vælg, hvilke apps elevcomputerne skal have</span></a></li>
+      <li><a href="#serveropdatering"><strong>Opdatér server og køer</strong><span>Hovedserver, printkø og laserkø</span></a></li>
+      <li><a href="#skoleprofil"><strong>Redigér skoleprofilen</strong><span>Skolens navn, logo og udseende</span></a></li>
+    </ul>
+  </section>
 </div>
-<div class="view" data-view="apps" hidden><div class="view-head"><div><h1>Apps og internet</h1><p class="lead muted">Vælg, hvad eleverne må bruge i timen.</p></div></div><section class="panel"><h2>Værksteder og internet</h2><p>Eleverne skal gemme deres arbejde, før et værksted lukkes.</p><div id="apps-list"></div></section><section class="panel"><h2>Skærmpause</h2><p id="pause-state"></p><label for="pause-message">Besked til eleverne</label><input id="pause-message" maxlength="200"><div class="row"><button id="pause-start" class="btn" type="button">Start skærmpause</button><button id="pause-end" class="btn" type="button">Afslut skærmpause</button></div></section></div>
-<div class="view" data-view="computere" hidden><div class="view-head"><div><h1>Computere</h1><p class="lead muted">Se, hvilke elevcomputere der har forbindelse til serveren.</p></div><div class="acts"><a class="btn" href="#opdateringer">Opdatér computere</a></div></div><div id="computer-list" class="pcs"></div></div>
-<div class="view" data-view="printere" hidden><div class="view-head"><div><h1>3D-printere</h1><p class="lead muted">Aktuelle observationer fra maskinadministrationen.</p></div><div class="acts"><a class="btn primary" href="/makerspace">Maskiner, workflows og opgaver</a></div></div><section class="panel"><div class="panel-head"><h2>Printerstatus</h2><span id="printer-count" class="small muted"></span></div><div id="printer-summary"></div><p class="small muted spaced">Godkendelser, fysisk kontrol og manuel maskinfrigivelse sker fortsat i maskinadministrationen.</p></section></div>
-<div class="view" data-view="skoleprofil" hidden>      <section id="school-profile-admin" class="system-overblik" aria-labelledby="profile-title">
-        <div class="system-overblik-top"><div><p class="eyebrow">SKOLENS UDSEENDE</p><h2 id="profile-title">Skoleprofil</h2></div><button id="profile-refresh" class="sekundaer" type="button">Indlæs gemt profil</button></div>
-        <p>Vælg skolens navn, PNG-logo, temafarve og skrifttype. Skrifttypen gælder brugerfladen. Elevernes tegninger og projekter beholder deres egne skrifter.</p>
-        <p id="profile-legacy" class="admin-notice" hidden>Der bruges en tidligere skoleprofil. Den beholdes, indtil du gemmer denne formular. De tidligere profilfiler bevares.</p>
-        <div class="profile-layout"><form id="school-profile-form">
-          <label for="profile-name">Skolens navn</label><input id="profile-name" type="text" maxlength="120" required autocomplete="organization">
-          <label for="profile-logo">Skolens logo (PNG)</label><input id="profile-logo" type="file" accept="image/png,.png" aria-describedby="profile-logo-info"><p id="profile-logo-info" class="profile-help">PNG · højst 2 MB og 2048 × 2048 pixels. Gennemsigtig baggrund understøttes.</p>
-          <button id="profile-remove-logo" class="sekundaer" type="button">Fjern logo fra profilen</button>
-          <label for="profile-colour">Temafarve</label><div class="profile-colour-row"><input id="profile-colour" type="color" value="#c62b2f"><input id="profile-colour-text" type="text" value="#c62b2f" pattern="#[a-fA-F0-9]{6}" maxlength="7" required aria-label="Temafarve som farvekode" aria-describedby="profile-colour-help"></div><p id="profile-colour-help" class="profile-help">Farven bruges som accent. Knapper og tekst får en mørkere nuance, når det er nødvendigt for læsbarheden.</p>
-          <label for="profile-font">Skrifttype i brugerfladen</label><select id="profile-font"><option value="standard">Standard</option></select>
-          <div class="admin-actions"><button type="submit" class="primaer">Gem skoleprofil</button></div>
-        </form><aside><h3>Forhåndsvisning</h3><div id="profile-preview" class="profile-preview"><img id="profile-preview-logo" alt="Skolens logo i forhåndsvisningen" hidden><strong id="profile-preview-name">Skolens navn</strong><p>Makerværkstedet · Vælg et værksted</p><span id="profile-preview-button">Åbn værksted</span></div><p class="profile-help">Eksempel på navn, logo, farve og skrifttype. Gem for at bruge valgene på skolen.</p></aside></div>
-        <p id="profile-status" role="status" aria-live="polite">Henter skoleprofil …</p><button id="profile-retry" type="button" class="sekundaer" hidden>Afklar samme gemning</button>
-      </section>
+</div>
+<div class="view" data-view="apps" hidden>
+<div class="view-head"><h1>Elevernes adgang</h1></div>
+<section class="panel lesson-pause" aria-labelledby="pause-heading">
+  <h2 id="pause-heading">Skærmpause</h2>
+  <p id="pause-state" role="status">Henter status for skærmpausen …</p>
+  <label class="field" id="pause-message-field" for="pause-message">Besked til eleverne (valgfri)
+    <input id="pause-message" type="text" maxlength="200">
+  </label>
+  <button id="pause-toggle" class="btn primary" type="button" disabled>Start skærmpause</button>
+  <p id="pause-error" class="error" role="alert"></p>
+</section>
+<section class="panel" aria-labelledby="pupil-access-heading">
+  <div class="panel-head"><h2 id="pupil-access-heading">Værksteder og internet</h2><div class="acts"><a href="#katalog">Installér og opdatér apps</a></div></div>
+  <p>Bed eleverne gemme deres arbejde, før du lukker et værksted.</p>
+  <p id="lesson-access-status" role="status"></p>
+  <div id="apps-list">
+    <div id="other-apps-list"></div>
+    <article id="tegnprint-card" class="lesson-mode" hidden>
+      <h3 id="tegnprint-heading">Tegn og print</h3>
+      <div class="tegnprint-modes" role="group" aria-labelledby="tegnprint-heading">
+        <button class="btn" type="button" data-tegnprint-mode="lukket" aria-pressed="false" disabled>Lukket</button>
+        <button class="btn" type="button" data-tegnprint-mode="akvarium" aria-pressed="false" disabled>Fyld akvariet</button>
+        <button class="btn" type="button" data-tegnprint-mode="fri" aria-pressed="false" disabled>Fri tegning</button>
+      </div>
+      <p id="tegnprint-status" class="small muted" role="status" aria-atomic="true"></p>
+      <p id="tegnprint-error" class="small error" role="alert"></p>
+    </article>
+  </div>
+</section>
+</div>
+<div class="view" data-view="computere" hidden>
+  <div class="view-head"><h1>Computere</h1><div class="acts"><a class="btn" href="#opdateringer">Opdatér computere</a></div></div>
+  <section class="panel computer-overview" aria-label="Computeroversigt">
+    <div class="list-filters">
+      <div class="field">
+        <label for="computer-search">Find computer</label>
+        <input id="computer-search" type="search" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="computer-connection">Forbindelse</label>
+        <select id="computer-connection">
+          <option value="all">Vis alle</option>
+          <option value="online">Med forbindelse</option>
+          <option value="offline">Uden forbindelse</option>
+        </select>
+      </div>
+    </div>
+    <p id="computer-result" class="muted" role="status">Henter forbindelsesstatus …</p>
+    <ul id="computer-list" class="computer-list"></ul>
+  </section>
+</div>
+<div class="view" data-view="printere" hidden>
+  <div class="view-head">
+    <h1 id="printers-heading" tabindex="-1">3D-printere</h1>
+    <div class="acts">
+      <a id="print-queue-link" class="btn primary" hidden>Åbn printkøen</a>
+      <a class="btn" href="/makerspace">Se maskiner og opgaver</a>
+    </div>
+  </div>
+  <p id="print-queue-link-status" class="small muted" role="status">Henter link til printkøen …</p>
+  <div class="print-overview">
+    <section class="panel" aria-labelledby="printer-status-heading">
+      <div class="panel-head"><h2 id="printer-status-heading" tabindex="-1">Printerstatus</h2><span id="printer-count" class="small muted"></span></div>
+      <div id="printer-summary"></div>
+    </section>
+    <section class="panel" aria-labelledby="print-blocks-heading">
+      <h2 id="print-blocks-heading" tabindex="-1">Printadgang</h2>
+      <p class="small muted">Ophæv en midlertidig blokering for en elevcomputer her.</p>
+      <p id="print-blocks-status" role="status">Henter elevernes printadgang …</p>
+      <p id="print-blocks-error" class="small error" role="alert" hidden></p>
+      <div id="print-blocks-list"></div>
+    </section>
+  </div>
+  <p><a href="#serveropdatering">Opdatér server og køer</a></p>
+</div>
+<div class="view" data-view="skoleprofil" hidden>
+  <section id="school-profile-admin" class="system-overblik" aria-labelledby="profile-title">
+    <h1 id="profile-title">Skoleprofil</h1>
+    <p id="profile-legacy" class="admin-notice" hidden>En tidligere skoleprofil er i brug. Når du gemmer her, anvendes den nye profil.</p>
+    <form id="school-profile-form">
+      <div class="profile-layout">
+        <div class="profile-fields">
+          <fieldset>
+            <legend>Navn og logo</legend>
+            <label for="profile-name">Skolens navn</label>
+            <input id="profile-name" type="text" maxlength="120" required autocomplete="organization">
+            <label for="profile-logo">Skolens logo</label>
+            <input id="profile-logo" type="file" accept="image/png,.png" aria-describedby="profile-logo-info">
+            <p id="profile-logo-info" class="profile-help">PNG · højst 2 MB og 2048 × 2048 pixels.</p>
+            <button id="profile-remove-logo" class="sekundaer" type="button" hidden>Fjern logo</button>
+          </fieldset>
+          <fieldset>
+            <legend>Farve og skrifttype</legend>
+            <label for="profile-colour">Temafarve</label>
+            <div class="profile-colour-row">
+              <input id="profile-colour" type="color" value="#c62b2f">
+              <input id="profile-colour-text" type="text" value="#c62b2f" pattern="#[a-fA-F0-9]{6}" maxlength="7" required aria-label="Temafarve som farvekode" aria-describedby="profile-colour-help">
+            </div>
+            <p id="profile-colour-help" class="profile-help">Vælg en farve, eller indtast en farvekode som #c62b2f.</p>
+            <label for="profile-font">Skrifttype i brugerfladen</label>
+            <select id="profile-font"><option value="standard">Standard</option></select>
+          </fieldset>
+        </div>
+        <aside aria-labelledby="profile-preview-title">
+          <h2 id="profile-preview-title">Forhåndsvisning</h2>
+          <div id="profile-preview" class="profile-preview">
+            <img id="profile-preview-logo" alt="Skolens logo i forhåndsvisningen" hidden>
+            <strong id="profile-preview-name">Skolens navn</strong>
+            <p>Makerværkstedet</p>
+            <span id="profile-preview-button">Åbn værksted</span>
+          </div>
+        </aside>
+      </div>
+      <p id="profile-draft-note" class="profile-draft-note" role="status" hidden>Ændringerne er ikke gemt.</p>
+      <p id="profile-status" role="status" aria-live="polite" tabindex="-1">Henter skoleprofil …</p>
+      <div class="admin-actions profile-actions">
+        <button id="profile-save" type="submit" class="primaer" disabled>Gem skoleprofil</button>
+        <button id="profile-refresh" class="sekundaer" type="button">Indlæs gemt profil</button>
+        <button id="profile-retry" type="button" class="sekundaer" hidden>Afklar samme gemning</button>
+      </div>
+    </form>
+  </section>
 </div>
 <div class="view" data-view="opdateringer" hidden>
 <div class="view-head"><h1 id="updates-heading" tabindex="-1">Opdateringer</h1></div>
@@ -62,9 +185,23 @@
 <section data-update-page="katalog" hidden id="app-catalog" class="panel system-overblik" aria-labelledby="apps-title">
         <div class="panel-head"><div><h2 id="apps-title">Apps på elevcomputerne</h2></div><button id="apps-refresh" class="sekundaer" type="button">Hent appstatus</button></div>
         <p>Vælg elevcomputere og derefter en app. Gemte projekter bevares, når en app fjernes.</p>
-        <p id="apps-status" role="status" aria-live="polite">Henter appstatus …</p>
-        <div id="apps-content"></div>
-        <button id="apps-retry" type="button" class="sekundaer" hidden>Tjek min bestilling</button>
+        <div class="app-order-feedback">
+          <p id="apps-status" role="status" tabindex="-1"></p>
+          <button id="apps-retry" type="button" class="sekundaer" hidden>Tjek min bestilling</button>
+        </div>
+        <p id="apps-read-status" class="small muted" role="status">Henter appstatus …</p>
+        <div id="apps-content">
+          <div id="app-targets"></div>
+          <div id="app-catalog-browse" hidden>
+            <div class="list-filters">
+              <div class="field"><label for="app-search">Find app</label><input id="app-search" type="search" autocomplete="off"></div>
+              <div class="field"><label for="app-filter">Vis apps</label><select id="app-filter"><option value="all">Alle apps</option><option value="updates">Kan opdateres</option></select></div>
+            </div>
+            <p id="app-filter-summary" class="muted" role="status"></p>
+            <div id="app-results"></div>
+          </div>
+          <div id="app-defaults-and-settings"></div>
+        </div>
       </section>
 <section data-update-page="serveropdatering" hidden id="server-update-card" class="panel system-overblik" aria-labelledby="server-update-title">
 <h2 id="server-update-title">Hovedserver og maskinkøer</h2>

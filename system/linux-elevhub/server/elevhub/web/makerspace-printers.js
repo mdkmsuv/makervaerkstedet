@@ -2,7 +2,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   let generation = 0, busy = false, active = true, available = false;
-  let pending = null, editVersion = null;
+  let pending = null, editVersion = null, editorOpener = null;
   const controllers = new Set();
   const requestId = () => crypto.randomUUID().replaceAll('-', '');
   const message = text => { if (active) $('printer-error').textContent = text || ''; };
@@ -82,7 +82,7 @@
       card.append(details);
       renderCertificateTrust(card, printer);
       const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'sekundaer';
-      edit.textContent = 'Redigér'; edit.addEventListener('click', () => editPrinter(printer)); card.append(edit); root.append(card);
+      edit.textContent = 'Redigér'; edit.addEventListener('click', () => editPrinter(printer, edit)); card.append(edit); root.append(card);
     });
     renderCertificateOperations(root, config.printers, config.certificate_operations);
     controls();
@@ -199,14 +199,30 @@
       .forEach(id => { $(id).value = ''; });
     clearCredential(); $('printer-enabled').checked = false; $('printer-enabled').disabled = true;
   }
-  function editPrinter(printer) {
+  function showEditor(title, opener = null) {
+    editorOpener = opener;
+    $('printer-editor-title').textContent = title;
+    $('printer-form').hidden = false;
+    $('printer-add').hidden = true;
+    $('printer-name').focus();
+  }
+  function closeEditor() {
+    const form = $('printer-form');
+    if (form.hidden) return;
+    const restoreFocus = document.activeElement === document.body || form.contains?.(document.activeElement);
+    form.hidden = true;
+    $('printer-add').hidden = false;
+    if (restoreFocus) (editorOpener?.isConnected && !editorOpener.disabled ? editorOpener : $('printer-add')).focus();
+    editorOpener = null;
+  }
+  function editPrinter(printer, opener) {
     if (!active || busy) return;
     if (pending) { message('Afklar først den sidste printerændring.'); return; }
     editVersion = printer.version;
     for (const name of ['id', 'name', 'location', 'model', 'host', 'serial']) $('printer-' + name).value = printer[name];
     $('printer-bed-type').value = printer.bed_type;
     $('printer-enabled').checked = printer.enabled === true; $('printer-enabled').disabled = false;
-    clearCredential(); message(''); $('printer-name').focus();
+    clearCredential(); message(''); showEditor('Redigér ' + printer.name, opener);
   }
   function params() {
     const result = {name: $('printer-name').value, location: $('printer-location').value,
@@ -238,7 +254,7 @@
       }
       // A confirmed write is never retried because its subsequent status read failed.
       pending = null;
-      if (!certificate && !probe && !certificateCancel && draft() === command.draft && !$('printer-access-code').value) reset();
+      if (!certificate && !probe && !certificateCancel && draft() === command.draft && !$('printer-access-code').value) { reset(); closeEditor(); }
       if (!await load()) message('Ændringen blev gemt, men printerlisten kunne ikke opdateres.');
     } catch (error) {
       if (error.stale || auth(error)) return;
@@ -266,7 +282,12 @@
     if (!active || busy) return; busy = true; controls();
     try { await load(); } finally { busy = false; controls(); }
   });
-  $('printer-cancel').addEventListener('click', () => { if (active && !busy && !pending) reset(); });
+  $('printer-add').addEventListener('click', () => {
+    if (active && !busy && !pending) { reset(); message(''); showEditor('Ny printer'); }
+  });
+  $('printer-cancel').addEventListener('click', () => {
+    if (active && !busy && !pending) { reset(); message(''); closeEditor(); }
+  });
   window.addEventListener('pagehide', suspend);
   window.addEventListener('pageshow', event => {
     // A suspended mutation may have committed; reload without replaying it or retaining its secret.

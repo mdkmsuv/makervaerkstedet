@@ -48,7 +48,7 @@ uden et installeret værksted. Et projekt til en fjernet app bevares;
 åbning kræver, at den passende app igen er installeret.
 
 **Installeret** og **åben i undervisningen** er forskellige tilstande.
-Appkataloget ændrer softwarebestanden. **Apps og internet** styrer
+Appkataloget ændrer softwarebestanden. **Elevernes adgang** styrer
 lærerens aktuelle adgang. En lukning afinstallerer intet. Ved tab af
 serverforbindelsen åbner de installerede lokale apps og Internet; en app
 med eksterne tjenester kan stadig kræve internet. Micro:bit har en lokal

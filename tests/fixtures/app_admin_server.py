@@ -28,6 +28,7 @@ try:
     registry.write_text(json.dumps(value));fixture.config['device_bindings']['pc2']={'role':'student','platform':'debian-amd64'}
     first=json.loads((fixture.root/'public-apt-cache/manifests'/(fixture.catalog_hash+'.json')).read_bytes())
     other=domain.descriptor('quiz',8802,project=False)
+    other.update(navn='Quiz', description='Spørgsmål til undervisningen')
     second=domain.envelope(other)['apps'][0];payload=b'synthetic app quiz'
     second['artifact'].update(size=len(payload),sha256=hashlib.sha256(payload).hexdigest())
     first['apps'].append(second);first['sequence']=2

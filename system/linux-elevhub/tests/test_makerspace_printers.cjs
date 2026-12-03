@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const SCRIPT = fs.readFileSync(path.join(__dirname, '..', 'server', 'elevhub', 'web', 'makerspace-printers.js'), 'utf8');
-const IDS = ['printer-status','printer-error','printers','printer-form','printer-refresh','printer-retry','printer-cancel','printer-save','printer-id','printer-name','printer-location','printer-model','printer-host','printer-serial','printer-access-code','printer-bed-type','printer-enabled'];
+const IDS = ['printer-status','printer-error','printers','printer-add','printer-editor-title','printer-form','printer-refresh','printer-retry','printer-cancel','printer-save','printer-id','printer-name','printer-location','printer-model','printer-host','printer-serial','printer-access-code','printer-bed-type','printer-enabled'];
 class E { constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.listeners={};this.value='';this.checked=false;this.disabled=false;this.hidden=false;this.textContent='';this.className='';this.type='';} append(...x){this.children.push(...x)} replaceChildren(...x){this.children=x} addEventListener(n,f){(this.listeners[n]??=[]).push(f)} dispatch(n){for(const f of this.listeners[n]??[])f({preventDefault(){}})} focus(){} }
 class D { constructor(){this.m=new Map()} getElementById(id){if(!this.m.has(id))this.m.set(id,new E());return this.m.get(id)} createElement(t){return new E(t)} }
 const BASE={id:'p1',version:4,name:'P1',location:'Rum',model:'P1S',host:'192.0.2.7',serial:'s1',enabled:false,bed_type:'Textured PEI Plate'};

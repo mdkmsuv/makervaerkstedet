@@ -114,7 +114,7 @@
   function renderJobs(config) {
     const root = $('print-workflow-jobs'); if (!root) return; root.replaceChildren();
     const jobs = Array.isArray(config?.workflow_jobs) ? config.workflow_jobs : [];
-    if (!jobs.length) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = 'Ingen workflow-opgaver.'; root.append(empty); return; }
+    if (!jobs.length) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = 'Ingen printopgaver med en arbejdsgang.'; root.append(empty); return; }
     jobs.forEach(job => {
       const card = document.createElement('article'); card.className = 'item';
       const heading = document.createElement('h3'); heading.textContent = job.filename || job.id; card.append(heading);
@@ -142,18 +142,18 @@
     const paused = queue?.id === 'print' ? queue.paused : null;
     const text = paused === true ? 'Serveren er under vedligeholdelse. Nye print kan afleveres, når køen åbner automatisk igen. Igangværende print fortsætter.' :
       paused === false ? 'Printkøen er åben. Print starter, når godkendelserne er på plads, og printerens plade er frigivet.' :
-      'Printkøens status er ukendt. Vælg “Opdatér printforløb” for at hente den igen.';
+      'Printkøens status er ukendt. Vælg “Hent printstatus” for at hente den igen.';
     if ($('print-queue-status')?.textContent !== text) setText('print-queue-status', text);
   }
   function render(data) {
     current = data; const config = data?.printer_administration;
     renderQueue(config);
     if (!config || config.status !== 'ok') { setText('print-workflow-status', config?.status === 'not_configured' ? 'Printeradministration er ikke konfigureret endnu.' : 'Printeradministration er midlertidigt utilgængelig.'); $('print-workflow-bindings')?.replaceChildren(); $('print-workflow-jobs')?.replaceChildren(); controls(); return; }
-    setText('print-workflow-status', 'Printer-workflows er opdateret.'); renderBindings(config, data); renderJobs(config); controls();
+    setText('print-workflow-status', 'Printstatus er opdateret.'); renderBindings(config, data); renderJobs(config); controls();
   }
   async function load() {
     try { render(await request('/api/makerspace/state')); return true; }
-    catch (error) { if (!error.stale && !auth(error)) { renderQueue(null); setText('print-workflow-status', 'Workflow-overblikket kunne ikke hentes.'); message(error.message); controls(); } return false; }
+    catch (error) { if (!error.stale && !auth(error)) { renderQueue(null); setText('print-workflow-status', 'Printstatus kunne ikke hentes.'); message(error.message); controls(); } return false; }
   }
   async function send(command) {
     if (!active || busy || (pending && pending !== command)) return;

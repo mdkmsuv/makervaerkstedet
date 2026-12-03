@@ -117,7 +117,7 @@ setImmediate(async () => {
   failState = true;
   await advanceTimers(30000);
   assert.match(document.getElementById('observed').children[0].children[2].textContent, /Gammel/);
-  assert.match(document.getElementById('status').textContent,/sidst kendt/,'failed polling must not leave healthy update status');
+  assert.match(document.getElementById('status').textContent,/senest kendte status/,'failed polling must not leave healthy update status');
   failState = false;
   await context.load();
   assert.match(document.getElementById('status').textContent,/opdateret/,'successful reconnect restores status');

@@ -231,7 +231,7 @@ Vælg computerne og brug installering, opdatering eller afinstallation.
 Gemte projekter og ventende afleveringer bevares ved fjernelse. **Apps til
 nye elevcomputere** ændrer kun standardsættet for nye enheder.
 
-**Apps og internet** styrer lærerens adgang til undervisningen. En
+**Elevernes adgang** styrer lærerens adgang til undervisningen. En
 lukning fjerner ingen software. Ved serverudfald er installerede lokale
 apps åbne; eksterne tjenester kræver stadig internet.
 

@@ -46,23 +46,13 @@ af hovedsystemet. Den færdige pakke skal passe til katalogets descriptor,
 kildecommit, hash og sekvens og eksisterende SDK-/kernekrav.
 Samme version må ikke genudgives med andre bytes.
 
-Med `simple_updates.source.app_releases` sat til `true` kan serveren
-desuden hente en særskilt offentlig udgivelse med et tag på formen
-`app-katalog-ÅÅÅÅMMDD.N`. Udgivelsen har sin egen signerede
-opdateringsbeskrivelse og APT-visning, der bygger på den almindelige
-udgivelses uændrede systempakker. Appudgivelsen medbringer kun de
-nye apppakker, det signerede appkatalog og APT-indekset. Importen
-afviser ændrede systemposter og bevarer den sidst importerede
-appvisning ved midlertidigt udfald, så længe systemgrundlaget passer.
-Windows-serverens installer aktiverer appimporten.
-
 Læreren vælger **Installér**, **Opdatér** eller **Afinstallér** i
 **Appkatalog**. Installeret og tilgængelig vises adskilt med den
 rapporterede tilstand pr. computer. Offline betyder afventende kontakt,
 og ukendt udfald afklares med samme bestillings-id.
 Gemte projekter og ventende afleveringer bevares ved afinstallation.
 
-Skolens appstandard gælder nye tilmeldte enheder. **Apps og internet**
+Skolens appstandard gælder nye tilmeldte enheder. **Elevernes adgang**
 åbner eller lukker undervisningsadgang; det installerer og fjerner
 ingen software. Eksisterende enheder på den gamle samlede kerne
 migreres med bevarelse af deres appbestand, efter bro-opdatereren er
