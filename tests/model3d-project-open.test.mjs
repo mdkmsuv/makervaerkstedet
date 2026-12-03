@@ -60,13 +60,16 @@ test('saved STL opens from real shelf into local 3D scene', {skip: !shelf, timeo
     await openFromShelf(page, 'VALID');
     await page.locator('#status').filter({hasText: /^Åbnet i /}).waitFor({timeout: 12000});
     const editor = page.frameLocator('iframe');
-    await editor.locator('#object-list button').waitFor();
+    await editor.locator('#object-list button').waitFor({state: 'attached'});
     await editor.locator('#download:enabled').waitFor();
     assert.equal(await editor.locator('#object-list button').count(), 1);
     await editor.locator('#project-classroom').fill('Testklasse');
     await editor.locator('#project-student').fill('Testelev');
     await editor.locator('#project-title').fill('STL-projekt');
     await editor.getByRole('button', {name: 'Start projekt', exact:true}).click();
+    await editor.locator('#show-parts').click();
+    const imported = editor.getByRole('button', {name: 'synthetic-tetrahedron', exact: true});
+    await imported.waitFor();
     assert.equal(await editor.locator('#object-list button').count(), 1, 'Session startup must preserve the imported STL');
     assert.match(await page.locator('iframe').getAttribute('src'), /127\.0\.0\.1:8798\/model3d\.html\?elevhub_import=1/);
     assert.equal(await page.locator('#retry').isVisible(), false);

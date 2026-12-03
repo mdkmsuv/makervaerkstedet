@@ -38,6 +38,70 @@ test('inside hole subtracts exact volume and binary STL is closed with correct o
   assert.equal(new DataView(stl).getUint32(80,true),result.merged.indices.length/3);
 });
 
+test('a drawn profile touching the axis revolves into a watertight solid', () => {
+  const profile = [[0, 0], [10, 0], [10, 15], [0, 15]];
+  const result = kernel.revolveProfile(profile);
+  const stl = exportBinaryStl({exportBlocked: false, merged: result});
+  assert.deepEqual(validateSTL(stl).size, [20, 20, 15]);
+  near(watertight(stl), Math.PI * 100 * 15, 4);
+});
+
+test('a profile away from the axis preserves the opening and can revolve part of a turn', () => {
+  const clockwise = [[4, 0], [4, 12], [10, 12], [10, 0]];
+  const full = kernel.revolveProfile(clockwise);
+  const partial = kernel.revolveProfile(clockwise, 180);
+  const fullSTL = exportBinaryStl({exportBlocked: false, merged: full});
+  const partialSTL = exportBinaryStl({exportBlocked: false, merged: partial});
+  assert.deepEqual(validateSTL(fullSTL).size, [20, 20, 12]);
+  near(watertight(fullSTL), Math.PI * (100 - 16) * 12, 3);
+  near(watertight(partialSTL), Math.PI * (100 - 16) * 6, 1.2);
+});
+
+test('revolving rejects a crossed axis, a flat profile and an invalid angle', () => {
+  const profile = [[0, 0], [10, 0], [10, 15], [0, 15]];
+  assert.throws(() => kernel.revolveProfile([[-1, 0], ...profile]), {code: 'profil_akse'});
+  assert.throws(() => kernel.revolveProfile([[1, 1], [2, 2], [3, 3]]), {code: 'profil_tom'});
+  assert.throws(() => kernel.revolveProfile(profile, 0), {code: 'profil_vinkel'});
+});
+
+test('a drawn outline keeps its planar size and becomes a closed solid of the chosen height', () => {
+  const outline = [[10, 5], [10, 19], [30, 19], [30, 5]];
+  const mesh = kernel.extrudeSketch(outline, 4.5);
+  const stl = exportBinaryStl({exportBlocked:false, merged:mesh});
+  assert.deepEqual(validateSTL(stl).size, [20, 14, 4.5]);
+  near(watertight(stl), 1260);
+  assert.equal(mesh.positions.filter((_, i) => i % 3 === 2).reduce((min, z) => Math.min(min, z), Infinity), 0);
+  assert.throws(() => kernel.extrudeSketch(outline, 0), {code:'skitse_hoejde'});
+  assert.throws(() => kernel.extrudeSketch([[1, 1], [2, 2], [3, 3]], 3), {code:'skitse_tom'});
+});
+
+test('an open stroke gets its own width, round ends and a watertight 3D body', () => {
+  const trace = [[10, 15], [20, 15], [30, 15]];
+  const mesh = kernel.extrudeSketch(trace, 5, {strokeWidth:4});
+  const stl = exportBinaryStl({exportBlocked:false, merged:mesh});
+  assert.deepEqual(validateSTL(stl).size, [24, 4, 5]);
+  // The straight part is 20 × 4 mm and the two semicircles make a 12-sided circle.
+  near(watertight(stl), 460, .01);
+  assert.throws(() => kernel.extrudeSketch(trace, 5, {strokeWidth:0}), {code:'skitse_bredde'});
+  assert.throws(() => kernel.extrudeSketch([[10, 15], [10, 15]], 5, {strokeWidth:4}), {code:'skitse_streg_tom'});
+});
+
+test('separate freehand strokes have no bridge between them', () => {
+  const traces = [[[10,10], [30,10]], [[10,20], [30,20]]];
+  const mesh = kernel.extrudeSketches(traces, 5, {strokeWidth:4});
+  const stl = exportBinaryStl({exportBlocked:false, merged:mesh});
+  assert.deepEqual(validateSTL(stl).size, [24,14,5]);
+  near(watertight(stl), 920, .02);
+});
+
+test('overlapping filled contours become one solid even when drawn in opposite directions', () => {
+  const profiles = [[[0,0], [10,0], [10,10], [0,10]], [[5,0], [5,10], [15,10], [15,0]]];
+  const mesh = kernel.extrudeSketches(profiles, 2);
+  const stl = exportBinaryStl({exportBlocked:false, merged:mesh});
+  assert.deepEqual(validateSTL(stl).size, [15,10,2]);
+  near(watertight(stl), 300);
+});
+
 test('overlapping solids are unioned, while a through hole cuts the exported merged mesh',()=>{
   const result=kernel.evaluateScene(scene([primitive('a'),primitive('b','box',{position:[5,0,5]})]));
   near(result.volume,1500);near(watertight(exportBinaryStl(result)),1500);
@@ -52,6 +116,17 @@ test('all five actual WASM primitives are closed, Z-up, finite and nonuniformly 
     assert.deepEqual(validateSTL(exportBinaryStl(result)).size,[12,8,6]);
     near(watertight(exportBinaryStl(result)),result.volume,0.001);
   }
+});
+
+test('only a cutter that crosses the side of its opening is reported as a notch', () => {
+  const box = primitive('box');
+  const cutter = primitive('hole', 'box', {mode: 'hole', size: [2, 2, 12], rotation: [90, 0, 0]});
+  const bore = kernel.evaluateScene(combined([box, cutter]));
+  assert.deepEqual(bore.edgeHoles, []);
+  near(bore.volume, 960);
+  const notch = kernel.evaluateScene(combined([box, {...cutter, position: [0, 0, 9.5]}]));
+  assert.deepEqual(notch.edgeHoles, ['hole']);
+  near(notch.volume, 970);
 });
 
 test('intrinsic XYZ degrees and centre position produce correct transformed bounds',()=>{

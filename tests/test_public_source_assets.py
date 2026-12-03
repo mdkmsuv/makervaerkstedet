@@ -1,4 +1,4 @@
-"""Regression coverage for the explicit public illustration allowlist."""
+"""Regression coverage for explicitly approved public illustrations and videos."""
 from __future__ import annotations
 
 import hashlib
@@ -10,6 +10,9 @@ import unittest
 from scripts import public_source
 from tests.test_public_source_export import _tree
 
+GUIDE_ASSETS = 'apps/3dprint/web/assets/model3d/guide-demo/'
+GUIDE_STEPS = {'bue-skilt': 2, 'drej-skaal': 2, 'frihaand-h': 2, 'navneskilt': 11, 'terning': 6, 'snemand': 8, 'spillebrik': 7}
+
 
 class PublicSourceAssetTests(unittest.TestCase):
     @classmethod
@@ -20,10 +23,15 @@ class PublicSourceAssetTests(unittest.TestCase):
         cls.by_path = {item["path"]: item for item in cls.items}
 
     def test_schema_pins_existing_non_logo_runtime_assets(self):
-        self.assertEqual(len(self.items), 28, 'New public assets require an explicit allowlist review')
+        self.assertEqual(len(self.items), 73, 'New public assets require an explicit allowlist review')
         required = {'system/linux-elevhub/server/elevhub/web/assets/workshop-' + name for name in (
             'folie-v2.webp', 'laser-v2.webp', '3d-v2.webp', 'scratch-v2.png',
             'microbit-v2.png', 'internet-v2.png')}
+        required.update('apps/3dprint/web/assets/model3d/' + name for name in (
+            'print-move-in.png', 'print-move-in-still.png', 'print-shrink.png', 'print-shrink-still.png'))
+        required.update(f'{GUIDE_ASSETS}{guide}/{step}-still.png'
+                        for guide, size in GUIDE_STEPS.items() for step in range(1, size + 1))
+        required.update(f'{GUIDE_ASSETS}print/{step}-still.png' for step in (1, 2))
         self.assertTrue(required <= set(self.by_path), required - set(self.by_path))
         self.assertEqual(len(self.by_path), len(self.items))
         explicit = set(self.policy["explicitFiles"])
@@ -44,6 +52,45 @@ class PublicSourceAssetTests(unittest.TestCase):
         self.assertTrue(set(self.by_path).issubset(collected))
         for path, expected in self.by_path.items():
             self.assertEqual(collected[path].sha256, expected["sha256"], path)
+
+    def test_only_the_exact_3d_guide_videos_are_approved(self):
+        expected = {f'{GUIDE_ASSETS}{guide}/{step}.webm'
+                    for guide, size in GUIDE_STEPS.items() for step in range(1, size + 1)}
+        expected.update(f'{GUIDE_ASSETS}print/{step}.webm' for step in (1, 2))
+        videos = public_source._public_video_map(self.policy)
+        self.assertEqual(set(videos), expected)
+        collected = {item.relative: item for item in public_source._collect(self.root, self.policy)}
+        self.assertTrue(expected.issubset(collected))
+        for path, digest in videos.items():
+            self.assertEqual(collected[path].sha256, digest, path)
+
+    def test_unreviewed_or_disguised_videos_do_not_enter_the_public_source(self):
+        item = self.policy['publicVideos'][0]
+        original = (self.root / item['path']).read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            root, policy = _tree(parent)
+            candidate = root / item['path']
+            candidate.parent.mkdir(parents=True)
+            candidate.write_bytes(original)
+            policy['explicitFiles'].append(item['path'])
+            with self.assertRaisesRegex(public_source.ExportError, 'publicVideos'):
+                public_source.audit(root, policy)
+            policy['publicVideos'] = [item]
+            result = public_source.export_source(root, policy, str(parent / 'good'))
+            self.assertEqual((Path(result['output']) / item['path']).read_bytes(), original)
+            candidate.write_bytes(original + b'changed')
+            with self.assertRaisesRegex(public_source.ExportError, 'publicVideos'):
+                public_source.audit(root, policy)
+            candidate.write_bytes(b'Not a video')
+            policy['publicVideos'] = [dict(item, sha256=hashlib.sha256(candidate.read_bytes()).hexdigest())]
+            with self.assertRaisesRegex(public_source.ExportError, 'WebM-format'):
+                public_source.audit(root, policy)
+            outside = 'system/web/assets/arbitrary.webm'
+            policy['explicitFiles'].append(outside)
+            policy['publicVideos'] = [dict(item, path=outside)]
+            with self.assertRaisesRegex(public_source.ExportError, 'publicVideos'):
+                public_source.audit(root, policy)
 
     def test_hash_pin_rejects_changed_image_before_export(self):
         item = self.items[0]

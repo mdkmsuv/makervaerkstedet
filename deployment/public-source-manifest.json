@@ -22,6 +22,7 @@
   ],
   "explicitFiles": [
     "apps/3dprint/README.md",
+    "apps/3dprint/web/assets/licenses/model3d/fflate-LICENSE.txt",
     "apps/folie/README.md",
     "apps/laser/README.md",
     "apps/lommeregner/README.md",
@@ -390,7 +391,112 @@
     "system/third_party/boxes.py/documentation/src/burn2.svg",
     "system/third_party/boxes.py/documentation/src/overcuts.svg",
     "system/third_party/boxes.py/tests/data/.gitkeep",
-    "sdk/README.md"
+    "sdk/README.md",
+    "apps/3dprint/web/assets/model3d/guide-demo/bue-skilt/1-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/bue-skilt/1.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/bue-skilt/2-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/bue-skilt/2.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/drej-skaal/1-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/drej-skaal/1.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/drej-skaal/2-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/drej-skaal/2.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/frihaand-h/1-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/frihaand-h/1.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/frihaand-h/2-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/frihaand-h/2.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/1-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/1.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/10-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/10.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/11-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/11.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/2-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/2.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/3-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/3.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/4-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/4.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/5-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/5.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/6-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/6.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/7-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/7.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/8-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/8.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/9-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/9.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/print/1-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/print/1.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/print/2-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/print/2.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/1-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/1.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/2-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/2.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/3-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/3.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/4-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/4.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/5-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/5.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/6-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/6.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/7-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/7.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/8-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/snemand/8.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/1-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/1.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/2-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/2.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/3-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/3.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/4-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/4.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/5-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/5.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/6-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/6.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/7-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/7.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/1-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/1.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/2-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/2.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/3-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/3.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/4-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/4.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/5-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/5.webm",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/6-still.png",
+    "apps/3dprint/web/assets/model3d/guide-demo/terning/6.webm",
+    "apps/3dprint/web/assets/licenses/model3d/AlfaSlabOne-OFL.txt",
+    "apps/3dprint/web/assets/licenses/model3d/Anton-OFL.txt",
+    "apps/3dprint/web/assets/licenses/model3d/ArchivoBlack-OFL.txt",
+    "apps/3dprint/web/assets/licenses/model3d/BreeSerif-OFL.txt",
+    "apps/3dprint/web/assets/licenses/model3d/Bungee-OFL.txt",
+    "apps/3dprint/web/assets/licenses/model3d/Kalam-OFL.txt",
+    "apps/3dprint/web/assets/licenses/model3d/Righteous-OFL.txt",
+    "apps/3dprint/web/assets/licenses/model3d/RubikMonoOne-OFL.txt",
+    "apps/3dprint/web/assets/licenses/model3d/SpaceMono-OFL.txt",
+    "apps/3dprint/web/assets/licenses/model3d/TitanOne-OFL.txt",
+    "apps/3dprint/web/assets/model3d/AlfaSlabOne-Regular.ttf",
+    "apps/3dprint/web/assets/model3d/Anton-Regular.ttf",
+    "apps/3dprint/web/assets/model3d/ArchivoBlack-Regular.ttf",
+    "apps/3dprint/web/assets/model3d/BreeSerif-Regular.ttf",
+    "apps/3dprint/web/assets/model3d/Bungee-Regular.ttf",
+    "apps/3dprint/web/assets/model3d/Kalam-Bold.ttf",
+    "apps/3dprint/web/assets/model3d/Righteous-Regular.ttf",
+    "apps/3dprint/web/assets/model3d/RubikMonoOne-Regular.ttf",
+    "apps/3dprint/web/assets/model3d/SpaceMono-Bold.ttf",
+    "apps/3dprint/web/assets/model3d/TitanOne-Regular.ttf",
+    "apps/3dprint/web/assets/model3d/print-move-in.png",
+    "apps/3dprint/web/assets/model3d/print-move-in-still.png",
+    "apps/3dprint/web/assets/model3d/print-shrink.png",
+    "apps/3dprint/web/assets/model3d/print-shrink-still.png",
+    "apps/3dprint/web/assets/model3d/form-thumbnails.png"
   ],
   "includeExtensions": [
     ".py",
@@ -842,6 +948,231 @@
       "path": "system/linux-elevhub/server/elevhub/web/assets/workshop-internet-v2.png",
       "sha256": "4427433bbcc921cd9863055280f433394d2f2ce9b86d3a97267ec13df81f69ab",
       "provenance": "CC-BY-4.0; imagegen-genereret i denne session til den fælles elevindgang; se WORKSHOP-IMAGES.md; Klostermarksskolen krediteres."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/bue-skilt/1-still.png",
+      "sha256": "a494877f75b99a5413e4c405989c2a2fbdcf259289fb27ae066d6f60bb947318",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/bue-skilt/2-still.png",
+      "sha256": "9129bc18d5d1eb3c0a7c881bcf0e0631a45f5bdee745cc1693f16aa25e27a11d",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/drej-skaal/1-still.png",
+      "sha256": "a4e9c7ce7dcded09248fba520035ecf976adfb6d624ee460ca8b1feea668c182",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/drej-skaal/2-still.png",
+      "sha256": "a763d70449e1493cea8f390b3b1632300f50ff1defa65ee46c3e3892a342bcd7",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/frihaand-h/1-still.png",
+      "sha256": "fece54e64a5df3bdce57138dfcac47a71e3e6165e3dd6979bbe547ee6bb21a5e",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/frihaand-h/2-still.png",
+      "sha256": "30e459c46da80a58f3b26ece5bb2c3b069627303c16fa9630eed06788639faf1",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/1-still.png",
+      "sha256": "9178a274d70e4c9c8b3eae5a22353bdd37adf74e3af52af00d74270d83aaffdf",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/10-still.png",
+      "sha256": "19d9b6bcf67adff19318512f5994af44ad739de8629dbbc16faa499ec8205770",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/11-still.png",
+      "sha256": "e31d2aa6e6f8116c3198dd5b0c04f5cc5d7aa06a128370a41be2a9c382815ca9",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/2-still.png",
+      "sha256": "f20aba999a05d0949a5ed61de8848dfab86ff2947ca944b58b0f91f707cb30c3",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/3-still.png",
+      "sha256": "7545b990d6adc1ec400506e9934c15e991650186996f8f26a4d3e4ddc1214566",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/4-still.png",
+      "sha256": "3c92424b03f9f791bd0614b0ff15e59d5cc0a52254c5356f5fb769a21d0c8595",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/5-still.png",
+      "sha256": "40b9cef7aaf1686d0e8a4b367527a28083569a083ed5df5345fd0a7c42bac0c5",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/6-still.png",
+      "sha256": "d3d70dc2b79a1830a7311516358b61b914d0716322687fe6ed830dddb412e688",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/7-still.png",
+      "sha256": "7ce95d181e49c09b8c309f5d01da81dae0ff34b3e60fd10d2b588377c7071c03",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/8-still.png",
+      "sha256": "2e0ed2fc13dde9f78acb871a05f1412d2223ef2e2e758d29ed7e7d537f34dc5a",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/9-still.png",
+      "sha256": "a6c701165d84036eb345005a93466808e8f1803e7da39c38530bf7640c636f44",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/print/1-still.png",
+      "sha256": "fb1e57700b72ceb32b662417f28f46544fe1b38bc6dfd122b36dbbb21ead4be6",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse af Tjek før print. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/print/2-still.png",
+      "sha256": "5493b078335fe29ee0b6a79ce5a15f6f0c794e9dbbf8ea443ad9376910fd40c3",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse af Tjek før print. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/1-still.png",
+      "sha256": "63296bd39295990f85e9f65957899fed495402ac8d586fff317b005cf25eb910",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/2-still.png",
+      "sha256": "b8beb709efcf2ecee9ef4cf291717902df410b5ddca7eec5fc80c4b000d65473",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/3-still.png",
+      "sha256": "4d1e6fd370497cd14497116bb7d83d9d2f581ab41ac33f0e744eec8e2bab27f6",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/4-still.png",
+      "sha256": "e0566619f229723d4e7772b521fbcbdc619193fab2bf194db2d70519466e77f2",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/5-still.png",
+      "sha256": "575aefc29642b09fc19dde2cab94e794e572010226dbb5c2e31422fd00e856b4",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/6-still.png",
+      "sha256": "90b80ea8b98e0b55676b11367adcb1f79bb316b1f274514c2753bdd9ef17028d",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/7-still.png",
+      "sha256": "e0491bf6f01d4dcd3157d66fe2f91c0cddd6cbad8bf334e420196a3f3e1bfce7",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/8-still.png",
+      "sha256": "c3f5554bb448b64cb6c4f47b53537ea3816cdf7d004a0c3bd9787ea3ec432bdc",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/1-still.png",
+      "sha256": "bb8689d0c351c88cbd0561cca60a48e68da00f2f726030a40ab7900526e1db0a",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/2-still.png",
+      "sha256": "fa63284b7d4146ab5f49d30947d15054a2bbe6f0ae0bd1da677fe1c88bf959eb",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/3-still.png",
+      "sha256": "71779ce27c749f21d60269c10e3399efa25660b327c6cd63741289ad2bff127c",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/4-still.png",
+      "sha256": "d7c644f6a6ee2331aabc6713398391254d10ab2e2f637ace5e0e4ac6b6e753cc",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/5-still.png",
+      "sha256": "3f0e66e79308e2e96dcffee4bb08148855ff495d3970c38f19607e7b3a19d1d4",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/6-still.png",
+      "sha256": "8327d10077a7b00f847ca68f13862a7daf0683403f6052b614e945ddcc817e77",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/7-still.png",
+      "sha256": "5119779ffe67f6e92e2946eb5017716772e2055b7d99086b2887f562ff46dbe4",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/1-still.png",
+      "sha256": "9178a274d70e4c9c8b3eae5a22353bdd37adf74e3af52af00d74270d83aaffdf",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/2-still.png",
+      "sha256": "00a29bbad04ac9fe3a7db36550b143b0cf8d945808f3e391c618cd23b5d2c57c",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/3-still.png",
+      "sha256": "ea11733b85f3913ba9ba9d27d6e1f44f3a7703a6313d1521b8d50e167e9cc9ec",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/4-still.png",
+      "sha256": "1f903e870da1ca1cae0c6ac77fbd96ee6a497a0b79a2583ca6b181b0d2433c6b",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/5-still.png",
+      "sha256": "932045f2e304646377060f84bef000f89014d02a0ecdfc14360d930eb37df6ed",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/6-still.png",
+      "sha256": "4506b87c3644d8167b3a60c00a4c4df03050435211f5d072a59d6b7bbf4720d8",
+      "provenance": "CC-BY-4.0; syntetisk optagelse af 3D-vaerkstedet. Kreditering: Makervaerkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/print-move-in.png",
+      "sha256": "d8f7cebb4343de6433d940a99b951fbf108de5dc6c8860c869ceb7ceca852b9b",
+      "provenance": "CC-BY-4.0; syntetisk illustration fra apps/3dprint/render-print-guides.py. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/print-move-in-still.png",
+      "sha256": "112be64de59a9e2f771dbc9b935f666ee758761d07c65ebefad51d3b7f9842a7",
+      "provenance": "CC-BY-4.0; syntetisk illustration fra apps/3dprint/render-print-guides.py. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/print-shrink.png",
+      "sha256": "726cde8734f120de00c421ad4ea693b5178ea1be01257e1ea8ef71cc7e96081c",
+      "provenance": "CC-BY-4.0; syntetisk illustration fra apps/3dprint/render-print-guides.py. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/print-shrink-still.png",
+      "sha256": "9c8190155561b13d7a8036e04d4a77370a4ba6b809e9c316810af31729ccd000",
+      "provenance": "CC-BY-4.0; syntetisk illustration fra apps/3dprint/render-print-guides.py. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/form-thumbnails.png",
+      "sha256": "2fd1a606d5a8c2f2b5cc0733860a37060a0c6d6208ec1c71dff5ca29ed8e3e2b",
+      "provenance": "CC-BY-4.0; miniaturer genereret fra værkstedets egne 3D-geometrier. Kreditering: Makerværkstedet og Klostermarksskolen."
     }
   ],
   "privacyRules": {
@@ -3269,6 +3600,26 @@
       {
         "sha256": "f096f25b45b2602dadcd12c5079da5d6e2efc5e6fefb30f89c3fe1a9069c5373",
         "reason": "Public upstream copyright, author or maintainer contact in retained third-party source/license notices; exact reviewed contact only."
+      },
+      {
+        "sha256": "2bd67f75fb2b1d674ae1e44071e856473f8040422f23db8f2ab8f72a574ee1b7",
+        "reason": "Public upstream font copyright or maintainer contact in a retained original SIL Open Font License notice."
+      },
+      {
+        "sha256": "510b1645e36293e13f14b24844b0c30873d7499b352b1f853864069041a2c24a",
+        "reason": "Public upstream font copyright or maintainer contact in a retained original SIL Open Font License notice."
+      },
+      {
+        "sha256": "75de6ed4cc0b4aa1f2806b6e4aaa0cd3e3073a92f5b8cbbb4a7374504dc8c554",
+        "reason": "Public upstream font copyright or maintainer contact in a retained original SIL Open Font License notice."
+      },
+      {
+        "sha256": "9b93a584b20c1afb7f436961d37c5faf7782135ecc5d7bada93f67a62b4ced00",
+        "reason": "Public upstream font copyright or maintainer contact in a retained original SIL Open Font License notice."
+      },
+      {
+        "sha256": "bfa87b3f11dd3b6eaba4f6b2c0f63ffa042b2d2dc6072be05128a9a53f6a70bd",
+        "reason": "Public upstream font copyright or maintainer contact in a retained original SIL Open Font License notice."
       }
     ]
   },
@@ -3302,6 +3653,258 @@
       "path": "system/linux-elevhub/server/elevhub/web/assets/Manrope.ttf",
       "sha256": "3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6",
       "provenance": "Copied from user-provided reference-kit ZIP; Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope), SIL Open Font License 1.1 retained in adjacent Manrope-OFL.txt; acquisition URL unknown."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/ArchivoBlack-Regular.ttf",
+      "sha256": "dd9a89a019b4849f66ab75455fe7bdf931311042cbb0f0f97acc061539703180",
+      "provenance": "Original static TrueType from Google Fonts revision 0f3edfe222bdb0b49ce0c631d677a83542ad6d5a; SIL Open Font License 1.1 in ArchivoBlack-OFL.txt."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/TitanOne-Regular.ttf",
+      "sha256": "563ff6de179bbd44bcd7d2a6c448d6dc3bf935834237cf1250e506e65cd86ff1",
+      "provenance": "Original static TrueType from Google Fonts revision 0f3edfe222bdb0b49ce0c631d677a83542ad6d5a; SIL Open Font License 1.1 in TitanOne-OFL.txt."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/Anton-Regular.ttf",
+      "sha256": "a4ba3a92350ebb031da0cb47630ac49eb265082ca1bc0450442f4a83ab947cab",
+      "provenance": "Original static TrueType from Google Fonts revision 0f3edfe222bdb0b49ce0c631d677a83542ad6d5a; SIL Open Font License 1.1 in Anton-OFL.txt."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/AlfaSlabOne-Regular.ttf",
+      "sha256": "28664afa698a3393bd5a29eec750230a0645c5301d62200e5f2d3a027fb2299d",
+      "provenance": "Original static TrueType from Google Fonts revision 0f3edfe222bdb0b49ce0c631d677a83542ad6d5a; SIL Open Font License 1.1 in AlfaSlabOne-OFL.txt."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/Bungee-Regular.ttf",
+      "sha256": "c4f5361ce120af3e6b9156d0bf379fa19cda2ea0cd18ac01fd99596c6bf66e3f",
+      "provenance": "Original static TrueType from Google Fonts revision 0f3edfe222bdb0b49ce0c631d677a83542ad6d5a; SIL Open Font License 1.1 in Bungee-OFL.txt."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/Righteous-Regular.ttf",
+      "sha256": "2ffb3fe5c27d7e6571210b800448c4e234e651b46c6b4426c1bb567e5341348a",
+      "provenance": "Original static TrueType from Google Fonts revision 0f3edfe222bdb0b49ce0c631d677a83542ad6d5a; SIL Open Font License 1.1 in Righteous-OFL.txt."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/BreeSerif-Regular.ttf",
+      "sha256": "fd080582d70112ef479ba4ddd72407f9a4fcbcec4caa7d29de259b13eeb5f431",
+      "provenance": "Original static TrueType from Google Fonts revision 0f3edfe222bdb0b49ce0c631d677a83542ad6d5a; SIL Open Font License 1.1 in BreeSerif-OFL.txt."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/Kalam-Bold.ttf",
+      "sha256": "2f6576601db015d4f6c08678120277fc8510b98c06e932ce7a6a9cbff4cbdded",
+      "provenance": "Original static TrueType from Google Fonts revision 0f3edfe222bdb0b49ce0c631d677a83542ad6d5a; SIL Open Font License 1.1 in Kalam-OFL.txt."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/SpaceMono-Bold.ttf",
+      "sha256": "405e73d41afb7e5906efce206a326af5c956f38e255f35421c260e861e599c59",
+      "provenance": "Original static TrueType from Google Fonts revision 0f3edfe222bdb0b49ce0c631d677a83542ad6d5a; SIL Open Font License 1.1 in SpaceMono-OFL.txt."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/RubikMonoOne-Regular.ttf",
+      "sha256": "b22624b6a36e543e942106edfccd198c50b57b65b924bfe02a6f0a5699429e6b",
+      "provenance": "Original static TrueType from Google Fonts revision 0f3edfe222bdb0b49ce0c631d677a83542ad6d5a; SIL Open Font License 1.1 in RubikMonoOne-OFL.txt."
+    }
+  ],
+  "publicVideos": [
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/bue-skilt/1.webm",
+      "sha256": "bbef2d3cafa8a84ba29be4b2ed8ef1c538192029b4febfc5217708c089f84dcd",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/bue-skilt/2.webm",
+      "sha256": "4bccd5a72f5a19c7cd7a4101b1cf893160a449d58513a470124f350ecd89ef1a",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/drej-skaal/1.webm",
+      "sha256": "045baf67bd3ed4a6b4c3858fea9d045f291c53dc60d67a5e6d656c7099c3af49",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/drej-skaal/2.webm",
+      "sha256": "ea23ef50916d94c09e3ba3fd73b91553cc5061b04153b90c3ec00869af8ab06d",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/frihaand-h/1.webm",
+      "sha256": "d8aa3c9017629983f22eeb578a777cdbabd9068b31e3dc331dcce61dadc67ef7",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/frihaand-h/2.webm",
+      "sha256": "b3db79a8097d4decef16ee370444fb80fbe43aca9d5db0f7263b75cb9359bee6",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/1.webm",
+      "sha256": "4b43ddc368037d4e7796908c7bbd850d1b36cbc81064fff2adf88f40f39ff5c8",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/10.webm",
+      "sha256": "811092a0ecdeb84aa407a1674a7e2c883b98cc2907364e39e7c68e0da7437cb9",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/11.webm",
+      "sha256": "bf90425ac8f94bcaaa89e24a0bb9c49dfc4521ba3110699925fed63337cb57ff",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/2.webm",
+      "sha256": "b82b73b671a16583fe67164d15d3c7879a19eb59ad521ad38e338f57f2458bd1",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/3.webm",
+      "sha256": "b32ca5dd9db3482be2e5553c6b2f618fb5384622a34e81033587e324b7fe0d92",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/4.webm",
+      "sha256": "60f81cccb0b539c2d73752bfb36b424b94621943005326aec75aee53cb418763",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/5.webm",
+      "sha256": "9ea3e6cb95b625820ff947aea0458af6c4d6008bdd650f7136f2d28007c8f328",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/6.webm",
+      "sha256": "8cef31f8a0345d3ca91f941dd485beb0c104ecbf67ef8377656ab921e6786547",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/7.webm",
+      "sha256": "035020e1b7a59f94be158e9dad34a07bb93ab272a0123a7c7ccc8236fac2c403",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/8.webm",
+      "sha256": "d86b5d2bb7494f9fff9071245d4296d84ca30706cc21fbcd3f4b62a37dae0e9a",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/navneskilt/9.webm",
+      "sha256": "4e1276cb946d228334dd047542520432bf70d9bdfedae569a723ed5c19cf3ded",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/print/1.webm",
+      "sha256": "e1af2b55ec745d300a8196290d4b341a1418e51fe8b4a8798bf0cb87a73e68d8",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse af Tjek før print. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/print/2.webm",
+      "sha256": "859c57ed370117d6a9ca28813078cacb80fa388204eb48589685b1684212b5e6",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse af Tjek før print. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/1.webm",
+      "sha256": "f22181cb142f21d53803a1592a8af9b09d83b9a2b9282aff662e717e8f6fb4f4",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/2.webm",
+      "sha256": "d96f56f82bc7cf7192819fc17fe1fb814a791bae3e94e6b24b59e8c9356675e8",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/3.webm",
+      "sha256": "0ec3b4f5baf3bad5ab5b5836d5d5d0a50f6a654f6e4dc193a74604d80b08347c",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/4.webm",
+      "sha256": "0880de4c874c27eeaed9f441abeff5403fa53433b26faf72888c79682b7ab262",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/5.webm",
+      "sha256": "8ce172b30ef64e3beada2927ac9a248d018e018d9d67018d82578d199d7b7ff0",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/6.webm",
+      "sha256": "26bb37d24bf8c04e434049ee4e15b294f86ea9dd487306829a21a4abc78707a5",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/7.webm",
+      "sha256": "64127c2b4fd8c857b7b8c0d2256c321b08657d40a43da3ad05608fdfe9f49a8c",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/snemand/8.webm",
+      "sha256": "b12bc9fa6831037cc19e0b3116a051bb3cf1f103309146008462e046873626eb",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/1.webm",
+      "sha256": "adc1914fbe467106ca28bf33ea3a22a4e95726ae9616fad1a6e59a177e661748",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/2.webm",
+      "sha256": "77f5c97ab6ba37649aefdfe72adbaf224103b1111f7de26bc7112733e2fcd889",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/3.webm",
+      "sha256": "21b5d1cb20893b87a04fd5c866aa12e861c72c8edbd9f51b33ab2545d349916c",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/4.webm",
+      "sha256": "678565ab9e8ea6b2547b729e72ec654916984bbfd05e06cf29741a0912653489",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/5.webm",
+      "sha256": "5565aae09edc889adcb390d1a2dfb505ea1596ad4f863a16563f3ab2bbf72adc",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/6.webm",
+      "sha256": "46eac36089540087c4b5a3cccd7eb3b2f4b0e8cca39468584022f07babee301f",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/spillebrik/7.webm",
+      "sha256": "1026c9d6169b2b05fc553d7398ef9ab3d363cd1347439c284d50e96c0c953b50",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/1.webm",
+      "sha256": "c5a43938ffc8e6da3ce61e7642999a5ef0fd1d2cb2aaa5b40156528420b9ff08",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/2.webm",
+      "sha256": "fc994b000114bb1576bad34a2aaad933b6d81616722e9f49c1bf8513f32cac39",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/3.webm",
+      "sha256": "bf5c619f04488c6c2bbbfd6cea3a4bb2ad30346d6216bb2fbf63eb210b69add8",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/4.webm",
+      "sha256": "27a42a151fa73feb883a608e4bed42e3232382b1d1ab25e010d2fe922b83da93",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/5.webm",
+      "sha256": "00f31cb8649a6f0afc7dacd022527be44c8bd597549383129da317174d4285f2",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
+    },
+    {
+      "path": "apps/3dprint/web/assets/model3d/guide-demo/terning/6.webm",
+      "sha256": "da99580ed8695aea6e668f420fd4045703ffffa8d1bf95e656d9d59d114985d9",
+      "provenance": "CC-BY-4.0; syntetisk skærmoptagelse fra 3D-værkstedet. Kreditering: Makerværkstedet og Klostermarksskolen."
     }
   ]
 }

@@ -49,6 +49,11 @@ PINNED_PUBLIC_KEYS = {
     "makervaerkstedet.gpg": "5b9ee5f0ca01ff2d52c311e99f71b6eefd69ed8d9149ef7cef5d80cf89a27f1f",
 }
 PINNED_BINARIES = {**SOURCE_ARCHIVES, **PINNED_PUBLIC_KEYS}
+PUBLIC_BINARY_EXTENSIONS = {'.png', '.webp', '.webm', '.ttf'}
+GUIDE_VIDEO_PATH = re.compile(
+    r'apps/3dprint/web/assets/model3d/guide-demo/'
+    r'(?:(?:navneskilt|terning|snemand|spillebrik)/[1-9][0-9]?|(?:print|drej-skaal|bue-skilt|frihaand-h)/[12])\.webm'
+)
 PRIVATE_PEM = re.compile(
     rb"-----BEGIN (?:RSA |EC |DSA |ENCRYPTED |OPENSSH )?PRIVATE KEY-----[\r\n]+"
     rb"[A-Za-z0-9+/=\r\n: ,.-]{32,}"
@@ -380,7 +385,7 @@ def _is_excluded(relative: str, policy: dict) -> bool:
     return False
 
 
-def _read_source(path: Path, limit: int, public_image_sha256: str | None = None) -> tuple[int, str, bytes]:
+def _read_source(path: Path, limit: int, public_binary_sha256: str | None = None) -> tuple[int, str, bytes]:
     info = _lstat_checked(path, reject_hardlink=True)
     if not stat.S_ISREG(info.st_mode):
         raise ExportError(f"Kildeelementet er ikke en almindelig fil: {path}")
@@ -403,25 +408,29 @@ def _read_source(path: Path, limit: int, public_image_sha256: str | None = None)
     except OSError as error:
         raise ExportError(f"Kilde kan ikke læses: {path}") from error
     data = b"".join(chunks)
-    if path.suffix.lower()=='.ttf':
-        if (public_image_sha256 is None or digest.hexdigest()!=public_image_sha256 or
+    suffix = path.suffix.lower()
+    if suffix=='.ttf':
+        if (public_binary_sha256 is None or digest.hexdigest()!=public_binary_sha256 or
                 data[:4] not in (b'\x00\x01\x00\x00',b'OTTO',b'true',b'ttcf')):
             raise ExportError(f'Fonten mangler en verificeret publicFonts-pin: {path}')
-    is_public_image = False
-    if path.suffix.lower() in {'.png', '.webp', '.jpg', '.jpeg', '.gif', '.ico'}:
-        if public_image_sha256 is None or digest.hexdigest() != public_image_sha256:
+    if suffix in {'.png', '.webp', '.jpg', '.jpeg', '.gif', '.ico'}:
+        if public_binary_sha256 is None or digest.hexdigest() != public_binary_sha256:
             raise ExportError(f'Billedet mangler en godkendt publicImages-kontrolsum: {path}')
-        png = path.suffix.lower() == '.png' and data.startswith(b'\x89PNG\r\n\x1a\n') and data[12:16] == b'IHDR'
-        webp = (path.suffix.lower() == '.webp' and data[:4] == b'RIFF'
+        png = suffix == '.png' and data.startswith(b'\x89PNG\r\n\x1a\n') and data[12:16] == b'IHDR'
+        webp = (suffix == '.webp' and data[:4] == b'RIFF'
                 and data[8:12] == b'WEBP' and len(data) >= 12
                 and int.from_bytes(data[4:8], 'little') == len(data) - 8)
         if not (png or webp):
             raise ExportError(f'Godkendt illustration har ugyldigt PNG/WebP-format: {path}')
-        is_public_image = True
+    if suffix == '.webm':
+        if public_binary_sha256 is None or digest.hexdigest() != public_binary_sha256:
+            raise ExportError(f'Videoen mangler en godkendt publicVideos-kontrolsum: {path}')
+        if not (data.startswith(b'\x1aE\xdf\xa3') and b'\x42\x82\x84webm' in data[4:64]):
+            raise ExportError(f'Godkendt guidevideo har ugyldigt WebM-format: {path}')
     is_source_archive = path.name in PINNED_BINARIES
     if is_source_archive and digest.hexdigest() != PINNED_BINARIES[path.name]:
         raise ExportError(f'Original kildearkiv matcher ikke den verificerede Debian-pin: {path}')
-    if path.suffix.lower()!='.ttf' and not is_source_archive and not is_public_image:
+    if suffix not in PUBLIC_BINARY_EXTENSIONS and not is_source_archive:
         try: _decode_text(data)
         except ExportError as error: raise ExportError(f'Ukendt binær kildefil er ikke tilladt: {path}') from error
     return total, digest.hexdigest(), data
@@ -492,7 +501,7 @@ def _check_public_branding(relative: str, data: bytes) -> None:
 
 
 def _check_content(path: Path, data: bytes, policy: dict | None = None, *, relative: str | None = None) -> None:
-    if path.suffix.lower() in {'.png','.webp','.ttf'} or path.name in PINNED_BINARIES:
+    if path.suffix.lower() in PUBLIC_BINARY_EXTENSIONS or path.name in PINNED_BINARIES:
         return  # Only immutable, hash-pinned public artwork/source inputs.
     findings=privacy_findings(relative or path.name,data,policy)
     if findings:
@@ -549,11 +558,32 @@ def _public_font_map(policy: dict) -> dict[str,str]:
     return result
 
 
+def _public_video_map(policy: dict) -> dict[str, str]:
+    videos = policy.get('publicVideos', [])
+    if not isinstance(videos, list) or len(videos) > 64:
+        raise ExportError('publicVideos skal være en afgrænset liste.')
+    explicit = _explicit_set(policy)
+    result = {}
+    for item in videos:
+        if not isinstance(item, dict) or set(item) != {'path', 'sha256', 'provenance'}:
+            raise ExportError('Ugyldig publicVideos-post.')
+        path = _relative(item['path'], field='videosti')
+        digest, provenance = item['sha256'], item['provenance']
+        if path not in explicit or path in result or not GUIDE_VIDEO_PATH.fullmatch(path):
+            raise ExportError(f'publicVideos tillader kun eksplicit valgte 3D-guidevideoer: {path}')
+        if (not isinstance(digest, str) or not re.fullmatch(r'[a-f0-9]{64}', digest)
+                or not isinstance(provenance, str) or not 1 <= len(provenance) <= 1024 or not provenance.strip()):
+            raise ExportError(f'publicVideos mangler kontrolsum eller provenance: {path}')
+        result[path] = digest
+    return result
+
+
 def _collect(root: Path, policy: dict, *, content_checks: bool = True) -> list[SourceFile]:
     root = root.resolve()
     explicit = _explicit_set(policy)
     public_images = _public_image_map(policy)
     public_fonts = _public_font_map(policy)
+    public_videos = _public_video_map(policy)
     include_ext = {str(value).lower() for value in policy["includeExtensions"]}
     include_names = {str(value) for value in policy.get("includeNames", [])}
     limits = policy.get("limits", {})
@@ -566,7 +596,8 @@ def _collect(root: Path, policy: dict, *, content_checks: bool = True) -> list[S
         if relative in files:
             return
         _check_parent_chain(path, root)
-        size, digest, data = _read_source(path, max_file, public_images.get(relative) or public_fonts.get(relative))
+        pin = public_images.get(relative) or public_fonts.get(relative) or public_videos.get(relative)
+        size, digest, data = _read_source(path, max_file, pin)
         if content_checks: _check_content(path, data,policy,relative=relative)
         mode = stat.S_IMODE(path.lstat().st_mode)
         files[relative] = SourceFile(relative, path, size, digest, mode)
@@ -764,8 +795,8 @@ def _write_receipt(stage: Path, value: dict) -> None:
 def _copy_checked(item: SourceFile, stage: Path, limit: int) -> None:
     # Re-read and hash the source after preflight. A concurrent source edit is
     # an audit failure, never a reason to publish mixed source generations.
-    image_pin = item.sha256 if item.path.suffix.lower() in {'.png', '.webp','.ttf'} else None
-    size, digest, _ = _read_source(item.path, limit, image_pin)
+    binary_pin = item.sha256 if item.path.suffix.lower() in PUBLIC_BINARY_EXTENSIONS else None
+    size, digest, _ = _read_source(item.path, limit, binary_pin)
     if size != item.size or digest != item.sha256:
         raise ExportError(f"Kilden ændrede sig efter preflight: {item.relative}")
     destination = stage / Path(item.relative)
@@ -791,7 +822,7 @@ def _copy_checked(item: SourceFile, stage: Path, limit: int) -> None:
         os.chmod(destination, item.mode)
     except OSError as error:
         raise ExportError(f"Filrettigheder kunne ikke bevares: {item.relative}") from error
-    _, copied_digest, _ = _read_source(destination, limit, image_pin)
+    _, copied_digest, _ = _read_source(destination, limit, binary_pin)
     if copied_digest != item.sha256:
         raise ExportError(f"Hashkontrollen fejlede efter kopiering: {item.relative}")
 
@@ -931,7 +962,7 @@ def privacy_report(root: Path, policy: dict) -> dict:
     files=_collect(root,policy,content_checks=False)
     findings=[]
     for item in files:
-        if item.path.suffix.lower() in {'.png','.webp','.ttf'} or item.path.name in PINNED_BINARIES: continue
+        if item.path.suffix.lower() in PUBLIC_BINARY_EXTENSIONS or item.path.name in PINNED_BINARIES: continue
         findings.extend(privacy_findings(item.relative,item.path.read_bytes(),policy))
     return {'schemaVersion':1,'selectedFiles':len(files),'findings':findings,'clean':not findings}
 
@@ -1026,12 +1057,15 @@ def audit_repository(root: Path, policy: dict) -> dict:
     if MANIFEST_NAME in names: _check_generated_manifest(root/MANIFEST_NAME,policy)
     images=_public_image_map(policy)
     fonts=_public_font_map(policy)
+    videos=_public_video_map(policy)
     for name,data in index:
         if name==MANIFEST_NAME: _check_generated_manifest(root/name,policy,data)
         elif Path(name).suffix.lower() in {'.png','.webp'}:
             if hashlib.sha256(data).hexdigest()!=images.get(name): raise ExportError('Git-indeksets illustration matcher ikke public pin.')
         elif Path(name).suffix.lower()=='.ttf':
             if hashlib.sha256(data).hexdigest()!=fonts.get(name): raise ExportError('Git-indeksets font matcher ikke public pin.')
+        elif Path(name).suffix.lower()=='.webm':
+            if hashlib.sha256(data).hexdigest()!=videos.get(name): raise ExportError('Git-indeksets guidevideo matcher ikke public pin.')
         elif Path(name).name in PINNED_BINARIES:
             if hashlib.sha256(data).hexdigest()!=PINNED_BINARIES[Path(name).name]: raise ExportError('Git-indeksets kildearkiv matcher ikke public pin.')
         else: _check_content(Path(name),data,policy,relative=name)
