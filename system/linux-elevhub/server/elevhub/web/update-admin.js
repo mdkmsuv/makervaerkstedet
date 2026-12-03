@@ -56,7 +56,10 @@
     if(result?.state==='succeeded') outcome='Computeren har meldt seneste forsøg gennemført.';
     const migration=device.migration?`<form data-cancel-migration="${escape(device.device)}"><p>Computeren skifter til apps fra Appkataloget. Hvis skiftet gentagne gange fejler, kan du stoppe nye forsøg.</p><button id="stop-migration-${escape(device.device)}" type="submit" class="btn migration-retry-stop" aria-label="Stop genforsøg på ${escape(device.device)}">Stop genforsøg</button></form>`:'';
     const reported=date(device.last_seen);
-    return `<article class="system-liste"><h4>${escape(device.device)}</h4><p>Installeret: ${installed||'Afventer computerens første status.'}</p>${orders.length?'<p>Bestilt: '+orders.join(' · ')+'</p>':''}${outcome?'<p>'+outcome+'</p>':''}${reported||result?.code?`<details id="pc-details-${escape(device.device)}"><summary id="pc-summary-${escape(device.device)}">Flere oplysninger</summary>${reported?'<p>Seneste kontakt: '+escape(reported)+'</p>':''}${result?.code?'<p>Fejlkode: '+escape(result.code)+'</p>':''}</details>`:''}${migration}</article>`;
+    const versionStatus=installed ? 'Installeret: '+installed
+      : device.last_seen ? 'Computeren har sendt status uden versionsoplysninger.'
+      : 'Afventer første status.'+(device.role==='student'?' Tænd computeren, og forbind den til skolens netværk.':'');
+    return `<article class="system-liste"><h4>${escape(device.device)}</h4><p>${versionStatus}</p>${orders.length?'<p>Bestilt: '+orders.join(' · ')+'</p>':''}${outcome?'<p>'+outcome+'</p>':''}${reported||result?.code?`<details id="pc-details-${escape(device.device)}"><summary id="pc-summary-${escape(device.device)}">Flere oplysninger</summary>${reported?'<p>Seneste kontakt: '+escape(reported)+'</p>':''}${result?.code?'<p>Fejlkode: '+escape(result.code)+'</p>':''}</details>`:''}${migration}</article>`;
   }
   function render(){
     const root=$('updates-content'), previous=$('update-release')?.value || '';

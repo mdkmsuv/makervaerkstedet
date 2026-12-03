@@ -105,6 +105,22 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       assert.equal(sent.length,0,'Opening status must not order or install anything');
       if(process.env.ELEVHUB_TEST_OUTPUT){fs.mkdirSync(process.env.ELEVHUB_TEST_OUTPUT,{recursive:true});await page.screenshot({path:path.join(process.env.ELEVHUB_TEST_OUTPUT,'updates-current.png')});}
     });
+    await check('First contact and a report without versions have distinct guidance',async()=>{
+      const snapshot=await fixture();
+      try{
+        const student=snapshot.state.devices[0];
+        student.installed=[];
+        student.last_seen=null;
+        await snapshot.start();
+        const card=snapshot.page.locator('#updates-content article').filter({has:snapshot.page.getByRole('heading',{name:student.device,exact:true})});
+        assert.match(await card.innerText(),/Afventer første status.+Tænd computeren/);
+        student.last_seen='2026-11-14T08:00:00Z';
+        await snapshot.refresh();
+        assert.match(await card.innerText(),/sendt status uden versionsoplysninger/);
+        assert.doesNotMatch(await card.innerText(),/Afventer første status/);
+        assert.equal(snapshot.sent.length,0);
+      }finally{await snapshot.context.close();}
+    });
     await check('Windows requires signed role installers; rollback catalog entries are not offered',async()=>{
       assert.equal(await page.locator('select[name=release]').count(),0,'One release needs no dropdown');
       assert.equal(await page.locator('[name=release]').inputValue(),hashes.student);
@@ -112,6 +128,7 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       assert.equal(await page.locator('[name=device][value="laser-01"]').count(),0);
       await page.locator('#other-device-summary').click();
       assert.match(await page.locator('#other-device-status').innerText(),/laserstation opdateres på stationen/);
+      assert.doesNotMatch(await page.locator('#other-device-status').innerText(),/Tænd computeren/);
       assert.equal(sent.length,0);
     });
     await check('Order binds exact catalog hash, revision and selected device; desired is not installed',async()=>{
