@@ -4,6 +4,10 @@
 <a class="skip" href="#main">Gå til indhold</a>
 <header class="top"><div class="top-in"><span class="public-mark brand-mark" aria-hidden="true"></span><div class="brand"><span data-school-name>Makerværkstedet</span><b>Makerværkstedet · Lærerpanel</b></div><div class="top-right"><span id="updated-time" class="small muted when"></span><button id="help-toggle" class="btn sm primary" type="button" aria-expanded="false">Hjælp</button><button id="refresh" class="btn sm" type="button" hidden>Hent ny status</button><button id="logout" class="btn sm ghost" type="button" hidden>Log ud</button></div></div></header>
 <div id="app-shell" class="shell">
+<div id="section-navigation" hidden>
+<button id="menu-toggle" class="btn menu-toggle" type="button" aria-label="Menu" aria-describedby="menu-section" aria-controls="nav" aria-expanded="false" hidden>
+  <span>Menu</span><span id="menu-section">Forside</span>
+</button>
 <nav class="side" id="nav" aria-label="Sektioner" hidden>
   <a href="#forside" data-v="forside">Forside</a>
   <a href="#computere" data-v="computere">Computere</a>
@@ -13,6 +17,7 @@
   <a href="#skoleprofil" data-v="skoleprofil">Skoleprofil</a>
   <div class="side-foot">Udviklet af Mathias Kusk Damgaard<br><a href="/om">Open source og kreditering</a></div>
 </nav>
+</div>
 <main id="main" tabindex="-1">
 <p id="status" class="small muted" role="status" aria-live="polite">Kontrollerer login …</p><p id="error" class="error" role="alert"></p>
 <section id="help" class="help" hidden aria-labelledby="help-title"><h2 id="help-title">Sådan bruger du lærerpanelet</h2><ol>

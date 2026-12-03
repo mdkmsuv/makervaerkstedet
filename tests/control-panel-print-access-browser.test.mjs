@@ -148,6 +148,7 @@ test('the control panel opens the protected print queue even when printer status
     assert.equal(await page.getByRole('region',{name:'Printadgang',exact:true}).isVisible(),true);
     await page.goBack();
     await page.waitForFunction(()=>document.activeElement?.textContent?.includes('Styr printadgang'));
+    await page.getByRole('button', {name:'Menu',exact:true}).press('Enter');
     await page.getByRole('link', {name: '3D-printere', exact: true}).click();
     const queueLink = page.getByRole('link', {name: 'Åbn printkøen'});
     await queueLink.waitFor({timeout: 2500});

@@ -6,7 +6,8 @@
   let computers=null, computerAppNames=new Map();
   const computerOrder=new Intl.Collator('da-DK',{numeric:true});
   let lessonChange=null, lessonRevision=0, lessonKey;
-  let homeRoute=null;
+  let homeRoute=null, mobileMenuOpen=false;
+  const compactMenu=matchMedia('(max-width: 820px)');
   let pause=null, pauseSaving=false, pauseTarget=null, pauseRevision=0;
   let accessRevision = 0, opening = false;
   const tegnprintModes = {lukket:'Lukket', akvarium:'Fyld akvariet', fri:'Fri tegning'};
@@ -22,6 +23,13 @@
       if (!r.ok) { const e = new Error(typeof d.error === 'string' ? d.error : 'Serveren kunne ikke udføre handlingen.'); e.status = r.status; throw e; }
       return d;
     } finally { clearTimeout(timeout); }
+  }
+  function syncMenu() {
+    const mobile=compactMenu.matches;
+    $('section-navigation').hidden=!active;
+    $('menu-toggle').hidden=!active||!mobile;
+    $('menu-toggle').setAttribute('aria-expanded',String(mobileMenuOpen));
+    $('nav').hidden=!active||(mobile&&!mobileMenuOpen);
   }
   function view(moveFocus = false) {
     const hash = location.hash.slice(1);
@@ -39,6 +47,8 @@
       if (link.dataset.v === selected || link === updateLink) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
+    const currentLink=$('nav').querySelector('[aria-current="page"]');
+    $('menu-section').textContent=currentLink?.textContent.trim() || 'Forside';
     if (active && moveFocus && hash !== 'main') {
       const current = views.find(node => !node.hidden);
       const heading = printAccess ? $('print-blocks-heading')
@@ -51,7 +61,7 @@
     active = on; generation++; clearTimeout(timer); if (!on) {window.UpdateAdmin.stop(); window.AppAdmin.stop(); window.SchoolProfile.stop();}
     if (!on) {
       accessRevision++; opening=false; reread=false;
-      homeRoute=null;
+      homeRoute=null; mobileMenuOpen=false;
       lessonRevision++; lessonChange=null;
       $('lesson-access-status').textContent='';
       renderLessonApps(null);
@@ -70,7 +80,7 @@
       $('print-blocks-status').textContent='Henter elevernes printadgang …';
       printAccessError('');
     }
-    $('panel').hidden = !on; $('login').hidden = on; $('setup').hidden = true; $('logout').hidden = !on; $('refresh').hidden = !on; $('nav').hidden = !on;
+    $('panel').hidden = !on; $('login').hidden = on; $('setup').hidden = true; $('logout').hidden = !on; $('refresh').hidden = !on; syncMenu();
     $('app-shell').classList.toggle('signed-in',on); $('status').textContent = on ? '' : 'Log ind for at administrere værkstedet.';
     if (on) { view(leavingLogin); window.UpdateAdmin.start(); window.AppAdmin.start(); window.SchoolProfile.start(); void poll(generation); }
   }
@@ -477,7 +487,28 @@
       homeRoute={from:location.hash,to:link.hash,link};
     }
   });
+  $('menu-toggle').addEventListener('click',()=>{
+    mobileMenuOpen=!mobileMenuOpen;syncMenu();
+  });
+  $('section-navigation').addEventListener('keydown',event=>{
+    if(event.key==='Escape' && compactMenu.matches && mobileMenuOpen){
+      event.preventDefault();mobileMenuOpen=false;syncMenu();$('menu-toggle').focus();
+    }
+  });
+  $('nav').addEventListener('click',event=>{
+    const link=event.target.closest('a[data-v]');
+    if(compactMenu.matches && link?.hash===location.hash && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey){
+      mobileMenuOpen=false;syncMenu();view(true);
+    }
+  });
+  compactMenu.addEventListener('change',()=>{
+    const toggleHadFocus=document.activeElement===$('menu-toggle');
+    mobileMenuOpen=compactMenu.matches && $('nav').contains(document.activeElement);
+    syncMenu();
+    if(active && toggleHadFocus && !compactMenu.matches)$('nav').querySelector('[aria-current="page"]')?.focus();
+  });
   window.addEventListener('hashchange',event=>{
+    mobileMenuOpen=false;syncMenu();
     const returning=homeRoute && location.hash===homeRoute.from && new URL(event.oldURL).hash===homeRoute.to;
     view(!returning);
     if (active && returning) homeRoute.link.focus();

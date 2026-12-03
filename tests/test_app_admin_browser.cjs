@@ -25,13 +25,31 @@ async function main(){
   await page.goBack();await daily.waitFor();
   await page.screenshot({path:path.join(out,'forside-desktop.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});
+  const menu=page.getByRole('button',{name:'Menu',exact:true});
+  await menu.waitFor({timeout:5000});
+  assert((await menu.boundingBox()).height>=44);
+  assert.equal(await menu.getAttribute('aria-expanded'),'false');
   const nav=page.locator('#nav');
+  assert.equal(await nav.isHidden(),true);
+  await menu.press('Enter');
+  assert.equal(await menu.getAttribute('aria-expanded'),'true');
   assert.equal(await nav.evaluate(element=>element.scrollWidth<=element.clientWidth),true);
   const links=nav.locator('[data-v]');
   for(const link of await links.all()){
     const bounds=await link.boundingBox();
     assert(bounds.x>=0 && bounds.x+bounds.width<=391);
   }
+  await nav.getByRole('link',{name:'Computere',exact:true}).focus();
+  await page.keyboard.press('Escape');
+  assert.equal(await nav.isHidden(),true);
+  assert.equal(await menu.evaluate(button=>document.activeElement===button),true);
+  await menu.press('Enter');
+  await nav.getByRole('link',{name:'Computere',exact:true}).press('Enter');
+  await page.waitForFunction(()=>document.activeElement?.textContent==='Computere' && document.activeElement.tagName==='H1');
+  assert.equal(await nav.isHidden(),true);
+  assert.match(await menu.innerText(),/Computere/);
+  await page.goBack();
+  await page.getByRole('heading',{name:'Administrér værkstedet',exact:true}).waitFor();
   await page.screenshot({path:path.join(out,'forside-mobil.png'),fullPage:true});
   await page.setViewportSize({width:1440,height:1000});
   const axeHome=await new AxeBuilder({page}).include('[data-view=forside]').analyze();
@@ -328,10 +346,9 @@ async function main(){
   assert.equal(await loadSaved.evaluate(el=>document.activeElement===el),true);
   assert.equal(await page.locator('#profile-name').inputValue(),'QA Eksempelskolen');
   await page.setViewportSize({width:320,height:844});
-  const sample=await page.locator('#profile-preview').boundingBox();
   const saveButton=page.getByRole('button',{name:'Gem skoleprofil',exact:true});
-  const saveBounds=await saveButton.boundingBox();
-  assert(sample.y+sample.height<=saveBounds.y,'The mobile preview should appear before Save');
+  await page.waitForFunction(()=>document.querySelector('#profile-preview').getBoundingClientRect().bottom
+    <= document.querySelector('#profile-save').getBoundingClientRect().top);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
   await page.screenshot({path:path.join(out,'skoleprofil-kladden-mobil.png'),fullPage:true});
   await page.setViewportSize({width:1440,height:1000});
