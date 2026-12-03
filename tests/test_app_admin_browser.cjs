@@ -40,9 +40,21 @@ async function main(){
   assert.match(await noter.textContent(),/1 af 2/);await page.request.post(urls.report,{data:{}});await page.locator('#apps-refresh').click();await page.waitForFunction(()=>document.querySelector('[data-catalog-app=noter]')?.textContent.includes('2 af 2'));
   results.flows.push('mixed selection; missing-only order; queued does not claim installed; observed report updates inventory');
   const axe1=await new AxeBuilder({page}).include('#app-catalog').analyze();results.axe.push({view:'catalog',violations:axe1.violations});
-  await page.route('**/api/admin/apps',async route=>{const response=await route.fetch();const value=await response.json();const device=value.devices.find(d=>d.device==='pc2');device.inventory_known=false;device.capable=false;device.installed=[];await route.fulfill({response,json:value});});
+  let inventoryKnown=false;
+  await page.route('**/api/admin/apps',async route=>{const response=await route.fetch();const value=await response.json();const device=value.devices.find(d=>d.device==='pc2');device.inventory_known=inventoryKnown;if(!inventoryKnown)device.last_seen=null;device.capable=false;device.installed=[];await route.fulfill({response,json:value});});
   await page.locator('[name=app-device][value=pc1]').uncheck();await page.locator('#apps-refresh').click();await page.waitForFunction(()=>document.querySelector('[data-catalog-app=noter]')?.textContent.includes('Appstatus er ukendt på 1'));
   assert.equal(await page.locator('[data-catalog-app=noter] button').first().isDisabled(),true);await page.screenshot({path:path.join(out,'catalog-unknown.png'),fullPage:true});results.flows.push('unknown app inventory is explicit and action blocked');
+  assert.match(await page.locator('label:has(#app-device-pc2)').innerText(),/Afventer første appstatus/);
+  assert.match(await page.locator('#apps-content').innerText(),/Tænd computere/);
+  assert.equal(await page.locator('#app-go-computers').count(),0);
+  inventoryKnown=true;await page.locator('#apps-refresh').click();await page.locator('#app-go-computers').waitFor();
+  assert.match(await page.locator('label:has(#app-device-pc2)').innerText(),/Appstyring er ikke klar/);
+  await page.locator('#app-device-pc1').check();
+  assert.match(await page.locator('#apps-content').innerText(),/Fjern markeringen ved pc2/);
+  await page.locator('#app-go-computers').focus();await page.keyboard.press('Enter');
+  await page.locator('[data-update-page=opdateringer]').waitFor();await page.goBack();await page.locator('#app-catalog').waitFor();
+  assert.equal(await page.locator('#app-device-pc2').isChecked(),true);
+  results.flows.push('first app report, unavailable app management and keyboard shortcut to computer updates');
   await page.unroute('**/api/admin/apps');await page.locator('#apps-refresh').click();await page.waitForFunction(()=>!document.querySelector('[data-catalog-app=noter]')?.textContent.includes('Appstatus er ukendt'));
   // The card must use both manifest fields: offline is about the school server, kraever_internet about the internet.
   const reach=async(flags,expected)=>{await page.route('**/api/admin/apps',async route=>{const response=await route.fetch();const value=await response.json();Object.assign(value.catalog.find(e=>e.descriptor.id==='noter').descriptor,flags);await route.fulfill({response,json:value});});
