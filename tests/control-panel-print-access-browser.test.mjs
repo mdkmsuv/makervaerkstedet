@@ -200,14 +200,14 @@ test('the control panel opens the protected print queue even when printer status
     await page.goBack();
     await queueLink.waitFor();
     configured = false;
-    await page.getByRole('button', {name: 'Hent køstatus', exact: true}).click();
+    await page.getByRole('button', {name: 'Hent printstatus', exact: true}).click();
     await page.getByText('Printkøens adresse er ikke sat op.', {exact: false}).waitFor();
     assert.equal(await queueLink.count(), 0);
     unavailableOverview = true;
-    await page.getByRole('button', {name: 'Hent køstatus', exact: true}).click();
-    await page.getByText('Printværkstedets adresse kunne ikke hentes. Vælg Hent køstatus igen.',{exact:true}).waitFor({timeout:3000});
+    await page.getByRole('button', {name: 'Hent printstatus', exact: true}).click();
+    await page.getByText('Printværkstedets adresse kunne ikke hentes. Vælg Hent printstatus igen.',{exact:true}).waitFor({timeout:3000});
     unavailableOverview = false; configured = true;
-    await page.getByRole('button', {name: 'Hent køstatus', exact: true}).click();
+    await page.getByRole('button', {name: 'Hent printstatus', exact: true}).click();
     await queueLink.waitFor({timeout:3000});
   } finally {
     await browser.close();

@@ -13,7 +13,7 @@ const school = 'https://school.example:8780';
 const oldPrint = 'https://print.example:8780/laerer';
 
 async function openStation(browser, settings, server) {
-  const context = await browser.newContext({viewport:{width:320,height:844}});
+  const context = await browser.newContext({viewport:{width:320,height:844},colorScheme:'light'});
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -88,4 +88,5 @@ async function main() {
   }
 }
 
-main().catch(error=>{console.error(error);process.exitCode=1;});
+module.exports = {openStation, station};
+if (require.main === module) main().catch(error=>{console.error(error);process.exitCode=1;});

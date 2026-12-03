@@ -359,12 +359,12 @@ window.MakerspacePrinters = (() => {
     });
     $('printer-status').textContent = 'Henter printerlisten …';
     reset(); busy = true; controls(); load().finally(() => { busy = false; controls(); });
-    return suspend;
+    return {stop:suspend};
   }
 
   const standalone = document.getElementById('makerspace-printer-setup');
   if (standalone) {
-    window.addEventListener('pagehide', mount(standalone));
+    window.addEventListener('pagehide', mount(standalone).stop);
     window.addEventListener('pageshow', event => {
       // Read the latest state after returning without retaining an access code.
       if (event.persisted) window.location.reload();

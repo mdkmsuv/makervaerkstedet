@@ -61,6 +61,11 @@
   }
   node('maker-back').addEventListener('click', () => { location.hash = 'home'; });
   addEventListener('hashchange',show);
-  links();
+  links().then(() => {
+    if (location.hash === '#administration' && document.activeElement === document.body) {
+      const admin = node('maker-admin-card');
+      (admin.hasAttribute('href') ? admin : node('maker-home-title')).focus({preventScroll:true});
+    }
+  });
   show();
 })();

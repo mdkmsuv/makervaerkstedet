@@ -33,8 +33,8 @@
     } finally { clearTimeout(timeout); }
   }
   function clearPrinterTools() {
-    for (const {controller,stop,content} of mountedPrinterTools.values()) {
-      controller.abort(); stop?.(); content.replaceChildren();
+    for (const {controller,api,content} of mountedPrinterTools.values()) {
+      controller.abort(); api?.stop(); content.replaceChildren();
     }
     mountedPrinterTools.clear();
   }
@@ -44,7 +44,7 @@
     const section=document.querySelector(`[data-printer-page="${route}"]`);
     const status=section.querySelector('[data-tool-status]'), retry=section.querySelector('[data-tool-retry]');
     const content=section.querySelector('[data-printer-tool]');
-    const instance={controller,content,stop:null};
+    const instance={controller,content,api:null};
     mountedPrinterTools.set(route,instance);
     const timeout=setTimeout(()=>controller.abort(),8000);
     const retryHadFocus=document.activeElement===retry;
@@ -59,13 +59,15 @@
       const fragment=page.getElementById(tool.fragment);
       if (!fragment?.querySelector('#'+tool.content)) throw new Error('Printerværktøjet mangler.');
       fragment.removeAttribute('aria-labelledby');
-      fragment.querySelector('#'+tool.title).remove();
+      const title=fragment.querySelector('#'+tool.title);
+      if (route==='printopgaver') title.closest('.section-heading').remove();
+      else title.remove();
       for (const button of fragment.querySelectorAll('button')) {
         button.classList.add('btn');
         if (button.classList.contains('primaer')) button.classList.add('primary');
       }
       content.replaceChildren(fragment);
-      instance.stop=tool.view.mount(fragment,()=>{
+      instance.api=tool.view.mount(fragment,()=>{
         signedIn(false); $('status').textContent=`Log ind igen for at se ${tool.label}.`; $('password').focus();
       });
       status.textContent='';
@@ -77,6 +79,18 @@
       if (restoreRetryFocus()) retry.focus();
     } finally {
       clearTimeout(timeout);
+    }
+  }
+  async function refreshPrintJobs(event) {
+    const button=event.currentTarget;
+    const hadFocus=document.activeElement===button;
+    button.disabled=true;
+    try {
+      const tool=mountedPrinterTools.get('printopgaver');
+      await Promise.all([window.WaitingPrintQueue?.refresh(), tool?.api?.refresh() ?? loadPrinterTool('printopgaver')]);
+    } finally {
+      button.disabled=false;
+      if (active&&hadFocus&&document.activeElement===document.body&&button.getClientRects().length) button.focus({preventScroll:true});
     }
   }
   function syncMenu() {
@@ -123,7 +137,7 @@
           : computerPage?.querySelector('h2') || current.querySelector('h1,h2');
       if (heading) { heading.tabIndex = -1; heading.focus(); }
     }
-    if (active&&route==='printopgaver') window.WaitingPrintQueue?.show();
+    if (active&&route==='printopgaver') void window.WaitingPrintQueue?.refresh();
     void loadPrinterTool(route);
   }
   function signedIn(on) {
@@ -456,7 +470,7 @@
     try { data = await request('/api/makerspace/state'); } catch { data = null; }
     if (!active || g !== generation) return;
     renderPrintQueueLink(data?.print_review_url, data ? 'Printkøens adresse er ikke sat op. Kontakt den it-ansvarlige.'
-      : 'Printværkstedets adresse kunne ikke hentes. Vælg Hent køstatus igen.');
+      : 'Printværkstedets adresse kunne ikke hentes. Vælg Hent printstatus igen.');
     renderPrinters(data);
   }
   function printAccessError(message) {
@@ -571,6 +585,7 @@
   $('computer-search').addEventListener('input',renderComputers);
   $('computer-connection').addEventListener('change',renderComputers);
   $('refresh').addEventListener('click',()=>void refresh());
+  $('print-jobs-refresh').addEventListener('click',event=>void refreshPrintJobs(event));
   for (const retry of document.querySelectorAll('[data-tool-retry]')) {
     retry.addEventListener('click',()=>void loadPrinterTool(retry.closest('[data-printer-page]').dataset.printerPage));
   }
@@ -639,7 +654,7 @@
     const bar = document.createElement('div'), back = document.createElement('a');
     bar.id = 'forside-retur';
     // Only this computer's own start page can be the target.
-    back.href = `http://127.0.0.1:${port}/makervaerkstedet.html`;
+    back.href = `http://127.0.0.1:${port}/makervaerkstedet.html#administration`;
     back.textContent = '\u2190 Tilbage til forsiden';
     Object.assign(bar.style, {display: 'flex', justifyContent: 'flex-end', padding: '10px 5%', background: '#fff', borderBottom: '1px solid #e1e1e1'});
     Object.assign(back.style, {border: '1px solid #c62b2f', borderRadius: '2px', color: '#8c1d24', background: '#fff', padding: '10px 18px', textDecoration: 'none', font: '15px Metrophobic,Helvetica,Arial,sans-serif'});

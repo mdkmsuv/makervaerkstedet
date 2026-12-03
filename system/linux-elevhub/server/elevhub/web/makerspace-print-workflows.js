@@ -186,24 +186,26 @@ window.MakerspacePrintWorkflows = (() => {
       }
     }
     $('print-workflow-retry')?.addEventListener('click', () => { if (pending) send(pending); });
-    $('print-workflow-refresh')?.addEventListener('click', async event => {
+    async function refreshStatus() {
       if (!active || busy || pending) return;
+      busy = true; controls();
+      try { await load(); } finally { busy = false; controls(); }
+    }
+    $('print-workflow-refresh')?.addEventListener('click', async event => {
       const refresh = event.currentTarget;
       const hadFocus = document.activeElement===refresh;
-      busy = true; controls();
-      try { await load(); } finally {
-        busy = false; controls();
+      try { await refreshStatus(); } finally {
         if (active && hadFocus && document.activeElement===document.body && refresh.getClientRects().length) refresh.focus({preventScroll:true});
       }
     });
     setText('print-workflow-status', 'Henter printstatus …');
     busy = true; controls(); load().finally(() => { busy = false; controls(); });
-    return suspend;
+    return {stop:suspend,refresh:refreshStatus};
   }
 
   const standalone = document.getElementById('makerspace-print-tasks');
   if (standalone) {
-    window.addEventListener('pagehide', mount(standalone));
+    window.addEventListener('pagehide', mount(standalone).stop);
     window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
   }
 

@@ -5,13 +5,12 @@ window.WaitingPrintQueue = (() => {
   const $ = id => document.getElementById(id);
   const panel = $('waiting-print-panel'), list = $('waiting-print-list');
   const status = $('waiting-print-status'), feedback = $('waiting-print-feedback');
-  const refresh = $('waiting-print-refresh'), retry = $('waiting-print-retry');
+  const retry = $('waiting-print-retry');
   const fallback = $('waiting-print-fallback');
   let flight = null, pending = null, ready = false;
   let onAuthFailure = null, onUnavailable = null;
 
   function controls() {
-    refresh.disabled = Boolean(flight || pending);
     retry.hidden = !pending || Boolean(flight);
     for (const button of list.querySelectorAll('button')) button.disabled = !ready || Boolean(flight || pending);
   }
@@ -86,7 +85,6 @@ window.WaitingPrintQueue = (() => {
         flight = null; controls();
         const focus = document.activeElement;
         if (pending && (focus===feedback || focus===document.body) && retry.getClientRects().length) retry.focus();
-        if (!job && focused===refresh && focus===document.body && refresh.getClientRects().length) refresh.focus();
       }
     }
     if (readAgain) void update();
@@ -98,7 +96,6 @@ window.WaitingPrintQueue = (() => {
     controls();
   }
 
-  refresh.addEventListener('click',()=>void update());
   retry.addEventListener('click',()=>{ if (pending) void update(pending); });
-  return {show:()=>void update(), reset, onAuthFailure:callback=>{onAuthFailure=callback;}, onUnavailable:callback=>{onUnavailable=callback;}};
+  return {refresh:()=>update(), reset, onAuthFailure:callback=>{onAuthFailure=callback;}, onUnavailable:callback=>{onUnavailable=callback;}};
 })();

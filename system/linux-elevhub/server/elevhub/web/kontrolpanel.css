@@ -334,12 +334,10 @@ footer{font-size:.82rem;color:var(--muted);padding-top:8px}
 [data-printer-tool] .printer-certificate-trust { display: grid; justify-items: start; gap: .5rem; margin-block-start: .5rem; }
 [data-printer-tool] .printer-list-filters { margin-block: .75rem; }
 [data-printer-tool] button { min-height: 44px; white-space: normal; }
-[data-printer-tool] #print-workflow-refresh { justify-self: start; }
 [data-printer-tool] #print-workflow-feedback:not(:empty) { margin-block: .75rem; }
 [data-printer-tool] #makerspace-print-tasks > h3 { margin-block: 1rem .25rem; }
 #waiting-print-panel { margin-block: .9rem 1.2rem; padding-block-end: 1.1rem; border-bottom: 1px solid var(--line); }
-#waiting-print-panel .panel-head { justify-content: space-between; align-items: center; }
-#waiting-print-panel button, #print-queue-link { min-height: 44px; white-space: normal; }
+#waiting-print-panel button, #print-queue-link, #print-jobs-refresh { min-height: 44px; white-space: normal; }
 #waiting-print-list h4 { overflow-wrap: anywhere; }
 #waiting-print-fallback > span { display: block; margin-block-start: .4rem; }
 #waiting-print-feedback:empty, #waiting-print-status:empty { margin: 0; }

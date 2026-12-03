@@ -4,6 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const root=path.resolve(__dirname,'..');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {AxeBuilder}=require('@axe-core/playwright');
+const {openStation,station}=require('./test_laser_computer_browser.cjs');
 const out=process.env.MKV_BROWSER_REPORT||path.join(root,'output/app-admin-qa');fs.mkdirSync(out,{recursive:true});
 async function main(){
  const python=process.env.MKV_QA_PYTHON||process.env.PYTHON||(process.platform==='win32'?'python':'python3');
@@ -11,9 +12,14 @@ async function main(){
  const ready=new Promise((resolve,reject)=>{let buf='';child.stdout.on('data',d=>{buf+=d;try{resolve(JSON.parse(buf.split('\n')[0]));}catch{}});child.once('exit',code=>reject(Error('Fixture '+code+': '+stderr)));});
  const timer=setTimeout(()=>child.kill(),30000);const results={flows:[],errors:[],axe:[]};
  try{
-  urls=await ready;clearTimeout(timer);browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});const context=await browser.newContext({viewport:{width:1440,height:1000},colorScheme:'light'});const page=await context.newPage();
+  urls=await ready;clearTimeout(timer);browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});
+  const {page,errors:stationErrors}=await openStation(browser,{adminUrl:urls.origin,printUrl:''});
   page.on('pageerror',e=>results.errors.push(e.message));
-  await page.goto(urls.origin);await page.locator('#password').fill('synthetic-only-code');await page.locator('#login-submit').click();await page.locator('#nav').waitFor({state:'visible'});
+  await page.setViewportSize({width:1440,height:1000});
+  assert.equal(await page.getByRole('link',{name:/Ryd printplade/}).getAttribute('href'),urls.origin+'/ryd-plade#forside=8790');
+  await page.getByRole('link',{name:/Administrér 3D-printere og elevenheder/}).press('Enter');
+  await page.waitForURL(url=>url.origin===urls.origin);
+  await page.locator('#password').fill('synthetic-only-code');await page.locator('#login-submit').click();await page.locator('#nav').waitFor({state:'visible'});
   const daily=page.getByRole('region',{name:'I undervisningen'});
   const maintenance=page.getByRole('region',{name:'Opdatering og opsætning'});
   assert.equal(await daily.isVisible(),true);
@@ -146,9 +152,12 @@ async function main(){
   await printTasks.getByText('Printkøen er åben.',{exact:false}).waitFor();
   await printTasks.getByRole('heading',{name:'Eksempel.3mf',exact:true}).waitFor();
   const taskRefresh=printTasks.getByRole('button',{name:'Hent printstatus',exact:true});
-  const refreshed=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/makerspace/state'&&response.ok());
-  await taskRefresh.press('Enter');await (await refreshed).finished();
-  await page.waitForFunction(()=>!document.getElementById('print-workflow-refresh').disabled);
+  assert.equal(await printTasks.getByRole('button',{name:'Hent køstatus',exact:true}).count(),0);
+  const refreshResponses=['/api/makerspace/state','/api/makerspace/print-queue'].map(endpoint=>
+    page.waitForResponse(response=>new URL(response.url()).pathname===endpoint&&response.ok()&&response.request().method()==='GET',{timeout:4000}));
+  await taskRefresh.press('Enter');
+  for(const response of await Promise.all(refreshResponses))await response.finished();
+  await page.waitForFunction(()=>!document.getElementById('print-jobs-refresh').disabled);
   assert.equal(await taskRefresh.evaluate(el=>document.activeElement===el),true);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
   const collect=printTasks.getByRole('button',{name:'Bekræft afhentning',exact:true});
@@ -580,6 +589,15 @@ await page.screenshot({path:path.join(out,'profile-preview.png'),fullPage:true})
   const axe2=await new AxeBuilder({page}).include('#school-profile-admin').analyze();results.axe.push({view:'profile',violations:axe2.violations});results.flows.push('legacy preserved until explicit save; PNG preview, light accent readability, bundled font, actual saved appearance');
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:path.join(out,'profile-mobile.png'),fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   await page.emulateMedia({colorScheme:'dark'});await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:path.join(out,'profile-dark.png'),fullPage:true});
+  const backToStation=page.getByRole('link',{name:/Tilbage til forsiden/});
+  await backToStation.press('Enter');await page.waitForURL(url=>url.origin===station && url.pathname==='/makervaerkstedet.html');
+  await page.waitForFunction(()=>document.activeElement?.id==='maker-admin-card',null,{timeout:3000});
+  const laserStation=page.getByRole('link',{name:/Laserstation/});
+  await laserStation.press('Enter');await page.getByText('Laserkø',{exact:true}).waitFor();
+  await page.getByRole('button',{name:/Tilbage til forsiden/}).press('Enter');
+  assert.equal(await laserStation.evaluate(el=>document.activeElement===el),true);
+  assert.deepEqual(stationErrors,[]);
+  results.flows.push('laser computer launcher to real teacher login, same panel for 3D-print and computers, return to local Laserstation');
   assert.deepEqual(results.errors,[]);assert.deepEqual(results.axe.flatMap(x=>x.violations),[]);console.log('PASS: real teacher catalog/profile flows; desktop/mobile/dark; axe');
  }finally{clearTimeout(timer);fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(results,null,2));await browser?.close();if(urls){await fetch(urls.cleanup,{method:'POST'});await new Promise(resolve=>child.once('exit',resolve));}else child.kill();}
 }

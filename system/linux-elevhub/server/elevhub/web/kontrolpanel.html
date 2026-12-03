@@ -174,9 +174,9 @@
   <p><a href="#serveropdatering">Opdatér server og køer</a></p>
   </div>
   <section class="panel" data-printer-page="printopgaver" aria-labelledby="print-jobs-heading" hidden>
-    <h2 id="print-jobs-heading" tabindex="-1">Printopgaver</h2>
+    <div class="panel-head"><h2 id="print-jobs-heading" tabindex="-1">Printopgaver</h2><button id="print-jobs-refresh" class="btn" type="button">Hent printstatus</button></div>
     <section id="waiting-print-panel" aria-labelledby="waiting-print-heading">
-      <div class="panel-head"><h3 id="waiting-print-heading" tabindex="-1">Indsendte print i kø</h3><button id="waiting-print-refresh" class="btn" type="button">Hent køstatus</button></div>
+      <h3 id="waiting-print-heading" tabindex="-1">Indsendte print i kø</h3>
       <p id="waiting-print-status" class="muted" role="status"></p>
       <p id="waiting-print-feedback" role="status" tabindex="-1"></p>
       <button id="waiting-print-retry" class="btn" type="button" hidden>Tjek fjernelsen</button>
