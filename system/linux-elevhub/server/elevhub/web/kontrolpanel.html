@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Makerværkstedets lærerpanel</title><link rel="stylesheet" href="/kontrolpanel.css"><link rel="stylesheet" href="/app-admin.css"><script src="/update-admin.js" defer></script><script src="/server-update.js" defer></script><script src="/app-admin.js" defer></script><script src="/school-profile.js" defer></script><script src="/kontrolpanel.js" defer></script></head>
+<html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Makerværkstedets lærerpanel</title><link rel="stylesheet" href="/kontrolpanel.css"><link rel="stylesheet" href="/app-admin.css"><script src="/update-admin.js" defer></script><script src="/server-update.js" defer></script><script src="/app-admin.js" defer></script><script src="/school-profile.js" defer></script><script src="/makerspace-printers.js" defer></script><script src="/kontrolpanel.js" defer></script></head>
 <body>
 <a class="skip" href="#main">Gå til indhold</a>
 <header class="top"><div class="top-in"><span class="public-mark brand-mark" aria-hidden="true"></span><div class="brand"><span data-school-name>Makerværkstedet</span><b>Makerværkstedet · Lærerpanel</b></div><div class="top-right"><span id="updated-time" class="small muted when"></span><button id="help-toggle" class="btn sm primary" type="button" aria-expanded="false">Hjælp</button><button id="refresh" class="btn sm" type="button" hidden>Hent ny status</button><button id="logout" class="btn sm ghost" type="button" hidden>Log ud</button></div></div></header>
@@ -150,13 +150,16 @@
       </section>
 </div>
 <div class="view" data-view="printere" hidden>
-  <div class="view-head">
-    <h1 id="printers-heading" tabindex="-1">3D-printere</h1>
+  <div class="view-head"><h1 id="printers-heading" tabindex="-1">3D-printere</h1></div>
+  <nav class="update-nav" aria-label="Printeropgaver">
+    <a href="#printere" data-printer-link="printere">Status og adgang</a>
+    <a href="#printeropsaetning" data-printer-link="printeropsaetning">Printeropsætning</a>
+  </nav>
+  <div data-printer-page="printere">
     <div class="acts">
       <a id="print-queue-link" class="btn primary" hidden>Åbn printkøen</a>
       <a class="btn" href="/makerspace">Se maskiner og opgaver</a>
     </div>
-  </div>
   <p id="print-queue-link-status" class="small muted" role="status">Henter link til printkøen …</p>
   <div class="print-overview">
     <section class="panel" aria-labelledby="printer-status-heading">
@@ -172,6 +175,13 @@
     </section>
   </div>
   <p><a href="#serveropdatering">Opdatér server og køer</a></p>
+  </div>
+  <section class="panel" data-printer-page="printeropsaetning" aria-labelledby="printer-setup-heading" hidden>
+    <h2 id="printer-setup-heading" tabindex="-1">Printeropsætning</h2>
+    <p id="printer-setup-loading" role="status">Henter printeropsætningen …</p>
+    <button id="printer-setup-retry" class="btn" type="button" hidden>Prøv at hente printeropsætningen igen</button>
+    <div id="printer-setup-editor"></div>
+  </section>
 </div>
 <div class="view" data-view="skoleprofil" hidden>
   <section id="school-profile-admin" class="system-overblik" aria-labelledby="profile-title">

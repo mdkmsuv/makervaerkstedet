@@ -316,6 +316,18 @@ footer{font-size:.82rem;color:var(--muted);padding-top:8px}
 }
 .update-nav a[aria-current="page"] { border-color: var(--accent); font-weight: 700; }
 .update-nav a:hover { background: var(--surface-2); text-decoration: underline; }
+[data-printer-page="printere"] > .acts, #printer-setup-editor .setup-actions, #printer-setup-editor .form-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+#printer-setup-loading:empty { margin: 0; }
+#printer-setup-editor .section-heading { display: grid; gap: .75rem; margin-block: .75rem; }
+#printer-setup-editor .editor-form { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .75rem; padding: 1rem; margin-block: 1rem; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
+#printer-setup-editor .editor-form label { display: grid; gap: .3rem; align-content: start; min-width: 0; }
+#printer-setup-editor .editor-form :is(input:not([type="checkbox"]),select) { width: 100%; min-width: 0; min-height: 44px; }
+#printer-setup-editor .editor-form .check { display: flex; align-items: center; gap: .5rem; }
+#printer-setup-editor :is(.editor-title,.form-actions) { grid-column: 1 / -1; }
+#printer-setup-editor .list-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: .75rem; margin-block-start: .75rem; }
+#printer-setup-editor :is(.item,.printer-certificate-operations) { display: grid; justify-items: start; align-content: start; gap: .5rem; min-width: 0; overflow-wrap: anywhere; padding: .9rem; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
+#printer-setup-editor :is(h3,p) { margin: 0; }
+#printer-setup-editor button { min-height: 44px; white-space: normal; }
 #binding-count:not(:empty) { margin-inline-start: .35em; }
 #binding-content form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; padding-block: .85rem; border-block-start: 1px solid var(--line); }
 #binding-content form strong { min-width: 0; flex: 1 1 9rem; align-self: center; overflow-wrap: anywhere; }
