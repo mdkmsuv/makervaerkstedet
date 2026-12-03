@@ -129,7 +129,20 @@
       : data?.state === 'failed' ? 'Hent status, før du søger efter en ny opdatering. Kontakt IT, hvis fejlen gentager sig.' : '';
     $('server-update-error').textContent=error || failure;
     $('server-update-error').hidden=!(error || failure);
-    $('server-update-status').classList.toggle('confirmed',success() && !stale && !pending);
+    const paused=data?.queues_paused;
+    const terminal=['failed','interrupted','succeeded'].includes(data?.state);
+    let queueStatus = terminal
+      ? 'Panelet kan ikke bekræfte, om begge køer er åbne. Tjek print- og laserkøen, før eleverne sender nye job.'
+      : 'Køstatus er ikke oplyst.';
+    if (paused === true) {
+      queueStatus = terminal
+        ? 'Ved seneste kontrol var nye job stadig blokeret. Tjek print- og laserkøen. Kontakt IT, hvis de stadig er lukkede.'
+        : 'Vedligeholdelse er i gang. Nye job må vente, til serveren åbner køerne igen.';
+    } else if (paused === false) queueStatus = 'Ved seneste kontrol var printkøen og laserkøen åbne for nye job.';
+    if (stale && typeof paused === 'boolean') queueStatus = 'Senest kendte køstatus: '+(paused ? 'lukket for nye job.' : 'åben for nye job.');
+    $('server-update-queues').hidden=typeof paused !== 'boolean' && !terminal && data?.state !== 'installing';
+    if ($('server-update-queues').textContent !== queueStatus) $('server-update-queues').textContent=queueStatus;
+    $('server-update-status').classList.toggle('confirmed',success() && paused === false && !stale && !pending);
     const overview=$('server-update-overview');
     let summary='';
     if (disconnected && waitingForUpdate()) summary=waitingForServer;
@@ -142,6 +155,7 @@
       else if (blockedHelp) summary=status+' '+blockedHelp;
       else if (tracking?.command_id === data?.command_id && ['succeeded','failed','interrupted'].includes(data?.state)) summary=status;
     }
+    if (summary && terminal && !stale && !authLost) summary+=' '+queueStatus;
     if (overview.textContent !== summary) overview.textContent=summary;
     overview.hidden=!summary;
     const progress=!stale && data?.state === 'downloading' && data.total_bytes > 0 && data.downloaded_bytes <= data.total_bytes;
@@ -151,16 +165,6 @@
       const mb=value=>new Intl.NumberFormat('da-DK',{maximumFractionDigits:1}).format(value/1048576);
       $('server-update-bytes').textContent=mb(data.downloaded_bytes)+' af '+mb(data.total_bytes)+' MB hentet';
     }
-    const paused=data?.queues_paused;
-    let queueStatus = 'Køstatus er ikke oplyst.';
-    if (paused === true) {
-      queueStatus = ['failed','interrupted','succeeded'].includes(data.state)
-        ? 'Nye job er stadig blokeret. Hent serverstatus igen. Kontakt IT, hvis køerne forbliver lukkede.'
-        : 'Vedligeholdelse er i gang. Nye job må vente, til serveren åbner køerne igen.';
-    } else if (paused === false) queueStatus = 'Køerne er åbne for nye job.';
-    if (stale && typeof paused === 'boolean') queueStatus = 'Senest kendte køstatus: '+(paused ? 'lukket for nye job.' : 'åben for nye job.');
-    $('server-update-queues').hidden=typeof paused !== 'boolean' && !['installing','succeeded','failed','interrupted'].includes(data?.state);
-    if ($('server-update-queues').textContent !== queueStatus) $('server-update-queues').textContent=queueStatus;
     const detail=data?.code === 'download_retained' && success() ? 'Opdateringen lykkedes. Installationsfilen er bevaret til senere oprydning.' : data?.code ? 'Fejlkode: '+data.code : '';
     $('server-update-detail').textContent=[data?.command_id ? 'Anmodning: '+data.command_id : '',detail,
       data?.updated_at ? 'Seneste serverstatus: '+new Date(data.updated_at).toLocaleString('da-DK') : ''].filter(Boolean).join(' · ') || 'Ingen tekniske oplysninger endnu.';

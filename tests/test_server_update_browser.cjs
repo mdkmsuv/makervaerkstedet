@@ -170,7 +170,14 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       assert((await f.page.evaluate(()=>sessionStorage.getItem('makervaerkstedet.server-update.v1'))),'Operation identity survives login');
       f.control.status=200;await f.activate();Object.assign(f.state,{state:'succeeded',installed_version:'2.1.0-20261117.2'});await f.refresh();assert.doesNotMatch(await f.page.locator('#server-update-status').innerText(),/er opdateret til/);
       f.state.installed_version='2.1.0-20261117.3';await f.refresh();assert.match(await f.page.locator('#server-update-status').innerText(),/er opdateret til 2\.1\.0-20261117\.3/);assert.match(await f.page.locator('#server-update-queues').innerText(),/stadig blokeret.+Kontakt IT/);
+      assert.match(await f.page.locator('#server-update-overview').textContent(),/stadig blokeret/);
+      assert.equal(await f.page.locator('#server-update-status.confirmed').count(),0);
+      f.state.queues_paused=null;await f.refresh();
+      assert.match(await f.page.locator('#server-update-queues').innerText(),/kan ikke bekræfte.+Tjek print- og laserkøen/);
+      assert.equal(await f.page.locator('#server-update-status.confirmed').count(),0);
       f.state.queues_paused=false;await f.refresh();assert.match(await f.page.locator('#server-update-queues').innerText(),/åbne for nye job/);
+      assert.match(await f.page.locator('#server-update-overview').textContent(),/Ved seneste kontrol var printkøen og laserkøen åbne/);
+      assert.equal(await f.page.locator('#server-update-status.confirmed').count(),1);
       assert.equal(f.sent.length,1,'Reconnect and login never resubmit an install');
       const accessible=await new AxeBuilder({page:f.page}).include('#server-update-card').analyze();assert.deepEqual(accessible.violations.map(v=>v.id),[]);
       if(output){fs.mkdirSync(output,{recursive:true});await f.page.locator('#server-update-card').screenshot({path:path.join(output,'server-update-succeeded.png')});}
@@ -228,6 +235,7 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
         Object.assign(f.state,{state:'succeeded',installed_version:f.state.candidate.version});
         f.control.sessionOffline=false;f.control.status=200;
         await overview.filter({hasText:'er opdateret til'}).waitFor();
+        assert.match(await overview.innerText(),/kan ikke bekræfte, om begge køer er åbne/);
         f.control.sessionOffline=true;await f.page.reload();
         const status=f.page.locator(entry==='kontrolpanel.html'?'#status':'#indlaeser');
         await status.filter({hasText:'Genindlæs siden'}).waitFor();
