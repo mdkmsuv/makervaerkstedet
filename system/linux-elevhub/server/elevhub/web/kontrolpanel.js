@@ -14,16 +14,33 @@
       return d;
     } finally { clearTimeout(timeout); }
   }
-  function view() {
-    const hash = location.hash.slice(1), selected = ['forside','apps','katalog','skoleprofil','computere','printere','teknik'].includes(hash) ? hash : 'forside';
-    document.querySelectorAll('[data-view]').forEach(n => n.hidden = n.dataset.view !== selected);
-    document.querySelectorAll('#nav [data-v]').forEach(n => { if (n.dataset.v === selected) n.setAttribute('aria-current','page'); else n.removeAttribute('aria-current'); });
+  function view(moveFocus = false) {
+    const hash = location.hash.slice(1);
+    // Keep bookmarks from when updates lived under Teknik.
+    const route = hash === 'teknik' ? 'serveropdatering' : hash;
+    const updateLink = Array.from(document.querySelectorAll('[data-update-link]'))
+      .find(link => link.dataset.updateLink === route);
+    const views = Array.from(document.querySelectorAll('[data-view]'));
+    const selected = updateLink ? 'opdateringer' : views.some(node => node.dataset.view === route) ? route : 'forside';
+    $('refresh').hidden = !active || selected === 'opdateringer';
+    for (const node of views) node.hidden = node.dataset.view !== selected;
+    for (const page of document.querySelectorAll('[data-update-page]')) page.hidden = page.dataset.updatePage !== route;
+    for (const link of document.querySelectorAll('#nav [data-v], [data-update-link]')) {
+      if (link.dataset.v === selected || link === updateLink) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    if (active && moveFocus && hash !== 'main') {
+      const current = views.find(node => !node.hidden);
+      const heading = updateLink ? current.querySelector('[data-update-page]:not([hidden]) h2') : current.querySelector('h1,h2');
+      if (heading) { heading.tabIndex = -1; heading.focus(); }
+    }
   }
   function signedIn(on) {
+    const leavingLogin = on && $('login').contains(document.activeElement);
     active = on; generation++; clearTimeout(timer); if (!on) {window.UpdateAdmin.stop(); window.AppAdmin.stop(); window.SchoolProfile.stop();}
     $('panel').hidden = !on; $('login').hidden = on; $('setup').hidden = true; $('logout').hidden = !on; $('refresh').hidden = !on; $('nav').hidden = !on;
     $('app-shell').classList.toggle('signed-in',on); $('status').textContent = on ? '' : 'Log ind for at administrere værkstedet.';
-    if (on) { view(); window.UpdateAdmin.start(); window.AppAdmin.start(); window.SchoolProfile.start(); void poll(generation); }
+    if (on) { view(leavingLogin); window.UpdateAdmin.start(); window.AppAdmin.start(); window.SchoolProfile.start(); void poll(generation); }
   }
   window.ServerUpdate?.onAuthFailure(()=>{signedIn(false);$('status').textContent='Log ind igen for at se serveropdateringens resultat.';$('password').focus();});
   function render(d) {
@@ -41,9 +58,6 @@
     $('overview-date').textContent = new Date().toLocaleDateString('da-DK',{weekday:'long',day:'numeric',month:'long'});
     $('overview-lead').textContent = `${computers.length} registrerede elevcomputere · ${online} online.`;
     $('quick-computers').textContent = `${online} online · ${computers.length-online} uden forbindelse`;
-    $('quick-updates').textContent = 'Se status under Teknik'; $('it-summary').textContent = 'Oplysninger til IT-ansvarlig';
-    $('attention').replaceChildren(el('li','Se computerne og maskinadministrationen for aktuelle oplysninger.'));
-    $('it-attention').replaceChildren(el('li','Opdateringsstatus findes under Teknik.'));
     const room=$('room'), list=$('computer-list'); room.replaceChildren(); list.replaceChildren();
     for (const c of computers) {
       const name = typeof c.navn === 'string' ? c.navn : 'Computer', status = c.online ? 'Online' : 'Slukket eller uden forbindelse';
@@ -96,7 +110,11 @@
   async function poll(g) { await refresh(); if(active && g===generation) timer=setTimeout(()=>poll(g),17000); }
   async function start() {
     try { const s=await request('/api/laerer/session'); if(s.logget_ind) signedIn(true); else if(!s.kode_valgt) { signedIn(false); $('login').hidden=true; if(s.lokal) { $('setup').hidden=false; $('status').textContent='Vælg lærerkode på serveren.'; } else $('status').textContent='Lærerkoden skal først vælges på serveren.'; } else signedIn(false); }
-    catch { $('status').textContent='Serveren svarer ikke. Genindlæs siden, og prøv igen.'; }
+    catch (error) {
+      const reconnect=window.ServerUpdate?.reconnectMessage(error);
+      $('status').textContent=reconnect || 'Serveren svarer ikke. Genindlæs siden, og prøv igen.';
+      if (reconnect) timer=setTimeout(start,3000);
+    }
   }
   $('login-form').addEventListener('submit',async e=> { e.preventDefault(); const b=$('login-submit'); b.disabled=true; try { await request('/api/laerer/login',{kode:$('password').value}); $('password').value=''; $('error').textContent=''; await start(); } catch(err) { $('error').textContent=err.message; } finally { b.disabled=false; } });
   $('setup-form').addEventListener('submit',async e=> { e.preventDefault(); const b=e.target.querySelector('button'); b.disabled=true; try { await request('/api/laerer/opsaet',{kode:$('setup-code').value,kode_igen:$('setup-confirm').value}); $('setup-code').value=''; $('setup-confirm').value=''; $('error').textContent=''; await start(); } catch(err) { $('error').textContent=err.message; } finally { b.disabled=false; } });
@@ -105,7 +123,11 @@
   $('pause-end').addEventListener('click',()=>void changePause(false));
   $('refresh').addEventListener('click',()=>void refresh());
   $('help-toggle').addEventListener('click',()=>{ $('help').hidden=!$('help').hidden; $('help-toggle').setAttribute('aria-expanded',String(!$('help').hidden)); });
-  window.addEventListener('hashchange',view);
+  document.querySelector('.skip').addEventListener('click', event => {
+    event.preventDefault();
+    $('main').focus();
+  });
+  window.addEventListener('hashchange',()=>view(true));
   $('printer-count').textContent='Ukendt'; $('printer-summary').replaceChildren(el('p','Åbn maskinadministrationen for aktuel printerstatus.','small muted'));
   void start();
 })();

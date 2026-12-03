@@ -95,7 +95,7 @@ sider og forskelligt tidspunkt for Windows-godkendelsen.
 ## Opdatér en eksisterende hovedserver
 
 Når serveren har version `2.1.0-20261117.4` eller nyere, kan læreren vælge
-**Teknik → Hovedserver** i adminpanelet og søge efter en ny version.
+**Opdateringer → Server og køer** i adminpanelet og søge efter en ny version.
 Panelet henter, kontrollerer og starter installationsfilen efter bekræftelse;
 EXE'en skal ikke gemmes manuelt. Se [opdateringsforløbet](GITHUB-OPDATERINGER.md#hovedserveren-opdateres-fra-lærerens-panel).
 
@@ -201,7 +201,7 @@ En halvfærdig skoleopsætning bliver afvist og meldes ikke som opdateret.
 5. Kontrollér vist skolenavn og adresse. Indtast samme computernavn og
    engangskoden; den vises ikke, mens du skriver. Bekræft med **JA** og vent
    på færdig tilmelding.
-6. På serveren åbnes **Teknik → Opdatér computere → Tilknyt registrerede
+6. På serveren åbnes **Opdateringer → Elevcomputere → Tilknyt nye
    computere** i lærerpanelet. Vælg den nye computer og tilknyt den som
    **Elevcomputer**. Skolefil og engangskode tilmelder computeren; dette trin
    angiver dens rolle i opdateringstjenesten.
@@ -252,7 +252,7 @@ vellykket installation. Ældre kandidater skal vurderes efter leverancens
 testkvittering, også selv om de viser en generisk færdigside.
 
 Hvis en overgang til tilvalgsapps bliver ved med at fejle, kan læreren i
-**Teknik → Opdateringer** læse computerens fejlkode og vælge **Stop genforsøg**.
+**Opdateringer → Elevcomputere** læse computerens fejlkode og vælge **Stop genforsøg**.
 Det stopper nye forsøg på serveren og bevarer historik og elevprojekter.
 En igangværende installation får lov at afslutte. Vent på computerens nye
 status og ret årsagen, før overgangen bestilles igen. Se de konkrete

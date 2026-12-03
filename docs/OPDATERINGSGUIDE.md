@@ -295,7 +295,7 @@ Den første elevudgivelse skal derfor behandles som en afprøvning med én elevc
 ### 5.5 Udrul til elevcomputerne (læreren)
 
 1. Serverens automatiske søgning er slået fra som standard (`simple_updates.source.enabled`). Den slås til i serverens konfiguration, eller læreren trykker "Søg efter opdateringer".
-2. I lærerpanelet under Teknik vælges udgivelsen og de computere, der skal have den. Der bestilles pr. komponent (Elevsystem, Scratch, Vinduesstyring, Opdateringstjeneste).
+2. Åbn **Opdateringer → Elevcomputere** i lærerpanelet. Vælg opdateringen og de computere, der skal have den. Der bestilles pr. komponent (Elevsystem, Scratch, Vinduesstyring, Opdateringstjeneste).
 3. Elevcomputeren spørger selv serveren hvert minut, henter pakkerne fra serveren, kontrollerer signaturen og installerer med apt. Slukkede computere får opdateringen, når de tændes.
 4. Begynd med én computer. Kontrollér, at den starter, at værkstederne åbner, og at panelet viser den nye version, før resten bestilles.
 

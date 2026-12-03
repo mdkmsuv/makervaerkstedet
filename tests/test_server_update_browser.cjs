@@ -16,7 +16,7 @@ async function fixture(entry='kontrolpanel.html',viewport={width:1366,height:900
   const context=await browser.newContext({viewport});
   const page=await context.newPage(), sent=[], reads=[], errors=[], receipts=new Map();
   const state={schema:1,available:true,installed_version:'2.1.0-20261117.2',candidate:null,state:'idle',command_id:null,code:null,downloaded_bytes:0,total_bytes:0,updated_at:null,queues_paused:null};
-  const control={status:200,offline:false,drop:false,badReceipt:false,oldSnapshot:null,postStatus:202};
+  const control={status:200,offline:false,sessionOffline:false,drop:false,badReceipt:false,oldSnapshot:null,postStatus:202};
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const r=route.request(),u=new URL(r.url());
@@ -24,6 +24,7 @@ async function fixture(entry='kontrolpanel.html',viewport={width:1366,height:900
     if(u.pathname===endpoint && r.method()==='GET'){
       reads.push('server');
       if(control.offline)return route.abort();
+      if(control.status===503)return route.fulfill({status:503,contentType:'text/html',body:'Service unavailable'});
       return route.fulfill({status:control.status,json:control.status===200?(control.oldSnapshot||state):{error:'authentication_required'}});
     }
     if(u.pathname.startsWith(endpoint+'/') && r.method()==='POST'){
@@ -41,7 +42,7 @@ async function fixture(entry='kontrolpanel.html',viewport={width:1366,height:900
     if(u.pathname.startsWith('/api/') && r.method()!=='GET')throw Error('Unexpected write: '+u.pathname);
     if(u.pathname==='/api/admin/updates')return route.fulfill({json:{schema:1,revision:1,catalog:[],devices:[],catalog_errors:[],unbound_devices:[]}});
     if(u.pathname==='/api/admin/updates/source')return route.fulfill({json:{schema:1,enabled:false,state:'idle'}});
-    if(options.realAuth && u.pathname==='/api/laerer/session')return route.fulfill({json:{logget_ind:true,kode_valgt:true,lokal:false}});
+    if(options.realAuth && u.pathname==='/api/laerer/session')return control.sessionOffline?route.abort():route.fulfill({json:{logget_ind:true,kode_valgt:true,lokal:false}});
     if(options.realAuth && u.pathname==='/api/laerer/oversigt')return route.fulfill({json:{computere:[],apps:[],pause:{paused:false}}});
     if(options.realAuth && u.pathname==='/api/makerspace/state')return route.fulfill({json:{sources:{printers:'ok'},inventory:[]}});
     if(options.realAuth && ['/kontrolpanel.js','/laerer.js'].includes(u.pathname))return route.fulfill({contentType:'application/javascript',body:read(u.pathname.slice(1))});
@@ -56,14 +57,16 @@ async function fixture(entry='kontrolpanel.html',viewport={width:1366,height:900
     const login=document.getElementById('login');if(login)login.hidden=on;
     const nav=document.getElementById('nav');if(nav)nav.hidden=!on;
     document.getElementById('app-shell')?.classList.toggle('signed-in',on);
-    document.querySelectorAll('[data-view]').forEach(e=>e.hidden=e.dataset.view!=='teknik');
+    const card=document.getElementById('server-update-card');
+    document.querySelectorAll('[data-view]').forEach(e=>e.hidden=!e.contains(card));
+    document.querySelectorAll('[data-update-page]').forEach(e=>e.hidden=!e.contains(card));
     if(window.ServerUpdate)window.ServerUpdate.onAuthFailure(()=>{document.getElementById('panel').hidden=true;document.getElementById('login').hidden=false;window.UpdateAdmin.stop();});
     if(on)window.UpdateAdmin.start();else window.UpdateAdmin.stop();
   },on);}
   async function refresh(){const response=page.waitForResponse(r=>new URL(r.url()).pathname===endpoint&&r.request().method()==='GET');await page.locator('#server-update-refresh').click();await(await response).finished();await page.waitForTimeout(30);}
   async function available(){Object.assign(state,{state:'available',candidate:{version:'2.1.0-20261117.3',manifest_sha256:hash,size:1024*1024},total_bytes:1024*1024});await refresh();}
   async function confirm(){await page.locator('#server-update-install').click();await page.locator('#server-update-confirm').waitFor();await page.locator('#server-update-confirm-submit').click();}
-  async function load(){await page.goto(origin+'/fixture#teknik');}
+  async function load(){await page.goto(origin+'/fixture#'+(entry==='kontrolpanel.html'?'serveropdatering':'server-update-card'));}
   await load();
   return {context,page,state,control,sent,reads,receipts,errors,activate,refresh,available,confirm,load};
 }
@@ -75,13 +78,23 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       assert.equal(await f.page.locator('#server-update-card').count(),1,'Both admin entrances need the stable server card');
       assert.equal(f.reads.length,0);assert.equal(f.sent.length,0);
       await f.activate();await f.page.locator('#server-update-status').filter({hasText:'Søg'}).waitFor();
+      const card=f.page.locator('#server-update-card');
+      assert.match(await card.innerText(),/Serverpakken opdaterer hovedserveren, printkøen og laserkøen sammen/);
+      assert.equal(await card.locator('details').evaluate(e=>e.open),false);
+      await card.locator('summary').click();
+      assert.equal(await card.locator('#server-update-installed').innerText(),'2.1.0-20261117.2');
+      assert.match(await card.locator('details').innerText(),/Signerede serverudgivelser fra mdkmsuv\/makervaerkstedet/);
+      await card.locator('summary').click();
+      assert.equal(await card.locator('#server-update-queues').isVisible(),false);
       assert(f.reads.length>0);assert.equal(f.sent.length,0,'Opening the panel never searches or installs');
       await f.page.locator('#server-update-check').click();await f.page.locator('#server-update-status').filter({hasText:'Søger'}).waitFor();
       assert.equal(f.sent.length,1);assert.equal(f.sent[0].path,endpoint+'/check');
       await f.available();await f.page.locator('#server-update-install').click();
       assert.equal(await f.page.evaluate(()=>document.activeElement.id),'server-update-confirm-cancel');
-      assert.match(await f.page.locator('#server-update-confirm').innerText(),/køerne åbner automatisk/is);
-      assert.match(await f.page.locator('#server-update-confirm').innerText(),/ikke.*genstartes/is);
+      assert.match(await f.page.locator('#server-update-confirm').innerText(),/Luk Elevhub skoleadmin på hovedserveren før start/);
+      assert.match(await f.page.locator('#server-update-confirm').innerText(),/printkøen og laserkøen lukker.*begge køer åbner automatisk/is);
+      assert.match(await f.page.locator('#server-update-confirm').innerText(),/Kun serverprogrammet genstarter/);
+      assert.equal(await f.page.locator('#server-update-confirm-version').innerText(),'Fra 2.1.0-20261117.2 til 2.1.0-20261117.3.');
       await f.page.locator('#server-update-confirm-cancel').click();
       assert.equal(f.sent.length,1);assert.equal(await f.page.evaluate(()=>document.activeElement.id),'server-update-install');
       await f.confirm();await f.page.locator('#server-update-status').filter({hasText:'Henter'}).waitFor();
@@ -114,9 +127,62 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       await f.page.locator('#server-update-retry').waitFor({state:'hidden'});assert.deepEqual(f.sent[1],original);assert.equal(f.receipts.size,1);
     }finally{await f.context.close();}
   });
+  await check('School admin lock explains how to retry only after confirmed preflight refusal',async()=>{
+    const f=await fixture();try{
+      await f.activate();await f.available();
+      Object.assign(f.state,{state:'failed',code:'school_admin_open',queues_paused:false});await f.refresh();
+      const help='Luk Elevhub skoleadmin på hovedserveren, og prøv igen. Eleverne har stadig adgang til serveren.';
+      assert.equal(await f.page.locator('#server-update-error').innerText(),help);
+      assert.match(await f.page.locator('#server-update-status').innerText(),/ikke startet/);
+      assert((await f.page.locator('#server-update-overview').textContent()).includes(help));
+      if(output)await f.page.locator('#server-update-card').screenshot({path:path.join(output,'server-update-school-admin-open.png')});
+      Object.assign(f.state,{state:'interrupted',code:'installer_completion_unconfirmed'});await f.refresh();
+      assert.doesNotMatch(await f.page.locator('#server-update-status').innerText(),/stadig adgang|skoleadmin/i);
+      assert.equal(await f.page.locator('#server-update-error').isVisible(),false);assert.equal(f.sent.length,0);
+    }finally{await f.context.close();}
+  });
+  await check('Locked program folder explains how to retry without claiming a school admin window',async()=>{
+    const f=await fixture();try{
+      await f.activate();await f.available();
+      Object.assign(f.state,{state:'failed',code:'program_folder_in_use',queues_paused:false});await f.refresh();
+      const help=await f.page.locator('#server-update-error').innerText();
+      assert.match(help,/programmappe/);assert.match(help,/Søg efter opdatering/);assert.match(help,/kontakt IT/i);assert.doesNotMatch(help,/skoleadmin/);
+      assert.match(await f.page.locator('#server-update-status').innerText(),/ikke startet/);
+      assert((await f.page.locator('#server-update-overview').textContent()).includes(help));
+      if(output)await f.page.locator('#server-update-card').screenshot({path:path.join(output,'server-update-folder-in-use.png')});
+    }finally{await f.context.close();}
+  });
+  await check('Both teacher overviews follow an installation through an outage and reload',async()=>{
+    for (const entry of ['kontrolpanel.html','laerer.html']) {
+      const f=await fixture(entry,{width:1366,height:900},{realAuth:true});
+      const overview=f.page.locator('#server-update-overview');
+      try{
+        await f.page.locator('#panel').waitFor();await f.available();await f.confirm();
+        await f.page.locator('#server-update-status').filter({hasText:'Henter'}).waitFor();
+        if(entry==='kontrolpanel.html')await f.page.getByRole('link',{name:'Forside',exact:true}).click();
+        await overview.filter({hasText:'Hovedserveren henter'}).waitFor();
+        f.control.status=503;await overview.filter({hasText:'Henter status igen automatisk'}).waitFor();
+        assert.equal(await f.page.locator('#server-update-download').isHidden(),true);
+        const accessible=await new AxeBuilder({page:f.page}).include('#server-update-overview').analyze();
+        assert.deepEqual(accessible.violations.map(v=>v.id),[]);
+        await overview.scrollIntoViewIfNeeded();
+        if(output)await f.page.screenshot({path:path.join(output,entry.replace('.html','')+'-overview-offline.png')});
+        f.control.sessionOffline=true;await f.page.reload();
+        await f.page.locator(entry==='kontrolpanel.html'?'#status':'#indlaeser').filter({hasText:'Henter status igen automatisk'}).waitFor();
+        Object.assign(f.state,{state:'succeeded',installed_version:f.state.candidate.version});
+        f.control.sessionOffline=false;f.control.status=200;
+        await overview.filter({hasText:'er opdateret til'}).waitFor();
+        f.control.sessionOffline=true;await f.page.reload();
+        const status=f.page.locator(entry==='kontrolpanel.html'?'#status':'#indlaeser');
+        await status.filter({hasText:'Genindlæs siden'}).waitFor();
+        assert.doesNotMatch(await status.innerText(),/opdateringen kan stadig køre/i);
+        assert.equal(f.sent.length,1);assert.deepEqual(f.errors,[]);
+      }finally{await f.context.close();}
+    }
+  });
   await check('Failed, interrupted, unavailable, malicious and stale states fail closed',async()=>{
     const f=await fixture();try{
-      await f.activate();await f.available();Object.assign(f.state,{state:'failed',code:'signature_failed',queues_paused:false});await f.refresh();assert.equal(await f.page.locator('#server-update-install').isEnabled(),false);assert.match(await f.page.locator('#server-update-error').innerText(),/ikke/);
+      await f.activate();await f.available();Object.assign(f.state,{state:'failed',code:'signature_failed',queues_paused:false});await f.refresh();assert.equal(await f.page.locator('#server-update-install').isEnabled(),false);assert.match(await f.page.locator('#server-update-error').innerText(),/Hent status/);
       f.state.state='interrupted';await f.refresh();assert.match(await f.page.locator('#server-update-status').innerText(),/afklaret|afbrudt/);
       assert.equal(await f.page.locator('#server-update-check').innerText(),'Afklar opdateringen');assert.equal(await f.page.locator('#server-update-check').isEnabled(),true);
       Object.assign(f.state,{state:'idle',available:false});await f.refresh();assert.equal(await f.page.locator('#server-update-check').isEnabled(),false);
@@ -129,7 +195,7 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
   await check('Interrupted reconciliation only checks; retained download is informational after confirmed success',async()=>{
     const f=await fixture();try{
       await f.activate();await f.available();Object.assign(f.state,{state:'interrupted',command_id:'12345678-1234-4234-8234-123456789abc'});await f.refresh();
-      assert.match(await f.page.locator('#server-update-status').innerText(),/kun.*tidligere/);assert.match(await f.page.locator('#server-update-status').innerText(),/ikke.*igen/);
+      assert.match(await f.page.locator('#server-update-status').innerText(),/Afklar opdateringen.*tidligere installation/);
       const reads=f.sent.length;await f.refresh();assert.equal(f.sent.length,reads,'GET refresh remains read-only');
       await f.page.locator('#server-update-check').click();await f.page.locator('#server-update-status').filter({hasText:'Søger'}).waitFor();assert.equal(f.sent.length,1);assert.equal(f.sent[0].path,endpoint+'/check');
       f.state.state='interrupted';await f.refresh();assert.match(await f.page.locator('#server-update-status').innerText(),/Kontakt IT/);

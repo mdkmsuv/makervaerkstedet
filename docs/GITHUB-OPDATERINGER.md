@@ -21,7 +21,7 @@ HTTPS/CA og kontrollerer også apt-repositoryets GPG-signatur.
 | Signér | GPG for apt; minisign for feed, coremanifest og separat appkatalog |
 | Publicér | Versioneret GitHub-release efter konkret mandat |
 | Importér | Serverens `simple_update_import.py` verificerer feed, snapshot, katalog og hashes før lokal publicering |
-| Bestil | Læreren vælger core under **Teknik** eller apps under **Appkatalog** samt konkrete computere |
+| Bestil | Læreren åbner **Opdateringer**, vælger **Elevcomputere** eller **Apps** og markerer de ønskede computere |
 | Udfør | Den installerede native updater verificerer og installerer den bestilte, præcise ændring |
 | Bekræft | Faktisk native rapport, activation og relevant tilstand; download eller ordre er ikke færdig installation |
 
@@ -90,9 +90,8 @@ køres igen for at opdele apps. Se [backup](MAKERSPACE-BACKUP.md) og
 
 ## Hovedserveren opdateres fra lærerens panel
 
-Fra serverversion `2.1.0-20261117.4` vælges **Teknik → Hovedserver → Søg
-efter serveropdatering**. Panelet viser installeret og tilgængelig version.
-Vælg **Opdatér hovedserveren**, og bekræft. Serveren henter selv den signerede
+Vælg **Opdateringer → Server og køer → Søg efter opdatering**. I ældre paneler ligger funktionen under **Teknik → Hovedserver**. Panelet viser installeret og tilgængelig version.
+Vælg **Opdatér server og køer**, og bekræft. Serveren henter selv den signerede
 Windows-installationsfil fra projektets faste GitHub-release og kontrollerer
 signatur, rolle, version og indhold før installation. Du behøver ikke gemme
 eller åbne EXE-filen selv. En ældre installation skal først opdateres med en

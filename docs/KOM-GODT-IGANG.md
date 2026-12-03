@@ -127,7 +127,7 @@ Engangskoden gælder i 30 minutter. Del kun den aktuelle offentlige
    Tryk Enter for en ny søgning efter filen. Vælg skolefilen, og indtast
    computerens unikke navn og engangskoden fra lærerens panel.
 5. Efter tilmelding tilknyttes computeren som **Elevcomputer** i lærerens
-   **Teknik → Opdatér computere → Tilknyt registrerede computere**.
+   **Opdateringer → Elevcomputere → Tilknyt nye computere**.
    Opdatér om nødvendigt først opdateringstjenesten og derefter elevsystemet,
    så basis passer til appsene. Følg den præcise rækkefølge i
    [EXE-/ISO-vejledningens afsnit 3](INSTALLATION-FRA-EXE-OG-ISO.md#3-tilmeld-eleven-til-den-nye-server).

@@ -170,7 +170,7 @@ genoptager aktiveringen uden at installere Scratch eller hente pakkerne igen.
 En ny bestilling er ikke nødvendig. Andre manglende tjenester bliver stadig
 rapporteret som fejl.
 
-Ved en vedvarende migrationsfejl åbner læreren **Teknik → Opdateringer**,
+Ved en vedvarende migrationsfejl åbner læreren **Opdateringer → Elevcomputere**,
 finder computerens seneste resultat og vælger **Stop genforsøg** på den
 pågældende computer. Serveren trækker kun det afventende forsøg tilbage.
 En apt-installation, som allerede kører på computeren, afbrydes ikke;
