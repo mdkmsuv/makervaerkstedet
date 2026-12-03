@@ -21,6 +21,8 @@ SSH_VAERTSNOEGLE = re.compile(r'ssh-ed25519 [A-Za-z0-9+/]{68}')
 ITERATIONER = 600_000
 SESSION_SEKUNDER = 8 * 3600
 VAERKSTED_LUKNING_SEKUNDER = 2 * 3600
+TEGNPRINT_APP = 'tegnprint'
+TEGNPRINT_MODES = ('lukket', 'akvarium', 'fri')
 IKKE_ANGIVET = object()
 # Keep failed-login bookkeeping bounded even when a hostile network presents
 # many source addresses.  A source is still limited to ten attempts/minute;
@@ -50,7 +52,8 @@ class Tilstand:
         self.mappe.mkdir(parents=True, exist_ok=True)
         self.apps = list(apps)                # liste af app-konfigurationer i visningsorden
         self.vaerksteder = {a['id'] for a in apps
-                           if a.get('type', 'vaerksted') != 'browser'
+                           if a['id'] != TEGNPRINT_APP
+                           and a.get('type', 'vaerksted') != 'browser'
                            and a.get('luk_ved_genstart') is not True}
         self.ur = ur
         self.laas = threading.RLock()
@@ -64,6 +67,11 @@ class Tilstand:
             gemte_aabne = {}
         gemt_version = gemt.get('version', 1)
         version = gemt_version if type(gemt_version) is int and gemt_version > 0 else 1
+        tegnprint_mode = gemt.get('tegnprint_mode')
+        # En lukning fra politikformatet med to uafhængige valg må ikke ophæves.
+        if (tegnprint_mode not in TEGNPRINT_MODES or aabne_fejl
+                or gemte_aabne.get(TEGNPRINT_APP, True) is not True):
+            tegnprint_mode = 'lukket'
 
         # Gemte lærer-valg vinder over standarden. Manglende valg bruger
         # standard_aaben; ugyldige værdier starter lukket, så "false" aldrig
@@ -73,10 +81,17 @@ class Tilstand:
         aabne = {key:value for key,value in gemte_aabne.items()
                  if isinstance(key,str) and re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}',key) and type(value) is bool}
         opstart_aendrede = aabne_fejl
+        if 'tegnprint_mode' in gemt:
+            opstart_aendrede |= tegnprint_mode != gemt['tegnprint_mode']
+        if TEGNPRINT_APP in aabne:
+            aabne[TEGNPRINT_APP] = tegnprint_mode != 'lukket'
+            opstart_aendrede |= aabne[TEGNPRINT_APP] != gemte_aabne[TEGNPRINT_APP]
         for app in apps:
             app_id = app['id']
             gemt_aaben = gemte_aabne.get(app_id, IKKE_ANGIVET)
-            if aabne_fejl:
+            if app_id == TEGNPRINT_APP:
+                aaben = tegnprint_mode != 'lukket'
+            elif aabne_fejl:
                 aaben = False
             elif app.get('luk_ved_genstart') is True:
                 aaben = False
@@ -103,7 +118,7 @@ class Tilstand:
             gemte_frister = {}
             opstart_aendrede = True
         frister = {key:value for key,value in gemte_frister.items()
-                   if key in aabne and key not in {app['id'] for app in apps}
+                   if key != TEGNPRINT_APP and key in aabne and key not in {app['id'] for app in apps}
                    and type(value) in (int,float) and math.isfinite(value) and value>0}
         nu = self.ur()
         for app_id in self.vaerksteder:
@@ -123,9 +138,11 @@ class Tilstand:
         if opstart_aendrede:
             version += 1
             skriv_json(self.mappe / 'tilstand.json',
-                       {'aabne': aabne, 'version': version, 'lukket_indtil': frister})
+                       {'aabne': aabne, 'version': version, 'lukket_indtil': frister,
+                        'tegnprint_mode': tegnprint_mode})
         self.aabne = aabne
         self.lukket_indtil = frister
+        self.tegnprint_mode = tegnprint_mode
         self.version = version
         self.computere = laes_json(self.mappe / 'computere.json', {})
         for c in self.computere.values():
@@ -147,7 +164,11 @@ class Tilstand:
             if not additions:return
             aabne,frister=dict(self.aabne),dict(self.lukket_indtil)
             for app in additions:
-                app_id=app['id'];self.vaerksteder.add(app_id)
+                app_id = app['id']
+                if app_id == TEGNPRINT_APP:
+                    aabne[app_id] = self.tegnprint_mode != 'lukket'
+                    continue
+                self.vaerksteder.add(app_id)
                 aabne.setdefault(app_id,True)
                 if not aabne[app_id]:
                     deadline=frister.get(app_id,self.ur()+VAERKSTED_LUKNING_SEKUNDER)
@@ -160,12 +181,15 @@ class Tilstand:
                     'kategori':app['category'],'type':'lokal','lokal_service':True,'klar':True,
                     'port':urlsplit(app['start']).port,'start_url':app['start']})
 
-    def _gem_valg(self, aabne, frister):
+    def _gem_valg(self, aabne, frister, tegnprint_mode=None):
         """Kald under låsen. Aktiv politik ændres først efter vellykket disk-write."""
         version = self.version + 1
+        tegnprint_mode = self.tegnprint_mode if tegnprint_mode is None else tegnprint_mode
         skriv_json(self.mappe / 'tilstand.json',
-                   {'aabne': aabne, 'version': version, 'lukket_indtil': frister})
+                   {'aabne': aabne, 'version': version, 'lukket_indtil': frister,
+                    'tegnprint_mode': tegnprint_mode})
         self.aabne, self.lukket_indtil, self.version = aabne, frister, version
+        self.tegnprint_mode = tegnprint_mode
         for c in self.computere.values():
             if aabne.get(c.get('gaa_hjem_venter'), False):
                 c.pop('gaa_hjem_venter', None)
@@ -213,20 +237,49 @@ class Tilstand:
                 raise ValueError('App-status skal være true eller false.')
             nu = self.ur()
             aabne, frister = dict(self.aabne), dict(self.lukket_indtil)
+            tegnprint_mode = self.tegnprint_mode
             for app_id, frist in list(frister.items()):
                 if frist <= nu:
                     aabne[app_id] = True
                     del frister[app_id]
             for app_id, aaben in aendringer.items():
+                if app_id == TEGNPRINT_APP:
+                    # Kun et eksplicit modevalg kan åbne Tegn og print.
+                    if not aaben:
+                        tegnprint_mode = 'lukket'
+                        aabne[app_id] = False
+                    continue
                 aabne[app_id] = aaben
                 if aaben:
                     frister.pop(app_id, None)
                 elif app_id in self.vaerksteder:
                     # Et gentaget Luk alle flytter ikke en eksisterende frist.
                     frister.setdefault(app_id, nu + VAERKSTED_LUKNING_SEKUNDER)
-            if aabne != self.aabne or frister != self.lukket_indtil:
-                self._gem_valg(aabne, frister)
+            if (aabne != self.aabne or frister != self.lukket_indtil
+                    or tegnprint_mode != self.tegnprint_mode):
+                self._gem_valg(aabne, frister, tegnprint_mode=tegnprint_mode)
             return self.version
+
+    def saet_alle(self, aaben):
+        # Medtag apps fra det signerede katalog. Internet har sit eget lærervalg.
+        with self.laas:
+            return self.saet({app['id']: aaben for app in self.apps
+                             if app.get('type', 'vaerksted') != 'browser'})
+
+    def saet_tegnprint(self, mode):
+        if mode not in TEGNPRINT_MODES:
+            raise ValueError('Vælg lukket, akvarium eller fri til Tegn og print.')
+        with self.laas:
+            if mode != self.tegnprint_mode:
+                aabne = dict(self.aabne)
+                if TEGNPRINT_APP in aabne:
+                    aabne[TEGNPRINT_APP] = mode != 'lukket'
+                self._gem_valg(aabne, self.lukket_indtil, tegnprint_mode=mode)
+            return self.version
+
+    def effektiv_tegnprint_mode(self):
+        with self.laas:
+            return self.tegnprint_mode if TEGNPRINT_APP in self.aabne else 'lukket'
 
     def apps_til_elever(self):
         with self.laas:
@@ -245,7 +298,8 @@ class Tilstand:
         c = self.computere.get(computer, {})
         aktuel = c.get('aktuel_visning', c.get('visning', 'start'))
         lukket_app = aktuel if aktuel in self.aabne and not self.aabne[aktuel] else None
-        return {'version': self.version, 'lukket_app': lukket_app, 'apps': [
+        return {'version': self.version, 'tegnprint_mode': self.tegnprint_mode,
+                'lukket_app': lukket_app, 'apps': [
              {'id': a['id'], 'navn': a['navn'], 'beskrivelse': a.get('beskrivelse', ''),
               'type': a.get('type', 'vaerksted'), 'native_app': a.get('native_app'),
               'port': a.get('port'), 'start_url': a.get('start_url'),
@@ -384,7 +438,8 @@ class Tilstand:
             apps = self._apps_til_elever_laast()['apps']
             for a in apps:
                 a['i_brug'] = sum(1 for c in computere if c['visning'] == a['id'])
-            return {'version': self.version, 'apps': apps, 'computere': computere}
+            return {'version': self.version, 'tegnprint_mode': self.tegnprint_mode,
+                    'apps': apps, 'computere': computere}
 
 
 class Laererkode:

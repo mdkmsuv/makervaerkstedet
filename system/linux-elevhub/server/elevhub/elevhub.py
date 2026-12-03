@@ -613,6 +613,8 @@ class Hub(Grund):
             return self.device_update()
         if sti == '/api/apps':
             return self.svar(200, self.server.tilstand.apps_til_elever(), ekstra=self.CORS)
+        if sti == '/api/tegnprint/tilstand':
+            return self.svar(200, {'mode': self.server.tilstand.effektiv_tegnprint_mode()})
         if sti == '/api/health':
             return self.svar(200, {'ok': True, **self.server.runtime_health}, ekstra=self.CORS)
         self.svar(404, {'error': 'Findes ikke.'}, ekstra=self.CORS)
@@ -929,15 +931,19 @@ class Laerer(Grund):
                             self.client_address[0], state['paused'], state['version'])
                 return self.svar(200, {'pause': state})
             tilstand = self.server.tilstand
+            if sti == '/api/laerer/tegnprint':
+                mode = d.get('mode')
+                version = tilstand.saet_tegnprint(mode)
+                log.warning('Tegn og print ændret fra %s: mode=%s version=%s',
+                            self.client_address[0], mode, version)
+                return self.svar(200, {'version': version, 'mode': mode})
             aaben = d.get('aaben')
             if not isinstance(aaben, bool):
                 raise ValueError('Feltet aaben skal være true eller false.')
             if sti == '/api/laerer/app':
                 version = tilstand.saet({str(d.get('id')): aaben})
             elif sti == '/api/laerer/alle':
-                # Internet kræver altid sit eget, udtrykkelige lærerklik.
-                version = tilstand.saet({a['id']: aaben for a in self.server.apps
-                                        if a.get('type', 'vaerksted') != 'browser'})
+                version = tilstand.saet_alle(aaben)
             else:
                 if laengde:
                     self.close_connection = True

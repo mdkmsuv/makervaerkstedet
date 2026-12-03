@@ -15,6 +15,7 @@ from makerspace_laser_admin import LaserAdministration
 from makerspace_laser import LaserSnapshots
 from makerspace_store import ACTIONS, Conflict, MakerspaceStore, fields
 from makerspace_workflows import WorkflowValidationError, templates, validate_definition
+from print_plates import plate_config
 
 SCOPES = ['makerspace:read', 'machines:write', 'workflows:write', 'jobs:write', 'queues:write', 'audit:read']
 CREDIT = 'Kreditering: Klostermarksskolen.'
@@ -149,9 +150,28 @@ def handle(handler, path, body=None):
         if actor is None:
             handler.svar(401, {'error': 'Log ind på kontrolpanelet.'})
             return True
+        if path == '/api/makerspace/print-access':
+            reading = handler.command in ('GET', 'HEAD')
+            service.require(actor, 'makerspace:read' if reading else 'queues:write')
+            if not reading:
+                fields(body, ('id',))
+                if not isinstance(body['id'], str) or not re.fullmatch(r'[a-f0-9]{32}', body['id']):
+                    raise ValueError('Ugyldig blokering.')
+            try:
+                result = service.printers.print_access(None if reading else body)
+            except OSError:
+                handler.svar(503, {'error': 'Printadgangen kunne ikke bekræftes. Hent status igen.'})
+            else:
+                handler.svar(200, result)
+            return True
         if handler.command in ('GET', 'HEAD'):
             if path == '/api/makerspace/state':
                 result = service.snapshot(actor)
+                folder = getattr(getattr(handler.server, 'tilstand', None), 'mappe', None)
+                if folder is not None:
+                    _, review_url = plate_config(folder)
+                    if review_url:
+                        result['print_review_url'] = review_url
             elif path == '/api/makerspace/actions':
                 result = service.actions(actor)
             elif path == '/api/makerspace/audit':

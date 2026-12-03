@@ -1,6 +1,12 @@
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const teacher = location.pathname === '/laerer';
+const reviewPrinter = teacher ? /^#printer-([A-Za-z0-9][A-Za-z0-9_-]{0,79})$/.exec(location.hash)?.[1] : null;
+const openPrintQueue = teacher && location.hash === '#teacher-queue';
+let reviewFocused = false;
+let teacherPrinterMarkup = '';
+let printQueueFocused = false;
+let teacherQueueMarkup = '';
 const statusText={workflow_wait:'Afventer lærerens workflow',queued:'I kø',preparing:'Klargør modellen',dispatching:'Sender til printer',starting:'Starter snart',printing:'Printer',recovering:'Kontrollerer printerens job',attention:'Spørg en voksen',done:'Færdig!',failed:'Kunne ikke printes',cancelled:'Afbrudt'};
 const printerText={offline:'Ikke forbundet',disabled:'Uden for børnekøen',ready:'Klar til print',printing:'Printer lige nu',preparing:'Klargør et print',bed:'Venter på ryddet plade',attention:'Skal ses af en voksen'};
 const qualityText={fast:'Hurtig',standard:'Standard',beautiful:'Smuk'};
@@ -103,9 +109,25 @@ function stoppedJobAction(p){
 function isolateJobAction(job){
   return `<div><button class="secondary" data-resolve="${job.id}" data-result="isolated">Isolér uafklaret job</button><p class="small-note">Printeren kan stadig køre. Isolation frigiver ikke pladen. Ret forbindelsen og kontrollér printeren fysisk før næste print.</p></div>`;
 }
-function resolveJob(button){
+async function resolveJob(button){
   if(button.dataset.result==='isolated'&&!confirm('Isolér det uafklarede job i køen? Printeren kan stadig køre. Isolation stopper ikke printeren og frigiver ikke pladen. Kontrollér printeren fysisk, og ret forbindelsen.'))return;
-  adminAction('/api/jobs/resolve',{id:button.dataset.resolve,result:button.dataset.result});
+  const card = button.closest('[data-teacher-printer]');
+  const queue = button.closest('#teacher-queue');
+  if (queue?.hasAttribute('aria-busy')) return;
+  const errorId = queue ? 'teacher-queue-error' : 'admin-error';
+  if (queue) {
+    queue.setAttribute('aria-busy','true');
+    queueJobDetails(button).append($(errorId));
+  }
+  try {
+    if (await adminAction('/api/jobs/resolve',{id:button.dataset.resolve,result:button.dataset.result}, errorId) && card) {
+      const updated = document.getElementById(card.id);
+      const release = updated?.querySelector('[data-release]:enabled');
+      (release || updated?.querySelector('h2'))?.focus();
+    }
+  } finally {
+    queue?.removeAttribute('aria-busy');
+  }
 }
 function renderQueueMode(){
   const paused = connected ? state?.paused : null;
@@ -116,14 +138,60 @@ function renderQueueMode(){
   if ($('queue-mode').textContent !== title) $('queue-mode').textContent = title;
   if ($('queue-mode-detail').textContent !== detail) $('queue-mode-detail').textContent = detail;
 }
+function updateTeacherPrinters(markup) {
+  const root = $('teacher-printers');
+  if (teacherPrinterMarkup !== markup) {
+    const focused = document.activeElement;
+    const card = focused.closest('[data-teacher-printer]');
+    const action = card && ['release', 'resolve', 'camera', 'finish'].find(name => focused.hasAttribute('data-' + name));
+    root.innerHTML = teacherPrinterMarkup = markup;
+    const updated = card && document.getElementById(card.id);
+    if (updated) {
+      const control = action && updated.querySelector(`[data-${action}]:enabled`);
+      (control || updated.querySelector('h2'))?.focus({preventScroll: true});
+    }
+  }
+  if (reviewPrinter && !reviewFocused) {
+    const heading = document.getElementById('printer-' + reviewPrinter)?.querySelector('h2');
+    if (heading) {
+      reviewFocused = true;
+      heading.focus();
+    }
+  }
+}
+
 function renderTeacher(){
   if(!adminReady||!state)return;
+  $('teacher-content').hidden=false;
   renderQueueMode();
-  $('teacher-printers').innerHTML=state.printers.length?state.printers.map(p=>`<article class="teacher-printer"><div class="panel-heading"><h2>${esc(p.name)}</h2><span class="muted">${esc(p.model)}</span></div><span class="printer-state ${p.status}">${printerText[p.status]}${p.status==='printing'?` · ${p.progress}%`:''}</span><div class="printer-swatches">${p.colours.map(c=>swatch(c)).join('')||'<span class="small-note">Ingen genkendte PLA-farver</span>'}</div><button class="primary" data-release="${p.id}" ${!p.can_release?'disabled':''}>${p.bed_clear?'Pladen er frigivet':'Pladen er ryddet'}</button>${stoppedJobAction(p)}${state.demo&&p.status==='printing'?`<button class="secondary" data-finish="${p.id}">Afslut demoprint</button>`:''}${!state.demo?`<p class="small-note">${['RUNNING','PREPARE','PAUSE'].includes(p.machine_state)?'Printer nu · '+p.progress+' %':p.machine_state==='OFFLINE'?'Ingen statusforbindelse':'Forbundet · afsluttet eller stoppet'}</p>${p.model==='H2D'?'<p class="small-note">Kamera og lærerprint i Bambu Studio / Handy.</p>':`<button class="secondary" data-camera="${p.id}" aria-label="Vis kamera: ${esc(p.name)}">Vis kamera</button>`}`:''}${p.message?`<p class="small-note">${esc(p.message)}</p>`:''}</article>`).join(''):'<p class="muted">Ingen printere er tilsluttet endnu.</p>';
+  updateTeacherPrinters(state.printers.length?state.printers.map(p=>`<article class="teacher-printer" data-teacher-printer id="printer-${esc(p.id)}"><div class="panel-heading"><h2 tabindex="-1">${esc(p.name)}</h2><span class="muted">${esc(p.model)}</span></div><span class="printer-state ${p.status}">${printerText[p.status]}${p.status==='printing'?` · ${p.progress}%`:''}</span><div class="printer-swatches">${p.colours.map(c=>swatch(c)).join('')||'<span class="small-note">Ingen genkendte PLA-farver</span>'}</div><button class="primary" data-release="${p.id}" ${!p.can_release?'disabled':''}>${p.bed_clear?'Pladen er frigivet':'Pladen er ryddet'}</button>${stoppedJobAction(p)}${state.demo&&p.status==='printing'?`<button class="secondary" data-finish="${p.id}">Afslut demoprint</button>`:''}${!state.demo?`<p class="small-note">${['RUNNING','PREPARE','PAUSE'].includes(p.machine_state)?'Printer nu · '+p.progress+' %':p.machine_state==='OFFLINE'?'Ingen statusforbindelse':'Forbundet · afsluttet eller stoppet'}</p>${p.model==='H2D'?'<p class="small-note">Kamera og lærerprint i Bambu Studio / Handy.</p>':`<button class="secondary" data-camera="${p.id}" aria-label="Vis kamera: ${esc(p.name)}">Vis kamera</button>`}`:''}${p.message?`<p class="small-note">${esc(p.message)}</p>`:''}</article>`).join(''):'<p class="muted">Ingen printere er tilsluttet endnu.</p>');
   const jobs=state.jobs.filter(j=>['attention','recovering','failed'].includes(j.status));
   $('attention-jobs').innerHTML=jobs.length?jobs.map(j=>{const archived=libraryEntries.find(e=>e.jobs?.some(job=>job.id===j.id));return `<div class="attention-row"><div><strong>${esc(j.filename)} · ${esc(statusText[j.status])}</strong><p>${esc(j.message)} ${esc(j.printer_id?printerName(j.printer_id):'')}</p></div><div class="attention-actions">${j.status==='failed'?`<button class="secondary" data-diagnostic="${esc(j.id)}">Se fejl</button>${archived?`<button class="secondary" data-library-reprint="${esc(archived.digest)}" data-library-name="${esc(archived.filename)}" data-library-colour="${esc(archived.colour||'')}" data-library-quality="${esc(archived.quality||'standard')}">Send igen</button>`:''}`:''}${j.status!=='failed'?`<button class="secondary" data-diagnostic="${esc(j.id)}">Se fejl</button>`:''}${j.resolution_options?.includes('isolated')?isolateJobAction(j):''}${j.status==='attention'?`<button class="secondary" data-resolve="${j.id}" data-result="done" ${j.resolution_options?.includes('done')?'':'disabled'}>Printet er færdigt</button><button class="secondary" data-resolve="${j.id}" data-result="cancelled" ${j.resolution_options?.includes('cancelled')?'':'disabled'}>Printet er stoppet</button>`:''}</div></div>`}).join(''):'<p class="muted">Ingen print i fejlkøen.</p>';
-  const queued=state.jobs.filter(j=>j.status==='queued').sort((a,b)=>a.created-b.created);
-  $('teacher-queue').innerHTML=queued.length?queued.map(j=>`<div class="attention-row"><div><strong>${esc(j.filename)}</strong><p>${esc(j.message||'Venter på en passende ledig printer med ryddet plade.')}</p></div><div class="attention-actions"><button class="secondary" data-resolve="${j.id}" data-result="cancelled">Fjern fra køen</button></div></div>`).join(''):'<p class="muted">Ingen print i kø.</p>';
+  renderTeacherQueue();
+}
+function renderTeacherQueue() {
+  const queue = $('teacher-queue');
+  const heading = $('teacher-queue-heading');
+  const queued = state.jobs.filter(job => job.status === 'queued').sort((a, b) => a.created - b.created);
+  const markup = queued.length ? queued.map(job => `<div class="attention-row"><div><strong>${esc(job.filename)}</strong><p>${esc(job.message || 'Venter på en passende ledig printer med ryddet plade.')}</p></div><div class="attention-actions"><button class="secondary" data-resolve="${esc(job.id)}" data-result="cancelled" aria-label="Fjern fra køen: ${esc(job.filename)}">Fjern fra køen</button></div></div>`).join('')
+    : '<p class="muted">Ingen print i kø.</p>';
+  if (teacherQueueMarkup !== markup) {
+    const focused = queue.contains(document.activeElement) && document.activeElement.dataset.resolve;
+    const error = $('teacher-queue-error');
+    const errorJob = error.closest('.attention-row')?.querySelector('[data-resolve]').dataset.resolve;
+    if (errorJob) queue.before(error);
+    queue.innerHTML = teacherQueueMarkup = markup;
+    const button = id => queue.querySelector(`[data-resolve="${CSS.escape(id)}"]`);
+    if (errorJob) queueJobDetails(button(errorJob))?.append(error);
+    if (focused) (button(focused) || heading).focus();
+  }
+  if (openPrintQueue && !printQueueFocused) {
+    printQueueFocused = true;
+    heading.focus();
+  }
+}
+function queueJobDetails(button) {
+  return button?.closest('.attention-row').firstElementChild;
 }
 function libraryEntryId(entry){return String(entry.digest||'')}
 function renderLibrary(entries){
@@ -291,7 +359,11 @@ $('send-button').addEventListener('click',async()=>{
 $('receipt').addEventListener('click',event=>{if(event.target.closest('#new-print'))$('file-input').click()});
 $('print-confirmation-close').addEventListener('click',()=>{$('print-confirmation').close();$('mini-queue-heading').scrollIntoView({behavior:'smooth',block:'nearest'})});
 function setTeacherSession(ready){
-  adminReady=ready;window.teacherSessionReady=ready;$('login-form').hidden=ready;$('teacher-content').hidden=!ready;$('teacher-logout').hidden=!ready;
+  adminReady=ready;window.teacherSessionReady=ready;$('login-form').hidden=ready;$('teacher-content').hidden=!ready||!state;$('teacher-logout').hidden=!ready;
+  if (!ready) {
+    printQueueFocused = false;
+    showError('teacher-queue-error', '');
+  }
   if(ready){renderTeacher();window.refreshPrintAccess?.(true);window.teacherPrinterSettings?.refresh?.()}
   else{libraryEpoch++;libraryRead++;libraryEntries=[];libraryPageData=null;libraryPage=1;libraryPolicyDirty=false;libraryPolicyRequest=null;libraryDeletes.clear();libraryInflight.clear();libraryRequests.clear();$('library-list').innerHTML='';if($('library-storage'))$('library-storage').textContent='';if($('library-result'))$('library-result').textContent='';if($('library-pending'))$('library-pending').innerHTML='';$('admin-token').value='';window.closeTeacherCamera?.();window.teacherPrinterSettings?.clear?.();document.querySelectorAll('#teacher-content dialog[open]').forEach(dialog=>dialog.close())}
 }
@@ -304,18 +376,25 @@ async function login(){
 $('login-form').addEventListener('submit',event=>{event.preventDefault();login()});
 $('teacher-logout').addEventListener('click',async()=>{try{await api('/api/auth/logout',{});setTeacherSession(false);showError('login-error','');$('admin-token').focus()}catch(error){showError('admin-error','Du er ikke logget ud endnu. '+error.message)}});
 const releasingPrinters=new Set();
-async function adminAction(path,body){
+async function adminAction(path,body,errorId='admin-error'){
   const releasing=path==='/api/printers/release';
   if(releasing&&releasingPrinters.has(body.id))return false;
   if(releasing){releasingPrinters.add(body.id);$('release-sample-status').textContent='Frigiver den kontrollerede plade…';}
-  showError('admin-error','');
+  showError(errorId,'');
   try{
     const result=await api(path,body,true);
     if(releasing)$('release-sample-status').textContent='Pladen er frigivet.';
-    try{state=await api('/api/state');renderTeacher()}catch{showError('admin-error','Ændringen er gemt. Venter på opdateret status.')}return true;
+    try{state=await api('/api/state');renderTeacher()}catch{showError(errorId,'Ændringen er gemt. Venter på opdateret status.')}return true;
   }catch(error){
     if(releasing)$('release-sample-status').textContent='Pladen blev ikke frigivet.';
-    showError('admin-error',error.message);$('admin-error').scrollIntoView({behavior:'smooth',block:'nearest'});return false;
+    if (errorId === 'teacher-queue-error' && error.status === 401) {
+      showError('login-error', 'Log ind igen for at fjerne print fra køen.');
+      $('admin-token').focus();
+      return false;
+    }
+    const message = errorId === 'teacher-queue-error' && !error.status
+      ? 'Fjernelsen kunne ikke bekræftes. Kontrollér køen, og prøv igen.' : error.message;
+    showError(errorId,message);$(errorId).scrollIntoView({behavior:'smooth',block:'nearest'});return false;
   }finally{if(releasing)releasingPrinters.delete(body.id);}
 }
 $('teacher-printers').addEventListener('click',event=>{const resolve=event.target.closest('[data-resolve]');if(resolve){resolveJob(resolve);return}const release=event.target.closest('[data-release]'),finish=event.target.closest('[data-finish]');if(release)adminAction('/api/printers/release',{id:release.dataset.release});if(finish)adminAction('/api/demo/finish',{id:finish.dataset.finish})});

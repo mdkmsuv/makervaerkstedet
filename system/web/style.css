@@ -243,6 +243,8 @@ input:not([type=checkbox]), select { width: 100%; min-width: 0; background: #faf
 .attention-row p { margin: 5px 0 0; font-size: 13px; color: var(--muted); }
 .attention-actions { display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
 .attention-actions button { font-size: 13px; padding: 9px 12px; min-height: 40px; white-space: normal; }
+#teacher-queue .attention-actions button { min-height: 44px; }
+#teacher-queue[aria-busy] button { cursor: progress; }
 .camera-panel { border-top: 3px solid var(--brand); scroll-margin-top: 24px; }
 .camera-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
 .camera-toolbar .small-note { margin: 0; }
