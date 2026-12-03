@@ -5,6 +5,8 @@ window.MakerspacePrinters = (() => {
     const $ = id => root.querySelector('#' + id);
     let generation = 0, busy = false, active = true, available = false;
     let pending = null, editVersion = null, editorOpener = null;
+    let cards = [];
+    const printerOrder = new Intl.Collator('da-DK', {numeric:true});
     const controllers = new Set();
     const requestId = () => crypto.randomUUID().replaceAll('-', '');
     const message = text => { if (active) $('printer-error').textContent = text || ''; };
@@ -58,6 +60,20 @@ window.MakerspacePrinters = (() => {
       values.forEach(value => select.append(new Option(String(value), String(value))));
       select.value = selected;
     }
+    function filterPrinters() {
+      const query = $('printer-search').value.trim().toLocaleLowerCase('da-DK');
+      const enabled = $('printer-queue-filter').value;
+      let shown = 0;
+      for (const {card, printer} of cards) {
+        const searchable = [printer.name, printer.location, printer.model].join(' ').toLocaleLowerCase('da-DK');
+        card.hidden = !searchable.includes(query) || (enabled === 'active' && !printer.enabled) || (enabled === 'inactive' && printer.enabled);
+        if (!card.hidden) shown++;
+      }
+      const text = !available ? '' : !cards.length ? 'Ingen printere er registreret.' : !shown ? 'Ingen printere matcher.'
+        : (shown===cards.length ? shown : `${shown} af ${cards.length}`) + (cards.length===1 ? ' printer' : ' printere');
+      const result = $('printer-filter-result');
+      if (result.textContent !== text) result.textContent = text;
+    }
     function render(data) {
       const config = data?.printer_administration;
       available = config?.status === 'ok' && Array.isArray(config.printers) &&
@@ -65,31 +81,56 @@ window.MakerspacePrinters = (() => {
       if (!available) {
         $('printer-status').textContent = config?.status === 'not_configured'
           ? 'Printeradministration er ikke konfigureret endnu.' : 'Printeradministration er midlertidigt utilgængelig.';
-        $('printers').replaceChildren(); controls(); return;
+        cards = []; $('printers').replaceChildren(); $('printer-list-filters').hidden = true;
+        filterPrinters(); controls(); return;
       }
       options($('printer-model'), config.models, 'Vælg model');
       options($('printer-bed-type'), config.bed_types, 'Vælg pladetype');
+      const opened = new Set(cards.filter(entry=>entry.details.open).map(entry=>entry.printer.id));
+      const focused = cards.find(entry=>entry.card.contains?.(document.activeElement));
+      const action = focused && document.activeElement.getAttribute('data-printer-action');
       const root = $('printers'); root.replaceChildren();
-      $('printer-status').textContent = 'Printerlisten er opdateret.';
-      if (!config.printers.length) {
-        const empty = document.createElement('p'); empty.className = 'empty';
-        empty.textContent = 'Ingen printere er registreret.'; root.append(empty);
-      }
-      config.printers.forEach(printer => {
+      $('printer-list-filters').hidden = !config.printers.length;
+      cards = [...config.printers].sort((a,b)=>printerOrder.compare(a.name,b.name)).map(printer => {
         const card = document.createElement('article'); card.className = 'item ' + (printer.enabled ? 'active' : '');
         const heading = document.createElement('h3'); heading.textContent = printer.name; card.append(heading);
-        const details = document.createElement('p');
-        details.textContent = [printer.location, printer.model, printer.bed_type,
-          printer.requires_restart ? 'Forbindelsesfejl · afventer genstart af printertjenesten' :
-            (printer.enabled ? 'Aktiv i printkøen' : 'Deaktiveret i printkøen'), 'Version ' + printer.version].filter(Boolean).join(' · ');
-        card.append(details);
-        renderCertificateTrust(card, printer);
+        const metadata = document.createElement('p');
+        metadata.textContent = [printer.location, printer.model].filter(Boolean).join(' · '); card.append(metadata);
+        const queue = document.createElement('p'); queue.className = 'printer-queue-state';
+        queue.textContent = printer.enabled ? 'Aktiveret i printkøen' : 'Deaktiveret i printkøen'; card.append(queue);
+        const channels = Object.values(printer.certificate_trust?.channels || {});
+        const newCertificate = channels.some(channel=>channel.status==='confirmation_required');
+        const warnings = [
+          printer.requires_restart && 'Printertjenesten afventer genstart.',
+          newCertificate && 'Nyt printercertifikat skal kontrolleres.',
+          channels.some(channel=>channel.status==='error') && 'Certifikatstatus kunne ikke læses.',
+        ];
+        for (const warning of warnings.filter(Boolean)) {
+          const item = document.createElement('p'); item.className = 'printer-attention'; item.textContent = warning; card.append(item);
+        }
         const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'sekundaer btn';
         edit.setAttribute('aria-label', 'Redigér ' + printer.name);
-        edit.textContent = 'Redigér'; edit.addEventListener('click', () => editPrinter(printer, edit)); card.append(edit); root.append(card);
+        edit.setAttribute('data-printer-action','edit');
+        edit.textContent = 'Redigér'; edit.addEventListener('click', () => editPrinter(printer, edit)); card.append(edit);
+        const details = document.createElement('details'); details.open = opened.has(printer.id);
+        const summary = document.createElement('summary'); summary.textContent = newCertificate ? 'Se nyt printercertifikat' : 'Tekniske oplysninger';
+        summary.setAttribute('data-printer-action','details'); details.append(summary);
+        const technical = document.createElement('p');
+        technical.textContent = [printer.bed_type, 'Version ' + printer.version].filter(Boolean).join(' · ');
+        details.append(technical); renderCertificateTrust(details, printer);
+        card.append(details); root.append(card);
+        return {card, printer, details, summary};
       });
       renderCertificateOperations(root, config.printers, config.certificate_operations);
-      controls();
+      filterPrinters(); controls();
+      if (focused && action) {
+        const current = cards.find(entry=>entry.printer.id===focused.printer.id);
+        if (current&&!current.card.hidden) {
+          (current.card.querySelector(`[data-printer-action="${action}"]`) || current.summary).focus({preventScroll:true});
+        } else {
+          (cards.length ? $('printer-queue-filter') : $('printer-filter-result')).focus();
+        }
+      }
     }
 
     function renderCertificateOperations(root, printers, operations) {
@@ -134,6 +175,7 @@ window.MakerspacePrinters = (() => {
       const block = document.createElement('div'); block.className = 'printer-certificate-trust';
       const heading = document.createElement('strong'); heading.textContent = 'Printercertifikater'; block.append(heading);
       const probe = document.createElement('button'); probe.type = 'button'; probe.className = 'sekundaer btn';
+      probe.setAttribute('data-printer-action','probe');
       probe.textContent = 'Kontrollér certifikater';
       probe.addEventListener('click', () => probeCertificates(printer));
       block.append(probe);
@@ -146,6 +188,7 @@ window.MakerspacePrinters = (() => {
           const pending = state.pending;
           row.append(document.createTextNode(`${label}: Nyt certifikat observeret. Gammelt: ${pending.old_fingerprint || 'intet'} · Nyt: ${pending.new_fingerprint}. `));
         const button = document.createElement('button'); button.type = 'button'; button.className = 'sekundaer btn';
+          button.setAttribute('data-printer-action','confirm-'+channel);
           button.textContent = `Bekræft ${label}-certifikat`;
           button.addEventListener('click', () => confirmCertificate(printer, channel, pending));
           row.append(button);
@@ -188,8 +231,12 @@ window.MakerspacePrinters = (() => {
     }
 
     function pendingCommand() { return pending !== null; }
-    async function load() {
-      try { render(await request('/api/makerspace/state')); return true; }
+    async function load(manual = false) {
+      try {
+        render(await request('/api/makerspace/state'));
+        if (available) $('printer-status').textContent = manual ? 'Printerlisten er opdateret.' : '';
+        return true;
+      }
       catch (error) {
         if (!error.stale && !auth(error)) {
           available = false; $('printer-status').textContent = 'Printerlisten kunne ikke hentes.'; message(error.message); controls();
@@ -206,6 +253,7 @@ window.MakerspacePrinters = (() => {
     function showEditor(title, opener = null) {
       editorOpener = opener;
       $('printer-editor-title').textContent = title;
+      $('printer-add-hint').hidden = Boolean(opener);
       $('printer-form').hidden = false;
       $('printer-add').hidden = true;
       $('printer-name').focus();
@@ -291,9 +339,17 @@ window.MakerspacePrinters = (() => {
         expected_version: values.id ? editVersion : 0, request_id: requestId()})});
     });
     $('printer-retry').addEventListener('click', () => { if (pending) send(pending); });
+    $('printer-search').addEventListener('input', filterPrinters);
+    $('printer-queue-filter').addEventListener('change', filterPrinters);
     $('printer-refresh').addEventListener('click', async () => {
-      if (!active || busy) return; busy = true; controls();
-      try { await load(); } finally { busy = false; controls(); }
+      if (!active || busy) return;
+      const refresh = $('printer-refresh');
+      const hadFocus = document.activeElement===refresh;
+      busy = true; controls();
+      try { await load(true); } finally {
+        busy = false; controls();
+        if (active && hadFocus && document.activeElement===document.body && refresh.getClientRects().length) refresh.focus({preventScroll:true});
+      }
     });
     $('printer-add').addEventListener('click', () => {
       if (active && !busy && !pending) { reset(); message(''); showEditor('Ny printer'); }

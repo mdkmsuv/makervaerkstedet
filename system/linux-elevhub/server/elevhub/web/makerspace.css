@@ -20,6 +20,11 @@ main{max-width:1240px;margin:0 auto;padding:8px 32px 56px}.intro{padding:36px 0 
 .machine-nav a:hover,.machine-nav a[aria-current="page"]{background:#fff;border-bottom-color:var(--brand)}
 .machine-nav a[aria-current="page"]{color:var(--brand-dark)}
 .setup-actions{display:flex;flex-wrap:wrap;gap:8px}
+.printer-list-filters{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
+.printer-list-filters .field{display:grid;gap:4px;min-width:0}
+.printer-list-filters input,.printer-list-filters select{max-width:100%;min-height:44px;padding:8px;font:inherit}
+.item p.printer-queue-state,.item p.printer-attention{font-weight:700}
+.item p.printer-attention{color:var(--brand-dark)}
 .editor-title{grid-column:1/-1;margin:0}
 .machine-options{margin-top:20px;padding:10px 0;border-top:1px solid var(--line)}
 .machine-options summary{min-height:44px;padding:9px 0;cursor:pointer;font-weight:700}
