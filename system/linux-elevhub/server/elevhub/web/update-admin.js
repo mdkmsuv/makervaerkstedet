@@ -29,6 +29,12 @@
     const form=$('simple-order');
     if(form){
       const count=form.querySelectorAll('[name=device]:checked').length;
+      const all=$('update-all-computers');
+      if(all){
+        const total=form.querySelectorAll('[name=device]').length;
+        all.checked=count===total;
+        all.indeterminate=count>0 && count<total;
+      }
       const button=$('send-computer-update');
       button.disabled=locked || !form.elements.release.value || !count;
       button.textContent=count?'Send til '+computerCount(count):'Send opdatering';
@@ -75,8 +81,10 @@
       ? `<input type="hidden" name="release" id="update-release" value="${escape(chosen.manifest_sha256)}"><p><b>Opdatering:</b> ${label(chosen)}</p>`
       : `<label for="update-release">Hvad skal opdateres?</label> <select required name="release" id="update-release"><option value="">Vælg en opdatering</option>${releases.map(r=>`<option value="${escape(r.manifest_sha256)}"${r===chosen?' selected':''}>${label(r)}</option>`).join('')}</select>`;
     const students=state.devices.filter(d=>d.role==='student');
-    const checks=students.filter(d=>eligible(d,chosen)).map(d=>`<label class="device-choice"><input type="checkbox" name="device" id="update-pc-${escape(d.device)}" value="${escape(d.device)}" ${checked.has(d.device)?'checked':''}> ${escape(d.device)}</label>`).join('');
-    const choices=chosen ? checks ? '<fieldset><legend>Vælg elevcomputere</legend>'+checks+'</fieldset>' : '<p>Ingen af de tilknyttede elevcomputere kan modtage denne opdatering.</p>' : '';
+    const compatible=students.filter(d=>eligible(d,chosen));
+    const selectAll=compatible.length>1 ? `<label class="device-choice"><input type="checkbox" id="update-all-computers"> Vælg alle ${compatible.length} computere</label>` : '';
+    const checks=compatible.map(d=>`<label class="device-choice"><input type="checkbox" name="device" id="update-pc-${escape(d.device)}" value="${escape(d.device)}" ${checked.has(d.device)?'checked':''}> ${escape(d.device)}</label>`).join('');
+    const choices=chosen ? checks ? '<fieldset><legend>Vælg elevcomputere</legend>'+selectAll+checks+'</fieldset>' : '<p>Ingen af de tilknyttede elevcomputere kan modtage denne opdatering.</p>' : '';
     const form=releases.length && students.length ? `<form id="simple-order">${releaseField}${choices}<button class="btn primary primaer" id="send-computer-update" type="submit">Send opdatering</button></form>`
       : students.length ? '<p>Ingen godkendte opdateringer er tilgængelige. Søg efter opdateringer igen senere.</p>' : '<p>Ingen elevcomputere er tilknyttet endnu.</p>';
     const unbound=state.unbound_devices.map(d=>`<form data-bind="${escape(d)}"><label for="bind-role-${escape(d)}">${escape(d)}</label> <select id="bind-role-${escape(d)}" name="role" aria-label="Type for ${escape(d)}"><option value="student">Elevcomputer</option><option value="server">Hovedserver</option><option value="laser_station">Laserstation</option></select> <button id="bind-pc-${escape(d)}" class="btn sekundaer" type="submit">Tilknyt computer</button></form>`).join('');
@@ -96,7 +104,10 @@
   }
   $('updates-content').addEventListener('change',event=>{
     if(event.target.name==='release')render();
-    else if(event.target.name==='device')sync();
+    else if(event.target.id==='update-all-computers'){
+      for(const device of event.target.form.querySelectorAll('[name=device]'))device.checked=event.target.checked;
+      sync();
+    }else if(event.target.name==='device')sync();
   });
   async function refreshSource(){
     if(!active)return;const epoch=generation;

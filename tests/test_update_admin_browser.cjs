@@ -121,7 +121,37 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
         assert.equal(snapshot.sent.length,0);
       }finally{await snapshot.context.close();}
     });
+    await check('Select all acts only on visible compatible computers and never sends by itself',async()=>{
+      const group=await fixture();
+      try{
+        const {page,state,sent}=group;
+        const student=state.devices[0];
+        state.devices.push({...student,device:'elev-02'}, {...student,device:'anden-platform',platform:'windows-amd64'});
+        await group.start();
+        const all=page.getByRole('checkbox',{name:'Vælg alle 2 computere'});
+        const send=page.locator('#send-computer-update');
+        await all.focus();
+        await all.press('Space');
+        assert.equal(await send.innerText(),'Send til 2 computere');
+        assert.equal(await all.isChecked(),true);
+        await all.uncheck();
+        assert.equal(await send.isDisabled(),true);
+        await all.check();
+        state.devices.push({...student,device:'elev-03'});
+        await group.refresh();
+        const expanded=page.getByRole('checkbox',{name:'Vælg alle 3 computere'});
+        assert.equal(await expanded.evaluate(el=>el.indeterminate),true);
+        assert.equal(await page.getByRole('checkbox',{name:'elev-03'}).isChecked(),false);
+        await page.getByRole('checkbox',{name:'elev-02'}).uncheck();
+        assert.equal(await send.innerText(),'Send til 1 computer');
+        assert.equal(sent.length,0);
+        await send.click();
+        await page.locator('#updates-status').filter({hasText:'Bestillingen er gemt'}).waitFor();
+        assert.deepEqual(sent[0].body.devices,['elev-01']);
+      }finally{await group.context.close();}
+    });
     await check('Windows requires signed role installers; rollback catalog entries are not offered',async()=>{
+      assert.equal(await page.locator('#update-all-computers').count(),0,'One computer needs no group selection');
       assert.equal(await page.locator('select[name=release]').count(),0,'One release needs no dropdown');
       assert.equal(await page.locator('[name=release]').inputValue(),hashes.student);
       assert.equal(await page.locator('[name=device][value="server-01"]').count(),0);
