@@ -48,7 +48,7 @@ class PublicSourceScopeTests(unittest.TestCase):
         # First-party docs must be individually reviewed even inside source roots.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            policy = dict(policy, explicitFiles=[], publicImages=[], publicFonts=[])
+            policy = dict(policy, explicitFiles=[], publicImages=[], publicFonts=[], publicVideos=[])
             for name in policy["sourceRoots"]:
                 base = root / name
                 base.mkdir(parents=True, exist_ok=True)
