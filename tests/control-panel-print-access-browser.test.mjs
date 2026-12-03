@@ -102,6 +102,9 @@ test('the control panel opens the protected print queue even when printer status
     const context = await browser.newContext({viewport: {width: 320, height: 844}});
     const page = await context.newPage();
     const printOrigin = 'https://print.example.test:8781';
+    let releaseTeacherState, teacherStateRequested;
+    const teacherStateGate = new Promise(resolve => { releaseTeacherState=resolve; });
+    const firstTeacherState = new Promise(resolve => { teacherStateRequested=resolve; });
     const printWeb = fileURLToPath(new URL('../system/web/', import.meta.url));
     const writes = [];
     let configured = true;
@@ -123,9 +126,13 @@ test('the control panel opens the protected print queue even when printer status
         printSession = true;
         return send({ok: true});
       }
-      if (origin === printOrigin && pathname === '/api/state') return send({
-        printers: [], colours: [], paused: true, demo: true, jobs: printSession ? jobs : []
-      });
+      if (origin === printOrigin && pathname === '/api/state') {
+        if (printSession) {
+          teacherStateRequested();
+          await teacherStateGate;
+        }
+        return send({printers: [], colours: [], paused: true, demo: true, jobs: printSession ? jobs : []});
+      }
       if (origin === printOrigin && pathname === '/api/jobs/resolve') {
         assert.equal(printSession, true);
         const body = request.postDataJSON();
@@ -163,6 +170,10 @@ test('the control panel opens the protected print queue even when printer status
     await page.getByLabel('Lærerkode').fill('syntetisk-kode');
     await page.getByRole('button', {name: 'Åbn', exact: true}).click();
     const heading = page.getByRole('heading', {name: 'Print i kø', exact: true});
+    try {
+      await firstTeacherState;
+      assert.equal(await heading.isHidden(),true,'Vent på lærerens køstatus før overskriften får fokus');
+    } finally { releaseTeacherState(); }
     await heading.waitFor();
     await page.waitForFunction(() => document.activeElement?.textContent === 'Print i kø');
     await page.keyboard.press('Tab');
