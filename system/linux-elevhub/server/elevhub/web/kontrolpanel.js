@@ -123,6 +123,7 @@
           : computerPage?.querySelector('h2') || current.querySelector('h1,h2');
       if (heading) { heading.tabIndex = -1; heading.focus(); }
     }
+    if (active&&route==='printopgaver') window.WaitingPrintQueue?.show();
     void loadPrinterTool(route);
   }
   function signedIn(on) {
@@ -130,6 +131,7 @@
     active = on; generation++; clearTimeout(timer); if (!on) {window.UpdateAdmin.stop(); window.AppAdmin.stop(); window.SchoolProfile.stop();}
     if (!on) {
       clearPrinterTools();
+      window.WaitingPrintQueue?.reset();
       accessRevision++; opening=false; reread=false;
       returnLinks.clear(); mobileMenuOpen=false;
       lessonRevision++; lessonChange=null;
@@ -155,6 +157,8 @@
     if (on) { view(leavingLogin); window.UpdateAdmin.start(); window.AppAdmin.start(); window.SchoolProfile.start(); void poll(generation); }
   }
   window.ServerUpdate?.onAuthFailure(()=>{signedIn(false);$('status').textContent='Log ind igen for at se serveropdateringens resultat.';$('password').focus();});
+  window.WaitingPrintQueue?.onAuthFailure(()=>{signedIn(false);$('status').textContent='Log ind igen for at se printkøen.';$('password').focus();});
+  window.WaitingPrintQueue?.onUnavailable(()=>void refreshPrinters(generation));
   function renderTegnprint(app, mode) {
     tegnprintApp = app;
     tegnprintMode = mode;
@@ -439,20 +443,20 @@
     if (url) {
       link.href = url + '#teacher-queue';
     } else {
-      if (document.activeElement === link) $('printers-heading').focus();
+      if (document.activeElement === link) $('waiting-print-heading').focus();
       link.removeAttribute('href');
     }
     link.hidden = !url;
     const status = $('print-queue-link-status');
-    if (status.textContent !== message) status.textContent = message;
-    status.hidden = Boolean(url);
+    const notice = url ? 'Brug Printværkstedets lærerkode.' : message;
+    if (status.textContent !== notice) status.textContent = notice;
   }
   async function refreshPrinters(g) {
     let data;
     try { data = await request('/api/makerspace/state'); } catch { data = null; }
     if (!active || g !== generation) return;
     renderPrintQueueLink(data?.print_review_url, data ? 'Printkøens adresse er ikke sat op. Kontakt den it-ansvarlige.'
-      : 'Printkøens adresse kunne ikke hentes. Vælg Hent ny status.');
+      : 'Printværkstedets adresse kunne ikke hentes. Vælg Hent køstatus igen.');
     renderPrinters(data);
   }
   function printAccessError(message) {
@@ -570,9 +574,9 @@
   for (const retry of document.querySelectorAll('[data-tool-retry]')) {
     retry.addEventListener('click',()=>void loadPrinterTool(retry.closest('[data-printer-page]').dataset.printerPage));
   }
-  window.addEventListener('pagehide',clearPrinterTools);
+  window.addEventListener('pagehide',()=>{clearPrinterTools();window.WaitingPrintQueue?.reset();});
   window.addEventListener('pageshow',event=>{
-    if (event.persisted) void loadPrinterTool(location.hash.slice(1));
+    if (event.persisted) view();
   });
   $('help-toggle').addEventListener('click',()=>{ $('help').hidden=!$('help').hidden; $('help-toggle').setAttribute('aria-expanded',String(!$('help').hidden)); });
   document.querySelector('.skip').addEventListener('click', event => {

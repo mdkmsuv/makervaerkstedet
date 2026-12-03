@@ -337,6 +337,12 @@ footer{font-size:.82rem;color:var(--muted);padding-top:8px}
 [data-printer-tool] #print-workflow-refresh { justify-self: start; }
 [data-printer-tool] #print-workflow-feedback:not(:empty) { margin-block: .75rem; }
 [data-printer-tool] #makerspace-print-tasks > h3 { margin-block: 1rem .25rem; }
+#waiting-print-panel { margin-block: .9rem 1.2rem; padding-block-end: 1.1rem; border-bottom: 1px solid var(--line); }
+#waiting-print-panel .panel-head { justify-content: space-between; align-items: center; }
+#waiting-print-panel button, #print-queue-link { min-height: 44px; white-space: normal; }
+#waiting-print-list h4 { overflow-wrap: anywhere; }
+#waiting-print-fallback > span { display: block; margin-block-start: .4rem; }
+#waiting-print-feedback:empty, #waiting-print-status:empty { margin: 0; }
 #binding-count:not(:empty) { margin-inline-start: .35em; }
 #binding-content form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; padding-block: .85rem; border-block-start: 1px solid var(--line); }
 #binding-content form strong { min-width: 0; flex: 1 1 9rem; align-self: center; overflow-wrap: anywhere; }

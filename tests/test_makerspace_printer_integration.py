@@ -178,6 +178,48 @@ class MakerspacePrinterIntegrationTests(unittest.TestCase):
         handle(handler, "/api/makerspace/state")
         self.assertEqual(handler.svar.call_args.args[1]["print_review_url"], url)
 
+    def test_control_panel_queue_can_only_remove_a_waiting_print(self):
+        printer_id, _, _ = self.setup_workflow_printer()
+        self.ready_printer(printer_id)
+        queue = self.app.queue
+        first = queue.submit(cube(20), "første.stl", "any", "waiting-print-request-1")
+        second = queue.submit(cube(20), "anden.stl", "any", "waiting-print-request-2")
+        path = "/api/makerspace/print-queue"
+        handler = Mock(command="GET", connection=object(), client_address=("127.0.0.1", 1234), headers=Message())
+        handler.server.makerspace = self.service
+        handler.logget_ind.return_value = False
+        handle(handler, path)
+        self.assertEqual(handler.svar.call_args.args[0], 401)
+        handler.command = "POST"
+        handle(handler, path, {"id": first["id"], "confirmed": True})
+        self.assertEqual(handler.svar.call_args.args[0], 401)
+        with self.assertRaises(HTTPError) as denied:
+            urlopen(f"http://127.0.0.1:{self.http.server_port}/api/makerspace/printers/print-queue", timeout=2)
+        denied.exception.close()
+        self.assertEqual(denied.exception.code, 401)
+        handler.logget_ind.return_value = True
+        handler.token.return_value = "test-teacher"
+        handler.command = "GET"
+        handle(handler, path)
+        status, response = handler.svar.call_args.args
+        self.assertEqual(status, 200)
+        self.assertEqual([job["filename"] for job in response["jobs"]], ["første.stl", "anden.stl"])
+        self.assertEqual(set(response["jobs"][0]), {"id", "filename", "message"})
+        handler.command = "POST"
+        handle(handler, path, {"id": first["id"], "confirmed": False})
+        self.assertEqual(handler.svar.call_args.args[0], 400)
+        self.assertEqual(queue.get_job(first["id"])["status"], "queued")
+        request = {"id": first["id"], "confirmed": True}
+        handle(handler, path, request)
+        self.assertEqual(handler.svar.call_args.args, (200, {"id": first["id"], "status": "cancelled"}))
+        handle(handler, path, request)
+        self.assertEqual(handler.svar.call_args.args, (200, {"id": first["id"], "status": "cancelled"}))
+        self.assertIsNone(queue.reserve())
+        self.assertEqual(queue.get_job(second["id"])["status"], "workflow_wait")
+        handle(handler, path, {"id": second["id"], "confirmed": True})
+        self.assertEqual(handler.svar.call_args.args[0], 409)
+        self.assertEqual(queue.get_job(second["id"])["status"], "workflow_wait")
+
     def test_published_workflow_runs_through_teacher_steps(self):
         printer_id, workflow_id, printer_version = self.setup_workflow_printer()
         self.ready_printer(printer_id)

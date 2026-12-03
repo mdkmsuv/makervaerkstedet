@@ -56,6 +56,12 @@ class PrinterAdministration:
     def print_access(self, body=None):
         return self._request(body, resource='print-access')
 
+    def print_queue(self, body=None):
+        try:
+            return self._request(body, resource='print-queue')
+        except Conflict as error:
+            raise Conflict('Printet venter ikke længere i køen. Hent køstatus igen.') from error
+
     def _request(self, body=None, *, resource=None):
         key = self._key()
         connection = http.client.HTTPConnection(*self.backend, timeout=_TIMEOUT)

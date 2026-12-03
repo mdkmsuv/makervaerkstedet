@@ -107,7 +107,7 @@ test('the control panel opens the protected print queue even when printer status
     const firstTeacherState = new Promise(resolve => { teacherStateRequested=resolve; });
     const printWeb = fileURLToPath(new URL('../system/web/', import.meta.url));
     const writes = [];
-    let configured = true;
+    let configured = true, unavailableOverview = false;
     let printSession = false;
     let jobs = [{id: 'first', filename: 'Første model.stl', status: 'queued', created: 1},
       {id: 'second', filename: 'Anden model.stl', status: 'queued', created: 2}];
@@ -117,9 +117,11 @@ test('the control panel opens the protected print queue even when printer status
       if (![base, printOrigin].includes(origin)) return route.abort();
       const send = json => route.fulfill({json});
       if (origin === base && pathname === '/api/laerer/session') return send({logget_ind: true});
+      if (origin === base && pathname === '/api/makerspace/state' && unavailableOverview) return route.fulfill({status:503,json:{}});
       if (origin === base && pathname === '/api/makerspace/state') return send({
         sources: {printers: 'unavailable'}, ...(configured && {print_review_url: printOrigin + '/laerer'})
       });
+      if (origin === base && pathname === '/api/makerspace/print-queue') return route.fulfill({status:503,json:{error:'Køen er ikke tilgængelig'}});
       if (origin === printOrigin && pathname === '/api/auth/status') return send({teacher: printSession});
       if (origin === printOrigin && pathname === '/api/auth/login') {
         assert.deepEqual(request.postDataJSON(), {code: 'syntetisk-kode'});
@@ -157,12 +159,13 @@ test('the control panel opens the protected print queue even when printer status
     await page.waitForFunction(()=>document.activeElement?.textContent?.includes('Styr printadgang'));
     await page.getByRole('button', {name:'Menu',exact:true}).press('Enter');
     await page.getByRole('link', {name: '3D-printere', exact: true}).click();
-    const queueLink = page.getByRole('link', {name: 'Åbn printkøen'});
+    await page.getByText('Printerstatus kunne ikke hentes.', {exact: false}).waitFor();
+    await page.getByRole('navigation', {name: 'Printeropgaver'}).getByRole('link', {name: 'Printopgaver', exact: true}).press('Enter');
+    const queueLink = page.getByRole('link', {name: 'Åbn køen i Printværkstedet', exact:true});
     await queueLink.waitFor({timeout: 2500});
-    assert.equal(await page.getByText('Printerstatus kunne ikke hentes.', {exact: false}).isVisible(), true);
-    assert.equal(await page.getByRole('navigation', {name: 'Printeropgaver'}).getByRole('link', {name: 'Printopgaver', exact: true}).isVisible(), true);
     assert.equal(await queueLink.evaluate(link => link.getBoundingClientRect().height >= 44
       && link.getBoundingClientRect().right <= innerWidth), true);
+    await page.getByText('Brug Printværkstedets lærerkode.',{exact:true}).waitFor();
     assert.deepEqual((await new AxeBuilder({page}).include('[data-view="printere"]').analyze()).violations.map(({id}) => id), []);
     await queueLink.press('Enter');
     await page.waitForURL(printOrigin + '/laerer#teacher-queue');
@@ -197,9 +200,15 @@ test('the control panel opens the protected print queue even when printer status
     await page.goBack();
     await queueLink.waitFor();
     configured = false;
-    await page.getByRole('button', {name: 'Hent ny status'}).click();
+    await page.getByRole('button', {name: 'Hent køstatus', exact: true}).click();
     await page.getByText('Printkøens adresse er ikke sat op.', {exact: false}).waitFor();
     assert.equal(await queueLink.count(), 0);
+    unavailableOverview = true;
+    await page.getByRole('button', {name: 'Hent køstatus', exact: true}).click();
+    await page.getByText('Printværkstedets adresse kunne ikke hentes. Vælg Hent køstatus igen.',{exact:true}).waitFor({timeout:3000});
+    unavailableOverview = false; configured = true;
+    await page.getByRole('button', {name: 'Hent køstatus', exact: true}).click();
+    await queueLink.waitFor({timeout:3000});
   } finally {
     await browser.close();
   }

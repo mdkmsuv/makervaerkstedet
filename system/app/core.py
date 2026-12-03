@@ -31,6 +31,7 @@ BUSY = {"RUNNING", "PREPARE", "PAUSE"}
 FRESH_SECONDS = 40
 # Bambu Studio's supplied HMS catalog: observe filament extrusion and Continue.
 FILAMENT_CONFIRMATION = 0x07FF8007
+REMOVED_FROM_QUEUE = "Printet er fjernet fra køen."
 DEFAULT_PRINT_TRIGGER = 10
 PRINT_BLOCK_SECONDS = 3600
 CLEANUP_RETRY_SECONDS = 60
@@ -976,7 +977,7 @@ class Queue:
                 p.pop('acknowledged_stop_task', None)
                 return
             if job["status"] in ("queued", "workflow_wait") and result == "cancelled":
-                self._change(job_id, status="cancelled", message="Printet er fjernet fra køen.")
+                self._change(job_id, status="cancelled", message=REMOVED_FROM_QUEUE)
                 return
             if job["status"] != "attention" or result not in {"done", "failed", "cancelled"}:
                 raise ValueError("Dette print kan ikke afsluttes her.")
@@ -989,6 +990,20 @@ class Queue:
             self._change(job_id, status=result, remaining=0,
                          message='Afbrydelsen er bekræftet af en lærer. Venter på en ryddet plade.'
                          if result == 'cancelled' else 'Afklaret af en voksen. Venter på en ryddet plade.')
+
+    def waiting_prints(self):
+        with self.lock:
+            rows = self.db.execute("SELECT id, filename, message FROM jobs WHERE status='queued' ORDER BY created,rowid LIMIT 100")
+            return {"jobs": [dict(row) for row in rows]}
+
+    def remove_waiting_print(self, job_id):
+        with self.lock:
+            job = self.get_job(job_id)
+            if job['status'] == 'queued':
+                self.resolve(job_id, 'cancelled')
+            elif job['status'] != 'cancelled' or job['message'] != REMOVED_FROM_QUEUE:
+                raise ConfigConflict('Printet venter ikke længere i køen.')
+            return {'id': job_id, 'status': 'cancelled'}
 
     def reserve(self):
         with self.lock:

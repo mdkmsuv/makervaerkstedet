@@ -433,6 +433,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == '/api/makerspace/printers/print-access':
                 self.require_bridge()
                 self.send(200, {'blocked': self.app.queue.print_access_overview()['blocked']})
+            elif path == '/api/makerspace/printers/print-queue':
+                self.require_bridge()
+                self.send(200, self.app.queue.waiting_prints())
             elif path == '/api/auth/status':
                 self.send(200, {'teacher': self.app.auth.session(self.headers.get('Cookie'))})
             elif path == '/api/state':
@@ -578,7 +581,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(413, {'error': 'Filen eller forespørgslen er for stor.'})
                 return
             if path in ('/api/makerspace/printers/commands', '/api/makerspace/printers/maintenance',
-                        '/api/makerspace/printers/plates', '/api/makerspace/printers/print-access'):
+                        '/api/makerspace/printers/plates', '/api/makerspace/printers/print-access',
+                        '/api/makerspace/printers/print-queue'):
                 self.require_bridge()
             elif path not in ('/api/jobs', '/api/auth/login', '/api/auth/logout'):
                 self.require_admin()
@@ -600,6 +604,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('Vælg en blokering fra listen.')
                 self.app.queue.unblock_print_access(data['id'])
                 return self.send(200, {'blocked': self.app.queue.print_access_overview()['blocked']})
+            if path == '/api/makerspace/printers/print-queue':
+                if (set(data) != {'id', 'confirmed'} or data['confirmed'] is not True
+                        or not isinstance(data['id'], str) or not re.fullmatch(r'[a-f0-9]{32}', data['id'])):
+                    raise ValueError('Bekræft, at printet skal fjernes fra køen.')
+                return self.send(200, self.app.queue.remove_waiting_print(data['id']))
             if path == '/api/makerspace/printers/plates':
                 if set(data) != {'id', 'token'} or not all(isinstance(value, str) for value in data.values()):
                     raise ValueError('Vælg en printer, og bekræft den aktuelle plade.')

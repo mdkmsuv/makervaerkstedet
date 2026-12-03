@@ -28,6 +28,14 @@ async function main(){
   printer.certificate_trust={channels:{mqtt:{status:'confirmation_required',pending:{old_fingerprint:'old-fixture',new_fingerprint:'new-fixture'}}}};
   const printerOrders=[];
   const printReceipts=new Map();let dropPrintReceipt=false;
+  const queueRemovals=[];let queueRemoved=false;
+  const waitingJob={id:'a'.repeat(32),filename:'Venter.stl',message:'Venter på en passende printer.'};
+  await page.route('**/api/makerspace/print-queue',async route=>{
+    if(route.request().method()==='GET')return route.fulfill({json:{jobs:queueRemoved?[]:[waitingJob]}});
+    queueRemovals.push(route.request().postDataJSON());
+    if(!queueRemoved){queueRemoved=true;return route.abort();}
+    return route.fulfill({json:{id:waitingJob.id,status:'cancelled'}});
+  });
   const job={id:'print-fixture',printer_id:printer.id,filename:'Eksempel.3mf',status:'done',version:6,workflow_name:'3D-forløb',workflow_revision:2,step:{id:'collect',label:'Afhent print',action:'collect',role:'teacher'}};
   await page.route('**/api/makerspace/state',async route=>{
     const response=await route.fetch();const snapshot=await response.json();
@@ -120,6 +128,21 @@ async function main(){
   await page.waitForFunction(()=>document.activeElement?.id==='print-jobs-heading');
   assert.equal(new URL(page.url()).pathname,teacherPath);
   const printTasks=page.getByRole('region',{name:'Printopgaver'});
+  const waitingPrints=printTasks.getByRole('region',{name:'Indsendte print i kø',exact:true});
+  const removeWaiting=waitingPrints.getByRole('button',{name:'Fjern fra køen: Venter.stl',exact:true});
+  await removeWaiting.waitFor({timeout:3000});
+  await page.screenshot({path:path.join(out,'indsendte-print-mobil.png'),fullPage:true});
+  page.once('dialog',dialog=>dialog.dismiss());await removeWaiting.press('Enter');
+  assert.deepEqual(queueRemovals,[]);
+  page.once('dialog',dialog=>dialog.accept());await removeWaiting.press('Enter');
+  const retryQueue=waitingPrints.getByRole('button',{name:'Tjek fjernelsen',exact:true});
+  await retryQueue.waitFor();
+  assert.equal(await retryQueue.evaluate(el=>document.activeElement===el),true);
+  await retryQueue.press('Enter');
+  const queueReceipt=waitingPrints.getByText('Venter.stl er fjernet fra køen.',{exact:true});
+  await queueReceipt.waitFor();await removeWaiting.waitFor({state:'hidden'});
+  assert.equal(await queueReceipt.evaluate(el=>document.activeElement===el),true);
+  assert.deepEqual(queueRemovals,[{id:waitingJob.id,confirmed:true},{id:waitingJob.id,confirmed:true}]);
   await printTasks.getByText('Printkøen er åben.',{exact:false}).waitFor();
   await printTasks.getByRole('heading',{name:'Eksempel.3mf',exact:true}).waitFor();
   const taskRefresh=printTasks.getByRole('button',{name:'Hent printstatus',exact:true});
@@ -152,9 +175,11 @@ async function main(){
   await page.goBack();await page.locator('#printer-status-heading').waitFor();
   await page.setViewportSize({width:1440,height:1000});
   await page.unroute('**/api/makerspace/commands');await page.unroute('**/api/makerspace/state');
+  await page.unroute('**/api/makerspace/print-queue');
   await page.goBack();await daily.waitFor();
   results.flows.push('printer settings filter, visible warnings and disclosure keep keyboard navigation, save and browser Back in the same panel');
   results.flows.push('print tasks at the same address, queue status, synthetic collection, same-ID retry, receipt focus and mobile axe');
+  results.flows.push('waiting models in the teacher panel, confirmation, lost response and idempotent removal');
   await page.screenshot({path:path.join(out,'forside-desktop.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});
   const menu=page.getByRole('button',{name:'Menu',exact:true});

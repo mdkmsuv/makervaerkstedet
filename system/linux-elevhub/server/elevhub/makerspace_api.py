@@ -150,6 +150,20 @@ def handle(handler, path, body=None):
         if actor is None:
             handler.svar(401, {'error': 'Log ind på kontrolpanelet.'})
             return True
+        if path == '/api/makerspace/print-queue':
+            reading = handler.command in ('GET', 'HEAD')
+            service.require(actor, 'makerspace:read' if reading else 'jobs:write')
+            if not reading:
+                fields(body, ('id', 'confirmed'))
+                if body['confirmed'] is not True or not isinstance(body['id'], str) or not re.fullmatch(r'[a-f0-9]{32}', body['id']):
+                    raise ValueError('Vælg et print i køen, og bekræft fjernelsen.')
+            try:
+                result = service.printers.print_queue(None if reading else body)
+            except OSError:
+                handler.svar(503, {'error': 'Printkøen kunne ikke bekræftes. Hent køstatus igen.'})
+            else:
+                handler.svar(200, result)
+            return True
         if path == '/api/makerspace/print-access':
             reading = handler.command in ('GET', 'HEAD')
             service.require(actor, 'makerspace:read' if reading else 'queues:write')
