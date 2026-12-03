@@ -35,7 +35,8 @@
     const hash = location.hash.slice(1);
     // Keep bookmarks from when updates lived under Teknik.
     const direct=hash==='printadgang' ? {view:'printere',heading:'print-blocks-heading'}
-      : hash==='skaermpause' ? {view:'apps',heading:'pause-heading'} : null;
+      : hash==='skaermpause' ? {view:'apps',heading:'pause-heading'}
+      : hash==='tilknyt-computere' ? {view:'computere',heading:'binding-title'} : null;
     const route=direct?.view ?? (hash==='teknik'?'serveropdatering':hash);
     const updateLink = Array.from(document.querySelectorAll('[data-update-link]'))
       .find(link => link.dataset.updateLink === route);
@@ -44,6 +45,12 @@
     $('refresh').hidden = !active || selected === 'opdateringer';
     for (const node of views) node.hidden = node.dataset.view !== selected;
     for (const page of document.querySelectorAll('[data-update-page]')) page.hidden = page.dataset.updatePage !== route;
+    const computerPage = hash==='tilknyt-computere' ? hash : 'computere';
+    for (const page of document.querySelectorAll('[data-computer-page]')) page.hidden = page.dataset.computerPage !== computerPage;
+    for (const link of document.querySelectorAll('[data-computer-link]')) {
+      if (link.dataset.computerLink===computerPage) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
     for (const link of document.querySelectorAll('#nav [data-v], [data-update-link]')) {
       if (link.dataset.v === selected || link === updateLink) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');

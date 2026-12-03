@@ -48,6 +48,7 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       if(url.pathname.startsWith('/api/') && request.method()==='POST') {
         const body=request.postDataJSON();sent.push({path:url.pathname,body});
         assert(['/api/admin/updates','/api/admin/updates/bind','/api/admin/updates/refresh'].includes(url.pathname),'Only current update commands may be sent');
+        if(control.postGate)await control.postGate;
         if(control.nextError){const failure=control.nextError;control.nextError=null;return route.fulfill({status:failure.status,json:{error:failure.code}});}
         let receipt=receipts.get(body.command_id);
         if(!receipt){
@@ -56,6 +57,7 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
             state.revision++;
             receipt={schema:1,command_id:body.command_id,revision:state.revision};
             if(url.pathname==='/api/admin/updates')for(const name of body.devices)state.devices.find(d=>d.device===name).desired=[{component:body.component,hash:body.manifest_sha256,revision:state.revision,available:true}];
+            if(url.pathname==='/api/admin/updates/bind')state.unbound_devices=state.unbound_devices.filter(device=>device!==body.device);
           }
           receipts.set(body.command_id,receipt);
         }
@@ -91,7 +93,13 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       await response.finished();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     }
     async function selectStudent(){if(await page.locator('select[name=release]').count())await page.locator('[name=release]').selectOption(hashes.student);await page.locator('[name=device][value="elev-01"]').check();}
-    await load();return {context,page,state,source,control,sent,reads,receipts,releaseRead,load,start,settled,refresh,backgroundRead,selectStudent};
+    async function showBindings(){
+      await page.evaluate(()=>{
+        document.querySelectorAll('[data-view]').forEach(n=>n.hidden=n.dataset.view!=='computere');
+        document.querySelectorAll('[data-computer-page]').forEach(n=>n.hidden=n.dataset.computerPage!=='tilknyt-computere');
+      });
+    }
+    await load();return {context,page,state,source,control,sent,reads,receipts,releaseRead,load,start,settled,refresh,backgroundRead,selectStudent,showBindings};
   }
   try {
     const fx=await fixture();const {page,state,sent,control}=fx;
@@ -172,11 +180,49 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       assert.match(await card.innerText(),/Bestilt:.*2026\.10\.21/);
     });
     await check('Device binding uses explicit role/platform and current revision',async()=>{
-      await page.locator('#unbound-summary').click();
-      await page.locator('[data-bind="pc-new"] select').selectOption('laser_station');
-      await page.locator('[data-bind="pc-new"] button').click();await page.waitForFunction(()=>document.querySelector('#simple-order button')?.disabled===false);
+      await fx.showBindings();
+      const card=page.locator('#binding-content [data-bind="pc-new"]');
+      await card.locator('select').selectOption('laser_station',{timeout:2000});
+      await card.locator('button').click();
+      await page.locator('#binding-feedback').getByText('pc-new er tilknyttet som Laserstation.').waitFor();
+      await page.getByText('Ingen enheder afventer tilknytning.',{exact:true}).waitFor();
       assert.equal(sent[1].path,'/api/admin/updates/bind');
       assert.deepEqual({...sent[1].body,command_id:null},{command_id:null,expected_revision:8,device:'pc-new',role:'laser_station',platform:'windows-amd64'});
+      assert.equal(await page.locator('#binding-feedback').evaluate(n=>document.activeElement===n),true);
+      await page.evaluate(()=>document.querySelectorAll('[data-view]').forEach(n=>n.hidden=n.dataset.view!=='opdateringer'));
+    });
+    await check('Device binding with a lost reply offers a same-ID retry in the device panel',async()=>{
+      const snapshot=await fixture();
+      try{
+        await snapshot.start();await snapshot.showBindings();
+        snapshot.control.dropNext=true;
+        await snapshot.page.locator('#binding-content [data-bind="pc-new"] button').click();
+        const retry=snapshot.page.getByRole('button',{name:'Tjek tilknytningen',exact:true});
+        await retry.waitFor();
+        assert.equal(await retry.evaluate(n=>document.activeElement===n),true);
+        assert.equal(await snapshot.page.locator('#binding-content [data-bind="pc-new"] button').isDisabled(),true);
+        await retry.click();
+        await snapshot.page.getByText('pc-new er tilknyttet som Elevcomputer.',{exact:true}).waitFor();
+        assert.deepEqual(snapshot.sent[0],snapshot.sent[1]);
+        assert.equal(snapshot.state.revision,8);
+      }finally{await snapshot.context.close();}
+    });
+    await check('Device binding displays progress before offering a retry',async()=>{
+      const {context,page,control,start,showBindings}=await fixture();
+      let reply;
+      try{
+        await start();await showBindings();
+        control.postGate=new Promise(resolve=>{reply=resolve;});
+        await page.locator('#binding-content [data-bind="pc-new"] button').click();
+        const status=page.locator('#binding-feedback');
+        await status.getByText('Tilknytter pc-new …').waitFor({timeout:2000});
+        assert.equal(await status.evaluate(n=>document.activeElement===n),true);
+        assert.equal(await page.locator('#binding-retry').isVisible(),false);
+        await page.evaluate(()=>document.querySelectorAll('[data-view]').forEach(n=>n.hidden=n.dataset.view!=='opdateringer'));
+        assert.match(await page.locator('#updates-pending-binding').innerText(),/Tilknytningen er ved at blive sendt/);
+        await showBindings();reply();
+        await status.getByText('pc-new er tilknyttet som Elevcomputer.').waitFor();
+      }finally{reply?.();await context.close();}
     });
     await check('Revision conflict sends no implicit new order; stale controls wait for a fresh snapshot',async()=>{
       let releaseSnapshot;control.nextReadGate=new Promise(resolve=>{releaseSnapshot=resolve;});

@@ -5,29 +5,42 @@
   const escape = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const names = {studentcore:'Elevsystem',scratch:'Scratch',datatraener:'Datatræner',matchbox:'Vinduesstyring',updater:'Opdateringstjeneste',server:'Hovedserver',laser:'Laserstation'};
   const roles = {student:'Elevcomputer',server:'Hovedserver',laser_station:'Laserstation'};
+  const bindingPath = '/api/admin/updates/bind';
   const storage = 'makervaerkstedet.simple-update.pending.v1';
   const sourceDisabled='Søgning efter nye opdateringer er slået fra på serveren. Bed skolens IT-ansvarlige om at slå den til.';
   const sourceUnavailable='Serveren kan ikke søge efter opdateringer lige nu. Prøv igen senere.';
   const unknownResult = 'Svaret mangler. Vælg “Tjek min bestilling” for at få svar på det, du allerede har sendt.';
+  const unknownBinding = 'Svaret mangler. Vælg “Tjek tilknytningen” for at få svar på det, du allerede har sendt.';
   let active=false, busy=false, stale=true, timer, generation=0, state=null, source=null, pending=null;
+  let bindingKey=null, readSequence=0;
   try {
     const saved=JSON.parse(sessionStorage.getItem(storage)||'null');
-    if (saved && ['/api/admin/updates','/api/admin/updates/bind','/api/admin/updates/refresh','/api/admin/updates/cancel-migration'].includes(saved.path) && /^[a-f0-9-]{36}$/.test(saved.body?.command_id || '')) pending=saved;
+    if (saved && ['/api/admin/updates',bindingPath,'/api/admin/updates/refresh','/api/admin/updates/cancel-migration'].includes(saved.path) && /^[a-f0-9-]{36}$/.test(saved.body?.command_id || '')) pending=saved;
   } catch { /* An invalid saved request is never sent. */ }
   function persist(){try{if(pending)sessionStorage.setItem(storage,JSON.stringify(pending));else sessionStorage.removeItem(storage);}catch{/* Same-page retry remains available. */}}
   const eligible = (device,release) => release && device.role===release.role && device.platform===release.platform;
   const computerCount = count => count===1 ? '1 computer' : count+' computere';
+  const feedbackFor = path => $(path===bindingPath?'binding-feedback':'updates-status');
+  const retryFor = path => $(path===bindingPath?'binding-retry':'updates-retry-request');
+  const unknownFor = path => path===bindingPath?unknownBinding:unknownResult;
   const date = value => {
     const time=new Date(value);
     return value && Number.isFinite(time.getTime()) ? time.toLocaleString('da-DK',{dateStyle:'short',timeStyle:'short'}) : '';
   };
   function sync(){
-    $('updates-retry-request').hidden=!pending;
-    $('updates-retry-request').disabled=busy || !active;
-    $('updates-refresh').disabled=busy;
+    const bindingPending=pending?.path===bindingPath;
+    $('updates-retry-request').hidden=!pending || bindingPending || busy;
+    $('binding-retry').hidden=!bindingPending || busy;
+    $('updates-pending-binding').hidden=!bindingPending;
+    $('binding-pending-update').hidden=!pending || bindingPending;
+    $('pending-binding-text').textContent=busy?'Tilknytningen er ved at blive sendt.':'Afklar først den afventende tilknytning.';
+    $('pending-update-text').textContent=busy?'Bestillingen er ved at blive sendt.':'Afklar først den afventende bestilling.';
+    for (const id of ['updates-retry-request','binding-retry','updates-refresh','binding-refresh']) $(id).disabled=busy || !active;
     $('source-refresh').disabled=busy || !!pending || !active || !source?.enabled || source.state==='refreshing';
     const locked=!active || busy || !!pending || stale;
-    $('updates-content').querySelectorAll('button,select,input').forEach(el=>{el.disabled=locked;});
+    for (const root of [$('updates-content'),$('binding-content')]) {
+      root.querySelectorAll('button,select,input').forEach(el=>{el.disabled=locked;});
+    }
     const form=$('simple-order');
     if(form){
       const count=form.querySelectorAll('[name=device]:checked').length;
@@ -69,12 +82,26 @@
       : 'Afventer første status.'+(device.role==='student'?' Tænd computeren, og forbind den til skolens netværk.':'');
     return `<article class="system-liste"><h4>${escape(device.device)}</h4><p>${versionStatus}</p>${orders.length?'<p>Bestilt: '+orders.join(' · ')+'</p>':''}${outcome?'<p>'+outcome+'</p>':''}${reported||result?.code?`<details id="pc-details-${escape(device.device)}"><summary id="pc-summary-${escape(device.device)}">Flere oplysninger</summary>${reported?'<p>Seneste kontakt: '+escape(reported)+'</p>':''}${result?.code?'<p>Fejlkode: '+escape(result.code)+'</p>':''}</details>`:''}${migration}</article>`;
   }
+  function renderBindings(devices){
+    const key=JSON.stringify(devices);
+    if(key===bindingKey)return;
+    bindingKey=key;
+    const root=$('binding-content');
+    const focus=root.contains(document.activeElement)?document.activeElement.id:'';
+    const rolesByDevice=new Map([...root.querySelectorAll('[data-bind]')].map(form=>[form.dataset.bind,form.elements.role.value]));
+    $('binding-count').textContent=devices.length?` (${devices.length})`:'';
+    root.innerHTML=devices.length?devices.map(device=>{
+      const name=escape(device), selected=rolesByDevice.get(device) || 'student';
+      const options=Object.entries(roles).map(([role,label])=>`<option value="${role}"${role===selected?' selected':''}>${label}</option>`).join('');
+      return `<form data-bind="${name}"><strong>${name}</strong><label for="bind-role-${name}">Rolle<select id="bind-role-${name}" aria-label="Rolle for ${name}" name="role">${options}</select></label><button id="bind-pc-${name}" class="btn primary" aria-label="Tilknyt ${name}" type="submit">Tilknyt</button></form>`;
+    }).join(''):'<p>Ingen enheder afventer tilknytning.</p>';
+    if(focus)($(focus)||$('binding-title')).focus({preventScroll:true});
+  }
   function render(){
     const root=$('updates-content'), previous=$('update-release')?.value || '';
     const focus=root.contains(document.activeElement)?document.activeElement.id:'';
     const opened=[...root.querySelectorAll('details[open]')].map(d=>d.id);
     const checked=new Set([...root.querySelectorAll('[name=device]:checked')].map(input=>input.value));
-    const bindings=new Map([...root.querySelectorAll('[data-bind]')].map(f=>[f.dataset.bind,f.elements.role.value]));
     const releases=state.catalog.filter(r=>r.orderable===true && !r.rollback_required && r.role==='student');
     const chosen=releases.find(r=>r.manifest_sha256===previous) || (releases.length===1 ? releases[0] : null);
     if(previous && chosen?.manifest_sha256!==previous)checked.clear();
@@ -89,13 +116,11 @@
     const choices=chosen ? checks ? '<fieldset><legend>Vælg elevcomputere</legend>'+selectAll+checks+'</fieldset>' : '<p>Ingen af de tilknyttede elevcomputere kan modtage denne opdatering.</p>' : '';
     const form=releases.length && students.length ? `<form id="simple-order">${releaseField}${choices}<button class="btn primary primaer" id="send-computer-update" type="submit">Send opdatering</button></form>`
       : students.length ? '<p>Der er ingen godkendte opdateringer til elevcomputerne lige nu.</p>' : '<p>Ingen elevcomputere er tilknyttet endnu.</p>';
-    const unbound=state.unbound_devices.map(d=>`<form data-bind="${escape(d)}"><label for="bind-role-${escape(d)}">${escape(d)}</label> <select id="bind-role-${escape(d)}" name="role" aria-label="Type for ${escape(d)}"><option value="student">Elevcomputer</option><option value="server">Hovedserver</option><option value="laser_station">Laserstation</option></select> <button id="bind-pc-${escape(d)}" class="btn sekundaer" type="submit">Tilknyt computer</button></form>`).join('');
     const otherDevices=state.devices.filter(d=>d.role!=='student');
     const stationRelease=state.catalog.find(r=>r.role==='laser_station' && r.platform==='windows-amd64' && !r.rollback_required);
     const others=otherDevices.length||stationRelease?`<details id="other-device-status"><summary id="other-device-summary">Server og laserstationer</summary>${stationRelease?'<p>En separat laserstation opdateres på stationen med installationsfilen til version '+escape(stationRelease.version)+'.</p>':''}${otherDevices.map(deviceCard).join('')}</details>`:'';
     const warnings=state.catalog_errors.map(e=>escape(names[e.component]||e.component||'Opdatering')+' · '+escape(e.code||'ukendt fejl')).join('<br>');
-    root.innerHTML=`<section class="system-liste"><h3>Send en opdatering</h3>${form}</section>${unbound?`<details id="unbound-computers"><summary id="unbound-summary">Tilknyt nye computere (${state.unbound_devices.length})</summary>${unbound}</details>`:''}${students.length?`<section><h3>Status på elevcomputerne</h3>${students.map(deviceCard).join('')}</section>`:''}${others}${warnings?`<details id="release-errors"><summary id="release-error-summary">Nogle opdateringer kunne ikke godkendes</summary><p>Søg igen, eller giv en IT-ansvarlig disse oplysninger.</p><p>${warnings}</p></details>`:''}`;
-    for(const f of root.querySelectorAll('[data-bind]'))if(bindings.has(f.dataset.bind))f.elements.role.value=bindings.get(f.dataset.bind);
+    root.innerHTML=`<section class="system-liste"><h3>Send en opdatering</h3>${form}</section>${students.length?`<section><h3>Status på elevcomputerne</h3>${students.map(deviceCard).join('')}</section>`:''}${others}${warnings?`<details id="release-errors"><summary id="release-error-summary">Nogle opdateringer kunne ikke godkendes</summary><p>Søg igen, eller giv en IT-ansvarlig disse oplysninger.</p><p>${warnings}</p></details>`:''}`;
     for(const id of opened)if($(id))$(id).open=true;
     sync();
     if(focus){
@@ -125,42 +150,70 @@
     sync();
   }
   async function refresh(manual=false){
-    if(!active||busy)return;const epoch=generation;
+    if(!active||busy)return;const epoch=generation, read=++readSequence;
     try{
       const next=await request('/api/admin/updates');
-      if(!active||epoch!==generation)return;
+      if(!active||epoch!==generation||read!==readSequence)return;
       if(next.schema!==1||!Number.isSafeInteger(next.revision)||!Array.isArray(next.devices)||!Array.isArray(next.catalog)||!Array.isArray(next.catalog_errors)||!Array.isArray(next.unbound_devices))throw Error('unreadable_response');
       const changed=JSON.stringify(next)!==JSON.stringify(state);
-      state=next;stale=false;if(changed)render();else sync();
-      if(pending && !busy && $('updates-status').textContent!==unknownResult)$('updates-status').textContent=unknownResult;
+      state=next;stale=false;
+      renderBindings(next.unbound_devices);
+      if(changed)render();else sync();
+      if(pending&&!busy){
+        const status=feedbackFor(pending.path), unknown=unknownFor(pending.path);
+        if(status.textContent!==unknown)status.textContent=unknown;
+      }
       $('updates-read-status').textContent=manual?'Status hentet.':'';
-    }catch(error){if(!active||epoch!==generation)return;stale=true;$('updates-read-status').textContent=error.status===401?'Log ind igen for at se opdateringer.':'Status kunne ikke hentes. Tjek forbindelsen og prøv igen.';sync();}
+      $('binding-read-status').textContent=manual?'Enhedslisten er opdateret.':'';
+    }catch(error){
+      if(!active||epoch!==generation||read!==readSequence)return;
+      stale=true;
+      $('updates-read-status').textContent=error.status===401?'Log ind igen for at se opdateringer.':'Status kunne ikke hentes. Tjek forbindelsen og prøv igen.';
+      $('binding-read-status').textContent=error.status===401?'Log ind igen for at se enhederne.':'Enhedslisten kunne ikke hentes. Tjek forbindelsen, og hent listen igen.';
+      sync();
+    }
   }
   async function send(command){
-    if(!active||busy)return;busy=true;pending=command;persist();sync();
+    if(!active||busy)return;
+    const binding=command.path===bindingPath, status=feedbackFor(command.path);
+    const retry=retryFor(command.path);
+    const bindingHadFocus=binding && ($('binding-content').contains(document.activeElement)||document.activeElement===retry);
+    busy=true;pending=command;readSequence++;persist();sync();
+    if(binding){
+      status.textContent=`Tilknytter ${command.body.device} …`;
+      if(bindingHadFocus&&status.getClientRects().length)status.focus({preventScroll:true});
+    }
     try{
       const receipt=await request(command.path,command.body);
       const isSource=command.path==='/api/admin/updates/refresh';
       if(receipt.command_id!==command.body.command_id||receipt.schema!==1||(isSource?receipt.accepted!==true:!Number.isSafeInteger(receipt.revision)))throw Error('unreadable_response');
-      pending=null;persist();stale=true;$('updates-status').textContent=command.path.endsWith('/cancel-migration')?'Genforsøg er stoppet på serveren. En igangværende installation kan stadig blive afsluttet. Hent computerens status, før du bestiller igen.':isSource?'Søgningen er bestilt.':command.path.endsWith('/bind')?'Computeren er tilknyttet.':'Bestillingen er gemt. Afventer svar fra '+computerCount(command.body.devices.length)+'.';
+      pending=null;persist();stale=true;
+      if(binding)status.textContent=`${command.body.device} er tilknyttet som ${roles[command.body.role]}.`;
+      else if(isSource)status.textContent='Søgningen er bestilt.';
+      else if(command.path.endsWith('/cancel-migration'))status.textContent='Genforsøg er stoppet på serveren. En igangværende installation kan stadig blive afsluttet. Hent computerens status, før du bestiller igen.';
+      else status.textContent='Bestillingen er gemt. Afventer svar fra '+computerCount(command.body.devices.length)+'.';
     }catch(error){
       if(command.path==='/api/admin/updates/refresh' && error.status===503 &&
         ['update_source_disabled','update_source_unavailable'].includes(error.message)){
         pending=null;persist();
-        $('updates-status').textContent='Søgningen kan ikke startes lige nu.';
-      }else if(error.status>=400&&error.status<500&&error.status!==401){pending=null;persist();stale=true;$('updates-status').textContent=({
-        update_revision_conflict:'Bestillingen er ændret. Tjek den nye status, og vælg igen.',
+        status.textContent='Søgningen kan ikke startes lige nu.';
+      }else if(error.status>=400&&error.status<500&&error.status!==401){pending=null;persist();stale=true;status.textContent=({
+        update_revision_conflict:binding?'Enhedslisten er ændret. Tjek den nye liste, og vælg igen.':'Bestillingen er ændret. Tjek den nye status, og vælg igen.',
         migration_not_pending:'Skiftet til Appkataloget er allerede afsluttet eller stoppet.',
         updater_bridge_required:'Opdatér først opdateringstjenesten på de valgte computere.',
         legacy_core_baseline_required:'Elevsystemet skal først opdateres på de valgte computere. Kontakt en IT-ansvarlig.',
         legacy_scratch_suppressed:'Brug Appkataloget til Scratch på disse computere.',
         migration_pending_apps:'Der er appbestillinger i gang. Vent, til computerne har svaret.',
         migration_in_progress:'Computeren er allerede ved at skifte til apps fra Appkataloget.'
-      }[error.message] || 'Opdateringen blev afvist. Tjek de valgte computere, eller kontakt en IT-ansvarlig.');}
-      else $('updates-status').textContent=unknownResult;
+      }[error.message] || (binding?'Enheden kunne ikke tilknyttes. Tjek enhedslisten, og prøv igen.':'Opdateringen blev afvist. Tjek de valgte computere, eller kontakt en IT-ansvarlig.'));}
+      else status.textContent=unknownFor(command.path);
     }finally{busy=false;sync();}
-    if(pending&&active)$('updates-retry-request').focus();
-    if(!pending){await refresh();await refreshSource();if(active && document.activeElement===document.body){$('updates-status').tabIndex=-1;$('updates-status').focus({preventScroll:true});}}
+    if(pending&&active&&retry.getClientRects().length&&(!binding||document.activeElement===status||document.activeElement===document.body))retry.focus();
+    if(!pending){
+      if(active && document.activeElement===document.body && status.getClientRects().length){status.tabIndex=-1;status.focus({preventScroll:true});}
+      await refresh();
+      if(!binding)await refreshSource();
+    }
   }
   $('updates-content').addEventListener('submit',event=>{
     event.preventDefault();if(busy||pending||stale||!state)return;
@@ -171,10 +224,6 @@
       void send({path:'/api/admin/updates/cancel-migration',body:{command_id:crypto.randomUUID(),expected_revision:state.revision,
         device:device.device,core_manifest_sha256:device.migration.core_manifest_sha256,migration_revision:device.migration.revision}});return;
     }
-    if(form.dataset.bind!==undefined){
-      const role=form.elements.role.value, platform=role==='student'?'debian-amd64':'windows-amd64';
-      void send({path:'/api/admin/updates/bind',body:{command_id:crypto.randomUUID(),expected_revision:state.revision,device:form.dataset.bind,role,platform}});return;
-    }
     if(form.id!=='simple-order')return;
     const release=state.catalog.find(r=>r.manifest_sha256===form.elements.release.value&&r.orderable===true&&!r.rollback_required&&r.role==='student');
     const devices=[...form.querySelectorAll('[name=device]:checked')].map(x=>x.value);
@@ -182,9 +231,29 @@
     if(devices.some(name=>{const d=state.devices.find(x=>x.device===name);return !d||d.role!==release.role||d.platform!==release.platform;})){$('updates-status').textContent='Udgivelsen passer ikke til alle valgte computere. Vælg computere med samme rolle og platform.';return;}
     void send({path:'/api/admin/updates',body:{command_id:crypto.randomUUID(),expected_revision:state.revision,devices,component:release.component,manifest_sha256:release.manifest_sha256,rollback_manifest_sha256:null}});
   });
+  $('binding-content').addEventListener('submit',event=>{
+    event.preventDefault();
+    if(busy||pending||stale||!state)return;
+    const form=event.target;
+    const role=form.elements.role.value, platform=role==='student'?'debian-amd64':'windows-amd64';
+    void send({path:bindingPath,body:{command_id:crypto.randomUUID(),expected_revision:state.revision,device:form.dataset.bind,role,platform}});
+  });
+  $('binding-refresh').addEventListener('click',()=>void refresh(true));
+  $('binding-retry').addEventListener('click',()=>{if(pending?.path===bindingPath)void send(pending);});
   $('updates-refresh').addEventListener('click',()=>{void refresh(true);void refreshSource();});
   $('source-refresh').addEventListener('click',()=>{if(!busy&&!pending&&source?.enabled)void send({path:'/api/admin/updates/refresh',body:{command_id:crypto.randomUUID()}});});
-  $('updates-retry-request').addEventListener('click',()=>{if(pending)void send(pending);});
+  $('updates-retry-request').addEventListener('click',()=>{if(pending&&pending.path!==bindingPath)void send(pending);});
   async function poll(epoch){await Promise.all([refresh(),refreshSource()]);if(active&&epoch===generation)timer=setTimeout(()=>void poll(epoch),15000);}
-  window.UpdateAdmin={start(){window.ServerUpdate?.start();if(active)return;active=true;generation++;if(pending)$('updates-status').textContent=unknownResult;void poll(generation);sync();},stop(){window.ServerUpdate?.stop();active=false;generation++;clearTimeout(timer);sync();}};
+  window.UpdateAdmin={
+    start(){
+      window.ServerUpdate?.start();if(active)return;active=true;generation++;
+      if(pending)feedbackFor(pending.path).textContent=unknownFor(pending.path);
+      void poll(generation);sync();
+    },
+    stop(){
+      window.ServerUpdate?.stop();active=false;generation++;clearTimeout(timer);stale=true;
+      bindingKey=null;$('binding-content').replaceChildren();$('binding-count').textContent='';
+      $('binding-read-status').textContent='Henter enhedslisten …';$('binding-feedback').textContent='';sync();
+    },
+  };
 })();

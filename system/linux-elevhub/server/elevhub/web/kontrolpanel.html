@@ -87,7 +87,11 @@
 </div>
 <div class="view" data-view="computere" hidden>
   <div class="view-head"><h1>Computere</h1><div class="acts"><a class="btn" href="#opdateringer">Opdatér computere</a></div></div>
-  <section class="panel computer-overview" aria-label="Computeroversigt">
+  <nav class="update-nav" aria-label="Computeropgaver">
+    <a href="#computere" data-computer-link="computere">Forbindelse</a>
+    <a href="#tilknyt-computere" data-computer-link="tilknyt-computere">Tilknyt enheder<span id="binding-count"></span></a>
+  </nav>
+  <section class="panel computer-overview" data-computer-page="computere" aria-label="Computeroversigt">
     <div class="list-filters">
       <div class="field">
         <label for="computer-search">Find computer</label>
@@ -104,6 +108,15 @@
     </div>
     <p id="computer-result" class="muted" role="status">Henter forbindelsesstatus …</p>
     <ul id="computer-list" class="computer-list"></ul>
+  </section>
+  <section class="panel" data-computer-page="tilknyt-computere" aria-labelledby="binding-title" hidden>
+    <div class="panel-head"><h2 id="binding-title" tabindex="-1">Tilknyt enheder</h2><button class="btn" id="binding-refresh" type="button">Hent enhedsliste</button></div>
+    <p>Vælg en rolle for de tilmeldte enheder, så de kan modtage de rigtige opdateringer.</p>
+    <p class="muted" id="binding-read-status" role="status">Henter enhedslisten …</p>
+    <p id="binding-feedback" role="status" tabindex="-1"></p>
+    <button id="binding-retry" class="btn primary" type="button" hidden>Tjek tilknytningen</button>
+    <p id="binding-pending-update" hidden><span id="pending-update-text"></span> <a href="#opdateringer">Gå til computeropdateringer</a></p>
+    <div id="binding-content"></div>
   </section>
 </div>
 <div class="view" data-view="printere" hidden>
@@ -188,6 +201,7 @@
 <section class="panel" data-update-page="opdateringer" aria-labelledby="updates-title"><div class="panel-head"><div><h2 id="updates-title">Opdatér computere</h2></div></div>
 <p>Bed eleverne gemme deres arbejde, før du sender opdateringen.</p>
 <div class="update-source-row"><p id="source-status" role="status">Henter status …</p><button id="source-refresh" class="btn" type="button" disabled>Søg efter opdateringer</button></div><p id="updates-status" role="status"></p>
+<p id="updates-pending-binding" hidden><span id="pending-binding-text"></span> <a href="#tilknyt-computere">Gå til tilknytning</a></p>
 <button id="updates-retry-request" class="btn" type="button" hidden>Tjek min bestilling</button><div id="updates-content"></div>
 <p class="spaced"><button id="updates-refresh" class="btn" type="button">Hent status igen</button></p>
 <p id="updates-read-status" class="muted" role="status">Henter opdateringsstatus …</p></section>

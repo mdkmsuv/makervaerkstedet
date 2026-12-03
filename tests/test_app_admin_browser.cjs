@@ -188,6 +188,18 @@ async function main(){
   results.axe.push({view:'computere',violations:axeComputers.violations});
   await page.unroute('**/api/laerer/oversigt');
   results.flows.push('computer search, connection filtering, natural ordering, and stable focus on refresh');
+  await page.setViewportSize({width:320,height:844});
+  const computerNavigation=page.getByRole('navigation',{name:'Computeropgaver'});
+  await computerNavigation.getByRole('link',{name:/Tilknyt enheder/}).press('Enter',{timeout:3000});
+  await page.waitForFunction(()=>document.activeElement.id==='binding-title');
+  assert.equal(await computers.isHidden(),true);
+  assert.equal(await computerNavigation.getByRole('link',{name:/Tilknyt enheder/}).getAttribute('aria-current'),'page');
+  const axeEnrollment=await new AxeBuilder({page}).include('[data-view=computere]').analyze();
+  results.axe.push({view:'tilknyt-computere',violations:axeEnrollment.violations});
+  await page.screenshot({path:path.join(out,'tilknyt-mobil.png'),fullPage:true});
+  await page.goBack();await computers.waitFor();
+  await page.setViewportSize({width:1440,height:1000});
+  results.flows.push('device enrollment in Computers, keyboard focus, mobile and browser Back');
   await page.getByRole('link',{name:'Opdatér computere',exact:true}).focus();await page.keyboard.press('Enter');
   await page.locator('[data-update-page=opdateringer]').waitFor();await page.locator('#updates-content').getByRole('heading',{name:'Send en opdatering'}).waitFor();
   assert.equal(await page.evaluate(()=>document.activeElement.id),'updates-title');
