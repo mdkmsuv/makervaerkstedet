@@ -11,7 +11,13 @@
   const compactMenu=matchMedia('(max-width: 820px)');
   let pause=null, pauseSaving=false, pauseStale=false, pauseTarget=null, pauseRevision=0;
   let accessRevision = 0, opening = false;
-  let printerSetupRead=null, stopPrinterSetup=null;
+  const printerTools = {
+    printeropsaetning: {fragment:'makerspace-printer-setup', title:'printers-title', content:'printer-form',
+      label:'printeropsætningen', view:window.MakerspacePrinters},
+    printopgaver: {fragment:'makerspace-print-tasks', title:'print-workflows-title', content:'print-workflow-jobs',
+      label:'printopgaverne', view:window.MakerspacePrintWorkflows},
+  };
+  const mountedPrinterTools=new Map();
   const tegnprintModes = {lukket:'Lukket', akvarium:'Fyld akvariet', fri:'Fri tegning'};
   let tegnprintApp = null, tegnprintMode, tegnprintSaving = false, tegnprintRevision = 0;
   const printAccessRoute = '/api/makerspace/print-access';
@@ -26,45 +32,51 @@
       return d;
     } finally { clearTimeout(timeout); }
   }
-  function clearPrinterSetup() {
-    printerSetupRead?.abort(); printerSetupRead=null;
-    stopPrinterSetup?.(); stopPrinterSetup=null;
-    $('printer-setup-editor').replaceChildren();
+  function clearPrinterTools() {
+    for (const {controller,stop,content} of mountedPrinterTools.values()) {
+      controller.abort(); stop?.(); content.replaceChildren();
+    }
+    mountedPrinterTools.clear();
   }
-  async function loadPrinterSetup() {
-    if (!active||printerSetupRead||stopPrinterSetup) return;
-    const reading=new AbortController(), timeout=setTimeout(()=>reading.abort(),8000);
-    printerSetupRead=reading;
-    const status=$('printer-setup-loading'), retry=$('printer-setup-retry');
+  async function loadPrinterTool(route) {
+    if (!active||!Object.hasOwn(printerTools,route)||mountedPrinterTools.has(route)) return;
+    const tool=printerTools[route], controller=new AbortController();
+    const section=document.querySelector(`[data-printer-page="${route}"]`);
+    const status=section.querySelector('[data-tool-status]'), retry=section.querySelector('[data-tool-retry]');
+    const content=section.querySelector('[data-printer-tool]');
+    const instance={controller,content,stop:null};
+    mountedPrinterTools.set(route,instance);
+    const timeout=setTimeout(()=>controller.abort(),8000);
     const retryHadFocus=document.activeElement===retry;
-    status.textContent='Henter printeropsætningen …'; retry.hidden=true;
+    const restoreRetryFocus=()=>retryHadFocus&&location.hash==='#'+route&&document.activeElement===document.body;
+    status.textContent=`Henter ${tool.label} …`; retry.hidden=true;
     try {
-      // Reuse the standalone editor's form without leaving the teacher panel.
-      const response=await fetch('/makerspace',{signal:reading.signal,credentials:'same-origin',redirect:'error'});
-      if (!response.ok) throw new Error('Printeropsætningen kunne ikke hentes.');
+      // Reuse the standalone markup without navigating away from the teacher panel.
+      const response=await fetch('/makerspace',{signal:controller.signal,credentials:'same-origin',redirect:'error'});
+      if (!response.ok) throw new Error('Maskinsiden kunne ikke hentes.');
       const page=new DOMParser().parseFromString(await response.text(),'text/html');
-      if (printerSetupRead!==reading) return;
-      const form=page.getElementById('makerspace-printer-setup');
-      if (!form?.querySelector('#printer-form')) throw new Error('Printerformularen mangler.');
-      form.removeAttribute('aria-labelledby');
-      form.querySelector('#printers-title').remove();
-      for (const button of form.querySelectorAll('button')) {
+      if (mountedPrinterTools.get(route)!==instance) return;
+      const fragment=page.getElementById(tool.fragment);
+      if (!fragment?.querySelector('#'+tool.content)) throw new Error('Printerværktøjet mangler.');
+      fragment.removeAttribute('aria-labelledby');
+      fragment.querySelector('#'+tool.title).remove();
+      for (const button of fragment.querySelectorAll('button')) {
         button.classList.add('btn');
         if (button.classList.contains('primaer')) button.classList.add('primary');
       }
-      $('printer-setup-editor').replaceChildren(form);
-      stopPrinterSetup=window.MakerspacePrinters.mount(form,()=>{
-        signedIn(false); $('status').textContent='Log ind igen for at se printeropsætningen.'; $('password').focus();
+      content.replaceChildren(fragment);
+      instance.stop=tool.view.mount(fragment,()=>{
+        signedIn(false); $('status').textContent=`Log ind igen for at se ${tool.label}.`; $('password').focus();
       });
       status.textContent='';
-      if (retryHadFocus&&location.hash==='#printeropsaetning'&&document.activeElement===document.body) $('printer-setup-heading').focus();
+      if (restoreRetryFocus()) section.querySelector('h2').focus();
     } catch {
-      if (printerSetupRead!==reading) return;
-      status.textContent='Printeropsætningen kunne ikke hentes.'; retry.hidden=false;
-      if (retryHadFocus&&location.hash==='#printeropsaetning'&&document.activeElement===document.body) retry.focus();
+      if (mountedPrinterTools.get(route)!==instance) return;
+      mountedPrinterTools.delete(route); content.replaceChildren();
+      status.textContent=`Kunne ikke hente ${tool.label}.`; retry.hidden=false;
+      if (restoreRetryFocus()) retry.focus();
     } finally {
       clearTimeout(timeout);
-      if (printerSetupRead===reading) printerSetupRead=null;
     }
   }
   function syncMenu() {
@@ -86,7 +98,7 @@
     const printerPage = printerPages.find(node=>node.dataset.printerPage===route);
     const views = Array.from(document.querySelectorAll('[data-view]'));
     const selected = computerPage ? 'computere' : printerPage ? 'printere' : views.some(node => node.dataset.view === route) ? route : 'forside';
-    $('refresh').hidden = !active || selected === 'serveropdatering' || Boolean(computerPage&&route!=='computere') || route==='printeropsaetning';
+    $('refresh').hidden = !active || selected === 'serveropdatering' || Boolean(computerPage&&route!=='computere') || Object.hasOwn(printerTools,route);
     for (const node of views) node.hidden = node.dataset.view !== selected;
     for (const page of computerPages) page.hidden = page !== computerPage;
     for (const page of printerPages) page.hidden = page !== printerPage;
@@ -107,17 +119,17 @@
     if (active && moveFocus && hash !== 'main') {
       const current = views.find(node => !node.hidden);
       const heading = direct ? $(direct.heading)
-        : route==='printeropsaetning' ? $('printer-setup-heading')
+        : Object.hasOwn(printerTools,route) ? printerPage.querySelector('h2')
           : computerPage?.querySelector('h2') || current.querySelector('h1,h2');
       if (heading) { heading.tabIndex = -1; heading.focus(); }
     }
-    if (route==='printeropsaetning') void loadPrinterSetup();
+    void loadPrinterTool(route);
   }
   function signedIn(on) {
     const leavingLogin = on && $('login').contains(document.activeElement);
     active = on; generation++; clearTimeout(timer); if (!on) {window.UpdateAdmin.stop(); window.AppAdmin.stop(); window.SchoolProfile.stop();}
     if (!on) {
-      clearPrinterSetup();
+      clearPrinterTools();
       accessRevision++; opening=false; reread=false;
       returnLinks.clear(); mobileMenuOpen=false;
       lessonRevision++; lessonChange=null;
@@ -394,7 +406,7 @@
     };
     summary.replaceChildren();
     if (data?.sources?.printers !== 'ok' || !Array.isArray(data.inventory)) {
-      $('printer-count').textContent=''; summary.append(el('p','Printerstatus kunne ikke hentes. Vælg Se maskiner og opgaver for at kontrollere forbindelsen.','small muted')); restoreFocus(); return;
+      $('printer-count').textContent=''; summary.append(el('p','Printerstatus kunne ikke hentes. Vælg Printeropsætning for at kontrollere forbindelsen.','small muted')); restoreFocus(); return;
     }
     const rows=data.inventory.filter(p=>p.adapter==='bambu' || p.kind==='3d_print');
     $('printer-count').textContent=rows.length ? (rows.length===1?'1 printer':rows.length+' printere') : '';
@@ -555,10 +567,12 @@
   $('computer-search').addEventListener('input',renderComputers);
   $('computer-connection').addEventListener('change',renderComputers);
   $('refresh').addEventListener('click',()=>void refresh());
-  $('printer-setup-retry').addEventListener('click',()=>void loadPrinterSetup());
-  window.addEventListener('pagehide',clearPrinterSetup);
+  for (const retry of document.querySelectorAll('[data-tool-retry]')) {
+    retry.addEventListener('click',()=>void loadPrinterTool(retry.closest('[data-printer-page]').dataset.printerPage));
+  }
+  window.addEventListener('pagehide',clearPrinterTools);
   window.addEventListener('pageshow',event=>{
-    if (event.persisted&&location.hash==='#printeropsaetning') void loadPrinterSetup();
+    if (event.persisted) void loadPrinterTool(location.hash.slice(1));
   });
   $('help-toggle').addEventListener('click',()=>{ $('help').hidden=!$('help').hidden; $('help-toggle').setAttribute('aria-expanded',String(!$('help').hidden)); });
   document.querySelector('.skip').addEventListener('click', event => {

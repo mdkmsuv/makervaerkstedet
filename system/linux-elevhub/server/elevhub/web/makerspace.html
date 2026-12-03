@@ -30,10 +30,11 @@
     <button id="retry-command" class="sekundaer" type="button" hidden>Afklar sidste ændring</button>
 
     <div id="printopgaver" class="machine-page" data-machine-page>
-    <section class="section-band" aria-labelledby="print-workflows-title">
-      <div class="section-heading"><div><h2 id="print-workflows-title" tabindex="-1">Printopgaver</h2></div><button id="print-workflow-refresh" class="sekundaer" type="button">Hent printstatus</button></div>
+    <section id="makerspace-print-tasks" class="section-band" aria-labelledby="print-workflows-title">
+      <div class="section-heading"><h2 id="print-workflows-title" tabindex="-1">Printopgaver</h2><button id="print-workflow-refresh" class="sekundaer" type="button">Hent printstatus</button></div>
       <p id="print-workflow-status" class="forbindelse" role="status"></p>
       <p id="print-workflow-error" class="fejl" role="alert"></p>
+      <p id="print-workflow-feedback" role="status" tabindex="-1"></p>
       <button id="print-workflow-retry" class="sekundaer" type="button" hidden>Afklar sidste printændring</button>
       <h3>Printkø</h3><p id="print-queue-status" role="status">Henter printkøens status …</p>
       <p><a href="/kontrolpanel#serveropdatering">Opdatér server og køer</a></p>

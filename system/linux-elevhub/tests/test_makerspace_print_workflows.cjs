@@ -25,9 +25,10 @@ function state(authorized = true, jobStatus = 'workflow_wait', action = 'produce
 }
 
 function setup(responses) {
-  const ids = ['print-workflow-status', 'print-workflow-error', 'print-workflow-bindings', 'print-workflow-jobs', 'print-queue-status', 'print-workflow-retry', 'print-workflow-refresh'];
+  const ids = ['print-workflow-status', 'print-workflow-error', 'print-workflow-feedback', 'print-workflow-bindings', 'print-workflow-jobs', 'print-queue-status', 'print-workflow-retry', 'print-workflow-refresh'];
   const nodes = new Map(ids.map(id => [id, new Node('div', id)]));
-  const document = {getElementById: id => nodes.get(id) || null, createElement: tag => new Node(tag)};
+  const root = {querySelector: selector => nodes.get(selector.slice(1)) || null};
+  const document = {getElementById: id => id==='makerspace-print-tasks' ? root : nodes.get(id) || null, createElement: tag => new Node(tag)};
   const events = {};
   const window = {location: {href: ''}, addEventListener(type, fn) { events[type] = fn; }, reload() { events.reloaded = true; }};
   const requests = [];

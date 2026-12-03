@@ -160,10 +160,10 @@ test('the control panel opens the protected print queue even when printer status
     const queueLink = page.getByRole('link', {name: 'Åbn printkøen'});
     await queueLink.waitFor({timeout: 2500});
     assert.equal(await page.getByText('Printerstatus kunne ikke hentes.', {exact: false}).isVisible(), true);
-    assert.equal(await page.getByRole('link', {name: 'Se maskiner og opgaver'}).isVisible(), true);
+    assert.equal(await page.getByRole('navigation', {name: 'Printeropgaver'}).getByRole('link', {name: 'Printopgaver', exact: true}).isVisible(), true);
     assert.equal(await queueLink.evaluate(link => link.getBoundingClientRect().height >= 44
       && link.getBoundingClientRect().right <= innerWidth), true);
-    assert.deepEqual((await new AxeBuilder({page}).include('[data-view="printere"] .view-head').analyze()).violations.map(({id}) => id), []);
+    assert.deepEqual((await new AxeBuilder({page}).include('[data-view="printere"]').analyze()).violations.map(({id}) => id), []);
     await queueLink.press('Enter');
     await page.waitForURL(printOrigin + '/laerer#teacher-queue');
     assert.equal(await page.getByRole('button', {name: 'Fjern fra køen'}).count(), 0);

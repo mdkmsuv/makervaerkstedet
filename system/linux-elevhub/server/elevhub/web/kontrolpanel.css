@@ -316,24 +316,27 @@ footer{font-size:.82rem;color:var(--muted);padding-top:8px}
 }
 .update-nav a[aria-current="page"] { border-color: var(--accent); font-weight: 700; }
 .update-nav a:hover { background: var(--surface-2); text-decoration: underline; }
-[data-printer-page="printere"] > .acts, #printer-setup-editor .setup-actions, #printer-setup-editor .form-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-#printer-setup-loading:empty { margin: 0; }
-#printer-setup-editor .section-heading { display: grid; gap: .75rem; margin-block: .75rem; }
-#printer-setup-editor .editor-form { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .75rem; padding: 1rem; margin-block: 1rem; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
-#printer-setup-editor .editor-form label { display: grid; gap: .3rem; align-content: start; min-width: 0; }
-#printer-setup-editor .editor-form :is(input:not([type="checkbox"]),select) { width: 100%; min-width: 0; min-height: 44px; }
-#printer-setup-editor .editor-form .check { display: flex; align-items: center; gap: .5rem; }
-#printer-setup-editor :is(.editor-title,.form-actions) { grid-column: 1 / -1; }
-#printer-setup-editor .list-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: .75rem; margin-block-start: .75rem; }
-#printer-setup-editor :is(.item,.printer-certificate-operations) { display: grid; justify-items: start; align-content: start; gap: .5rem; min-width: 0; overflow-wrap: anywhere; padding: .9rem; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
-#printer-setup-editor :is(h3,p) { margin: 0; }
-#printer-setup-editor .printer-queue-state { color: var(--muted); font-weight: 700; }
-#printer-setup-editor .printer-attention { color: var(--warn); font-weight: 700; }
-#printer-setup-editor summary { min-height: 32px; }
-#printer-setup-editor details { width: 100%; margin-block: 0; }
-#printer-setup-editor .printer-certificate-trust { display: grid; justify-items: start; gap: .5rem; margin-block-start: .5rem; }
-#printer-setup-editor .printer-list-filters { margin-block: .75rem; }
-#printer-setup-editor button { min-height: 44px; white-space: normal; }
+[data-printer-page="printere"] > .acts, [data-printer-tool] .setup-actions, [data-printer-tool] .form-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+[data-tool-status]:empty { margin: 0; }
+[data-printer-tool] .section-heading { display: grid; gap: .75rem; margin-block: .75rem; }
+[data-printer-tool] .editor-form { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .75rem; padding: 1rem; margin-block: 1rem; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
+[data-printer-tool] .editor-form label { display: grid; gap: .3rem; align-content: start; min-width: 0; }
+[data-printer-tool] .editor-form :is(input:not([type="checkbox"]),select) { width: 100%; min-width: 0; min-height: 44px; }
+[data-printer-tool] .editor-form .check { display: flex; align-items: center; gap: .5rem; }
+[data-printer-tool] :is(.editor-title,.form-actions) { grid-column: 1 / -1; }
+[data-printer-tool] .list-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: .75rem; margin-block-start: .75rem; }
+[data-printer-tool] :is(.item,.printer-certificate-operations) { display: grid; justify-items: start; align-content: start; gap: .5rem; min-width: 0; overflow-wrap: anywhere; padding: .9rem; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
+[data-printer-tool] :is(h3,p) { margin: 0; }
+[data-printer-tool] .printer-queue-state { color: var(--muted); font-weight: 700; }
+[data-printer-tool] .printer-attention { color: var(--warn); font-weight: 700; }
+[data-printer-tool] summary { min-height: 32px; }
+[data-printer-tool] details { width: 100%; margin-block: 0; }
+[data-printer-tool] .printer-certificate-trust { display: grid; justify-items: start; gap: .5rem; margin-block-start: .5rem; }
+[data-printer-tool] .printer-list-filters { margin-block: .75rem; }
+[data-printer-tool] button { min-height: 44px; white-space: normal; }
+[data-printer-tool] #print-workflow-refresh { justify-self: start; }
+[data-printer-tool] #print-workflow-feedback:not(:empty) { margin-block: .75rem; }
+[data-printer-tool] #makerspace-print-tasks > h3 { margin-block: 1rem .25rem; }
 #binding-count:not(:empty) { margin-inline-start: .35em; }
 #binding-content form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; padding-block: .85rem; border-block-start: 1px solid var(--line); }
 #binding-content form strong { min-width: 0; flex: 1 1 9rem; align-self: center; overflow-wrap: anywhere; }

@@ -17,7 +17,7 @@ async function main(){
   const daily=page.getByRole('region',{name:'I undervisningen'});
   const maintenance=page.getByRole('region',{name:'Opdatering og opsætning'});
   assert.equal(await daily.isVisible(),true);
-  assert.equal(await daily.getByRole('link',{name:'Se maskiner og opgaver'}).getAttribute('href'),'/makerspace');
+  assert.equal(await daily.getByRole('link',{name:'Følg printopgaver'}).getAttribute('href',{timeout:3000}),'#printopgaver');
   const appLink=maintenance.getByRole('link',{name:'Installér og opdatér apps'});
   await appLink.focus();await page.keyboard.press('Enter');
   await page.locator('#app-catalog').waitFor();
@@ -27,13 +27,25 @@ async function main(){
   const secondPrinter={...printer,id:'printer-oest',name:'Printer Øst',location:'Billedkunst',host:'192.0.2.4',enabled:false,requires_restart:true};
   printer.certificate_trust={channels:{mqtt:{status:'confirmation_required',pending:{old_fingerprint:'old-fixture',new_fingerprint:'new-fixture'}}}};
   const printerOrders=[];
+  const printReceipts=new Map();let dropPrintReceipt=false;
+  const job={id:'print-fixture',printer_id:printer.id,filename:'Eksempel.3mf',status:'done',version:6,workflow_name:'3D-forløb',workflow_revision:2,step:{id:'collect',label:'Afhent print',action:'collect',role:'teacher'}};
   await page.route('**/api/makerspace/state',async route=>{
     const response=await route.fetch();const snapshot=await response.json();
-    snapshot.printer_administration={status:'ok',printers:[secondPrinter,printer],models:[printer.model],bed_types:[printer.bed_type]};
+    snapshot.printer_administration={status:'ok',printers:[secondPrinter,printer],models:[printer.model],bed_types:[printer.bed_type],queue:{id:'print',paused:false},workflow_jobs:[job]};
     await route.fulfill({response,json:snapshot});
   });
   await page.route('**/api/makerspace/commands',async route=>{
     const order=route.request().postDataJSON();printerOrders.push(order);
+    if(order.action==='printer.job.advance'){
+      let receipt=printReceipts.get(order.request_id);
+      if(!receipt){
+        job.version++;job.step=null;
+        receipt={ok:true,action:order.action,result:{id:job.id,version:job.version}};
+        printReceipts.set(order.request_id,receipt);
+      }
+      if(dropPrintReceipt){dropPrintReceipt=false;return route.abort();}
+      return route.fulfill({json:receipt});
+    }
     printer.name=order.params.name;printer.version++;
     await route.fulfill({json:{ok:true,action:order.action,result:{id:printer.id,version:printer.version}}});
   });
@@ -104,11 +116,45 @@ async function main(){
   assert.equal(printerOrders.length,1);
   assert.equal(printerOrders[0].action,'printer.update');
   assert.equal(printerOrders[0].expected_version,4);
+  await printerNav.getByRole('link',{name:'Printopgaver',exact:true}).press('Enter',{timeout:3000});
+  await page.waitForFunction(()=>document.activeElement?.id==='print-jobs-heading');
+  assert.equal(new URL(page.url()).pathname,teacherPath);
+  const printTasks=page.getByRole('region',{name:'Printopgaver'});
+  await printTasks.getByText('Printkøen er åben.',{exact:false}).waitFor();
+  await printTasks.getByRole('heading',{name:'Eksempel.3mf',exact:true}).waitFor();
+  const taskRefresh=printTasks.getByRole('button',{name:'Hent printstatus',exact:true});
+  const refreshed=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/makerspace/state'&&response.ok());
+  await taskRefresh.press('Enter');await (await refreshed).finished();
+  await page.waitForFunction(()=>!document.getElementById('print-workflow-refresh').disabled);
+  assert.equal(await taskRefresh.evaluate(el=>document.activeElement===el),true);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+  const collect=printTasks.getByRole('button',{name:'Bekræft afhentning',exact:true});
+  page.once('dialog',dialog=>dialog.dismiss());await collect.press('Enter');
+  assert.equal(printerOrders.length,1);
+  dropPrintReceipt=true;
+  page.once('dialog',dialog=>dialog.accept());await collect.press('Enter');
+  const clarify=printTasks.getByRole('button',{name:'Afklar sidste printændring',exact:true});
+  await clarify.waitFor({timeout:3000});
+  assert.equal(await clarify.evaluate(el=>document.activeElement===el),true);
+  await clarify.press('Enter');
+  const savedStep=printTasks.getByText('Trinnet “Afhent print” er bekræftet for Eksempel.3mf.',{exact:true});
+  await savedStep.waitFor();
+  assert.equal(await savedStep.evaluate(el=>document.activeElement===el),true);
+  await collect.waitFor({state:'hidden'});
+  assert.deepEqual(printerOrders[1].params,{id:job.id,step_id:'collect',confirmed:true});
+  assert.equal(printerOrders[1].expected_version,6);
+  assert.deepEqual(printerOrders[1],printerOrders[2]);
+  assert.equal(job.version,7);
+  await page.screenshot({path:path.join(out,'printopgaver-mobil.png'),fullPage:true});
+  const axePrintTasks=await new AxeBuilder({page}).include('[data-view=printere]').analyze();
+  results.axe.push({view:'printopgaver',violations:axePrintTasks.violations});
+  await page.goBack();await setup.waitFor();
   await page.goBack();await page.locator('#printer-status-heading').waitFor();
   await page.setViewportSize({width:1440,height:1000});
   await page.unroute('**/api/makerspace/commands');await page.unroute('**/api/makerspace/state');
   await page.goBack();await daily.waitFor();
   results.flows.push('printer settings filter, visible warnings and disclosure keep keyboard navigation, save and browser Back in the same panel');
+  results.flows.push('print tasks at the same address, queue status, synthetic collection, same-ID retry, receipt focus and mobile axe');
   await page.screenshot({path:path.join(out,'forside-desktop.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});
   const menu=page.getByRole('button',{name:'Menu',exact:true});
