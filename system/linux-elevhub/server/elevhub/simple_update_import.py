@@ -343,7 +343,7 @@ class UpdateImporter:
         # Fixed flat APT metadata backup only; never a recursive data deletion.
         allowed = PUBLIC_METADATA | {'catalog-before.json', 'journal.json'}
         for path in self.backup.iterdir():
-            if path.name not in allowed or not plain(path).is_file():
+            if not (path.name in allowed or re.fullmatch(r'journal-[a-f0-9]{32}', path.name)) or not plain(path).is_file():
                 raise UpdateError('unsafe_publication_backup')
         for path in self.backup.iterdir():
             path.unlink()
@@ -403,8 +403,15 @@ class UpdateImporter:
                 self.publication_hook(name)
             document = {'schema': 1, 'sequence': feed['sequence'], 'descriptor_sha256': feed['_descriptor_sha256'], 'catalog': descriptors}
             private = stage / 'catalog-current.json'; private.write_text(canonical(document), encoding='utf-8')
-            atomic_file(private, self.service.catalog_path)
-            self._journal(dict(journal, committed=True))
+            # AppAdmin accepts catalogs under the same SQLite write lock.
+            # Do not let it observe a catalog that recovery can still undo.
+            with self.service.transaction():
+                try:
+                    atomic_file(private, self.service.catalog_path)
+                    self._journal(dict(journal, committed=True))
+                except BaseException:
+                    self._recover_publication()
+                    raise
         except BaseException:
             self._recover_publication()
             raise

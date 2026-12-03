@@ -208,6 +208,45 @@ class ImportTests(ImportFixture, unittest.TestCase):
             self.assertTrue(self.importer.refresh())
             self.assertEqual(len(self.service.app_admin.overview()['catalog']), 1)
 
+    def test_catalog_reader_cannot_accept_app_while_failed_publication_is_rolled_back(self):
+        self.config['source']['app_releases'] = True
+        self.importer = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
+        self.addCleanup(self.importer.stop)
+        self.independent_app(self.independent_baseline())
+        results = []
+        completed = threading.Event()
+
+        def read_catalog():
+            try:
+                results.append(self.service.app_admin.overview()['catalog'])
+            finally:
+                completed.set()
+
+        reader = threading.Thread(target=read_catalog, daemon=True)
+        journal = self.importer._journal
+
+        def fail_first_commit(value):
+            if value['committed'] and reader.ident is None:
+                reader.start()
+                completed.wait(1)
+                raise OSError('synthetic publication commit failure')
+            return journal(value)
+
+        with patch.object(self.importer, '_journal', side_effect=fail_first_commit):
+            self.assertTrue(self.importer.refresh())
+        reader.join(timeout=3)
+        self.assertEqual(results, [[]])
+        self.assertEqual(self.service.app_admin.overview()['catalog'], [])
+
+    def test_incomplete_journal_file_does_not_prevent_publication_recovery(self):
+        backup = self.importer.backup
+        backup.mkdir()
+        (backup / ('journal-' + 'a' * 32)).write_bytes(b'incomplete journal')
+        reopened = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
+        self.addCleanup(reopened.stop)
+        self.assertFalse(backup.exists())
+        self.assertTrue(reopened.refresh())
+
     def test_independent_app_rejects_changes_to_core_package_index(self):
         self.config['source']['app_releases'] = True
         self.importer = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
