@@ -33,6 +33,7 @@ async function fixture(entry='kontrolpanel.html',viewport={width:1366,height:900
       assert([endpoint+'/check',endpoint+'/install'].includes(u.pathname));
       assert.deepEqual(Object.keys(body).sort(),(u.pathname.endsWith('/check')?['command_id']:['command_id','confirmation','manifest_sha256']).sort());
       if(u.pathname.endsWith('/install')){assert.equal(body.confirmation,'OPDATER SERVER');assert.equal(body.manifest_sha256,hash);}
+      if(control.holdResponse)await control.holdResponse;
       if(control.postStatus!==202)return route.fulfill({status:control.postStatus,json:{error:'candidate_changed'}});
       let receipt=receipts.get(body.command_id);
       if(!receipt){receipt={schema:1,accepted:true,command_id:body.command_id};receipts.set(body.command_id,receipt);state.command_id=body.command_id;state.state=u.pathname.endsWith('/check')?'checking':'downloading';}
@@ -101,6 +102,26 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       assert.equal(f.sent.length,2);assert.equal(f.sent[1].path,endpoint+'/install');
       await f.activate(false);const before=f.reads.length;await f.page.waitForTimeout(50);assert.equal(f.reads.length,before);assert.deepEqual(f.errors,[]);
     }finally{await f.context.close();}
+  });
+  await check('A slow search or installation receipt shows that the request is being sent',async()=>{
+    const f=await fixture();let release;
+    try{
+      await f.activate();
+      const status=f.page.locator('#server-update-status');
+      for(const action of ['check','install']){
+        if(action==='install')await f.available();
+        f.control.holdResponse=new Promise(resolve=>{release=resolve;});
+        if(action==='check')await f.page.locator('#server-update-check').click();
+        else await f.confirm();
+        await status.filter({hasText:action==='check'?'Beder serveren søge':'Sender bestillingen'}).waitFor();
+        assert.equal(await f.page.locator('#server-update-retry').isVisible(),false);
+        assert.equal(await f.page.locator('#server-update-install').isVisible(),false);
+        assert.equal(await f.page.evaluate(()=>document.activeElement.id),'server-update-status');
+        release();
+        await status.filter({hasText:action==='check'?'Søger efter en ny':'Henter serverpakken'}).waitFor();
+      }
+      assert.deepEqual(f.sent.map(item=>item.path),[endpoint+'/check',endpoint+'/install']);
+    }finally{release?.();await f.context.close();}
   });
   await check('Download, expected disconnect, login recovery and backend-confirmed completion',async()=>{
     const f=await fixture();try{

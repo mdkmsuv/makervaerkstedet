@@ -77,12 +77,12 @@
     $('server-update-check').textContent=data?.state === 'interrupted' ? 'Afklar opdateringen' : 'Søg efter opdatering';
     $('server-update-check').hidden=Boolean(pending || running.has(data?.state) || canInstall());
     $('server-update-check').disabled=!active || busy || !!pending || stale || !data?.available || running.has(data.state) || data.state === 'succeeded' && !success();
-    $('server-update-install').hidden=data?.state !== 'available' || !data?.candidate || !data.available;
+    $('server-update-install').hidden=Boolean(pending) || data?.state !== 'available' || !data?.candidate || !data.available;
     $('server-update-install').disabled=!canInstall();
     // A read can be coalesced without disabling the focused status button.
     $('server-update-refresh').disabled=!active;
     $('server-update-refresh').setAttribute('aria-busy',String(reading));
-    $('server-update-retry').hidden=!pending;
+    $('server-update-retry').hidden=!pending || busy;
     $('server-update-retry').disabled=!active || busy || reading;
     $('server-update-confirm-submit').disabled=!canInstall() || confirmation?.manifest_sha256 !== data?.candidate?.manifest_sha256;
     if ($('server-update-confirm').open && $('server-update-confirm-submit').disabled)
@@ -105,7 +105,9 @@
     if (data && !data.available) status='Serveropdatering fra panelet er ikke tilgængelig på denne installation.';
     if (data?.state === 'available' && !version(data.installed_version)) status='Den installerede serverversion er ukendt. Hent serverstatus, eller kontakt IT, før du opdaterer.';
     if (notice) status=notice;
-    if (pending) status='Serverens svar mangler. Vælg Tjek min bestilling for at tjekke, om serveren modtog den.';
+    if (busy && pending) status=pending.path.endsWith('/install') ? 'Sender bestillingen til serveren …'
+      : data?.state === 'interrupted' ? 'Beder serveren tjekke den tidligere installation …' : 'Beder serveren søge efter opdateringer …';
+    else if (pending) status='Serverens svar mangler. Vælg Tjek min bestilling for at tjekke, om serveren modtog den.';
     if (disconnected) status=waitingForUpdate()
       ? waitingForServer
       : 'Forbindelsen til serveren mangler. Hent serverstatus igen.';
