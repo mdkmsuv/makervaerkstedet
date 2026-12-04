@@ -20,12 +20,7 @@ def print_url(value, name='Printadressen'):
     return value
 
 
-def render(web, config_path=None):
-    """The laser computer's start page: laser, print plates and the teacher panel.
-
-    Server pages open in the same tab, with a link back to the local station.
-    Without ``admin_url`` the browser links to the queue server's control panel.
-    """
+def navigation_settings(web, config_path=None):
     web = Path(web)
     urls = {'print_url': '', 'admin_url': ''}
     error = ''
@@ -44,6 +39,16 @@ def render(web, config_path=None):
                     'admin_url': print_url(config.get('admin_url'), 'Administrationens adresse')}
     except (OSError, ValueError, UnicodeError):
         error = 'Adresserne skal kontrolleres i Makerværkstedets opsætning (makervaerkstedet.json).'
+    return {'printUrl': urls['print_url'], 'adminUrl': urls['admin_url'], 'error': error}
+
+
+def render(web, config_path=None):
+    """The laser computer's start page: laser, print plates and the teacher panel.
+
+    Server pages open in the same tab, with a link back to the local station.
+    Without ``admin_url`` the browser links to the queue server's control panel.
+    """
+    web = Path(web)
     # Read the installed UI at request time: preserve local laser UI changes.
     laser = web.joinpath('laserstation.html').read_text(encoding='utf-8')
     body = re.search(r'<body\b[^>]*>(.*?)</body\s*>', laser, re.S | re.I)
@@ -52,8 +57,7 @@ def render(web, config_path=None):
     station_body = body.group(1)
     if re.search(r'<script\b', station_body, re.I):
         raise ValueError('Laserfladens scripts skal ligge i dokumentets head før samling.')
-    settings = json.dumps({'printUrl': urls['print_url'], 'adminUrl': urls['admin_url'], 'error': error},
-                          ensure_ascii=False).replace('<', '\\u003c')
+    settings = json.dumps(navigation_settings(web, config_path), ensure_ascii=False).replace('<', '\\u003c')
     page = web.joinpath('makervaerkstedet.html').read_text(encoding='utf-8')
     page = page.replace('<!--MAKER_SETTINGS-->', settings).replace('<!--LASER_BODY-->', station_body)
     policy = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "

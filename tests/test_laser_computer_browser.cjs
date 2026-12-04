@@ -12,7 +12,7 @@ const station = 'http://127.0.0.1:8790';
 const school = 'https://school.example:8780';
 const oldPrint = 'https://print.example:8780/laerer';
 
-async function openStation(browser, settings, server) {
+async function openStation(browser, settings, server, appearance = {}) {
   const context = await browser.newContext({viewport:{width:320,height:844},colorScheme:'light'});
   const page = await context.newPage();
   const errors = [];
@@ -29,6 +29,7 @@ async function openStation(browser, settings, server) {
       if (server === 'waiting') return;
       return route.fulfill({json:{server}});
     }
+    if (file === 'api/station/school-appearance') return route.fulfill({json:appearance});
     if (file === 'laserstation.js') return route.fulfill({contentType:'text/javascript',body:'document.body.dataset.laserLoaded = "true";'});
     const alias = aliases['web/'+file];
     const asset = alias ? path.join(root,alias) : path.join(web,file);
@@ -42,12 +43,14 @@ async function openStation(browser, settings, server) {
 async function main() {
   const browser = await chromium.launch({channel:process.env.PLAYWRIGHT_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined)});
   try {
-    const {context,page,errors} = await openStation(browser,{adminUrl:school+'/kontrolpanel',printUrl:oldPrint});
-    const admin = page.getByRole('link',{name:/Administrér 3D-printere og elevenheder/});
+    const appearance = {theme:'green',brand:'#7452a1',brand_dark:'#553879'};
+    const {context,page,errors} = await openStation(browser,{adminUrl:school+'/kontrolpanel',printUrl:oldPrint},undefined,appearance);
+    const admin = page.getByRole('link',{name:/^Lærerpanel/});
     await admin.waitFor({timeout:3000});
     assert.equal(await admin.getAttribute('href'),school+'/kontrolpanel#forside=8790');
     assert.equal(await page.getByRole('link',{name:/Ryd printplade/}).getAttribute('href'),school+'/ryd-plade#forside=8790');
     assert.equal(await page.locator('#maker-print-card').isVisible(),false);
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.maker-header')).backgroundColor==='rgb(85, 56, 121)');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),320);
     assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(item=>item.id),[]);
     if (process.env.MKV_BROWSER_REPORT) {
@@ -66,9 +69,10 @@ async function main() {
     assert.deepEqual(errors,[]);
     await context.close();
 
-    const discovered = await openStation(browser,{adminUrl:'',printUrl:oldPrint},school);
+    const discovered = await openStation(browser,{adminUrl:'',printUrl:oldPrint},school,{theme:'yellow'});
     await discovered.page.waitForFunction(url=>document.getElementById('maker-admin-card').href===url,school+'/kontrolpanel#forside=8790');
     assert.equal(await discovered.page.locator('#maker-print-card').isVisible(),false);
+    await discovered.page.waitForFunction(()=>getComputedStyle(document.querySelector('.maker-header')).backgroundColor==='rgb(112, 70, 0)');
     await discovered.context.close();
 
     const legacy = await openStation(browser,{adminUrl:'',printUrl:oldPrint});

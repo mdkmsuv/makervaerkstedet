@@ -8,23 +8,32 @@
   <script src="/makervaerkstedet.js" defer></script>
 </head><body class="maker-body">
   <header class="maker-header">
-    <div class="maker-brand"><span class="brand-mark" aria-hidden="true"></span><div><span class="brand-school" data-school-name>Makerværkstedet</span><h1>Makerværkstedet</h1></div></div>
+    <div class="maker-brand"><span class="brand-mark" aria-hidden="true"></span><span>Makerværkstedet</span></div>
     <button type="button" id="maker-back" hidden>← Tilbage til forsiden</button>
   </header>
   <main id="maker-home" class="maker-home" aria-labelledby="maker-home-title">
-    <h2 id="maker-home-title" tabindex="-1">Lasercomputeren</h2>
-    <section class="maker-work" aria-labelledby="maker-work-title">
-      <h3 id="maker-work-title">Ved maskinerne</h3>
-      <div class="maker-cards">
-        <a href="#laser" class="maker-card" id="maker-laser-card"><span><strong>Laserstation</strong><span class="maker-description">Åbn elevernes laseropgaver på pladen.</span></span><span class="maker-arrow" aria-hidden="true">→</span></a>
-        <a class="maker-card" id="maker-plates-card"><span><strong>Ryd printplade</strong><span class="maker-description">Meld en fysisk ryddet plade klar til næste print.</span><span class="maker-status" id="maker-plates-status" role="status"></span></span><span class="maker-arrow" aria-hidden="true">→</span></a>
-      </div>
-    </section>
-    <section aria-labelledby="maker-admin-title">
-      <h3 id="maker-admin-title">Lærerpanel</h3>
-      <a class="maker-card maker-admin" id="maker-admin-card"><span><strong>Administrér 3D-printere og elevenheder</strong><span class="maker-description">Se printkøen, tilknyt computere, og styr opdateringer og apps.</span><span class="maker-status" id="maker-admin-status" role="status"></span></span><span class="maker-arrow" aria-hidden="true">→</span></a>
-      <a class="maker-card" id="maker-print-card" hidden><span><strong>Åbn printkøen</strong><span class="maker-description">Brug printerens egen side, hvis lærerpanelet ikke er sat op.</span></span><span class="maker-arrow" aria-hidden="true">→</span></a>
-    </section>
+    <h1 id="maker-home-title" tabindex="-1">Lasercomputeren</h1>
+    <div class="maker-cards">
+      <a href="#laser" class="maker-card" id="maker-laser-card">
+        <svg class="maker-icon" viewBox="0 0 32 32" width="48" height="48" aria-hidden="true">
+          <path d="M5 8h22v16H5zM5 24l-2 4h26l-2-4M7 12h18M16 12v5m-4 3 4-2 4 2"/>
+        </svg>
+        <span><strong>Laserstation</strong><span class="maker-description">Åbn elevernes laseropgaver.</span></span>
+      </a>
+      <a class="maker-card" id="maker-plates-card">
+        <svg class="maker-icon" viewBox="0 0 32 32" width="48" height="48" aria-hidden="true">
+          <path d="M7 5h18v23H7zM11 22h10m-9-6 3 3 5-6"/>
+        </svg>
+        <span><strong>Ryd printplade</strong><span class="maker-description">Meld pladen klar, når du har fjernet printet.</span><span class="maker-status" id="maker-plates-status" role="status"></span></span>
+      </a>
+      <a class="maker-card maker-admin" id="maker-admin-card">
+        <svg class="maker-icon" viewBox="0 0 32 32" width="48" height="48" aria-hidden="true">
+          <path d="M5 7h22v15H5zM16 22v5m-5 0h10m-9-15h8m-8 5h8"/>
+        </svg>
+        <span><strong>Lærerpanel</strong><span class="maker-description">Se printopgaver, administrér elevcomputere og installér opdateringer.</span><span class="maker-status" id="maker-admin-status" role="status"></span></span>
+      </a>
+      <a class="maker-card maker-admin" id="maker-print-card" hidden><span><strong>Åbn printkøen</strong><span class="maker-description">Printkøen kan åbnes her, mens lærerpanelet er utilgængeligt.</span></span></a>
+    </div>
   </main>
   <section id="maker-laser" hidden aria-label="Laserstation"><!--LASER_BODY--></section>
   <script id="maker-settings" type="application/json"><!--MAKER_SETTINGS--></script>

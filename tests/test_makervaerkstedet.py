@@ -4,6 +4,7 @@ _LAYOUT_ROOT = next(p for p in _LayoutPath(__file__).resolve().parents if (p / '
 _layout_sys.path[:0] = [str(_LAYOUT_ROOT), str(_LAYOUT_ROOT / 'system')]
 from repository import source_path, repo_root
 import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import tempfile
@@ -18,6 +19,51 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class StartPageTests(unittest.TestCase):
+    def test_station_reads_only_the_public_palette_from_the_configured_admin(self):
+        requests = []
+        profile = {'theme': 'green', 'brand': '#7452a1', 'brand_dark': '#553879',
+                   'style': {'website_css': '/school-appearance/website.css'}}
+
+        class ProfileServer(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.path, self.headers.get('Cookie')))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(profile).encode('utf-8'))
+
+            def log_message(self, *_):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'makervaerkstedet.json'
+            with ThreadingHTTPServer(('127.0.0.1', 0), ProfileServer) as admin:
+                config.write_text(json.dumps({'admin_url': f'http://127.0.0.1:{admin.server_port}/kontrolpanel'}))
+
+                class FakeStation:
+                    navigation_config = config
+                    queue = laser_station.QueueClient('http://127.0.0.1:1')
+
+                FakeStation.queue.cookie = 'synthetic-cookie'
+                with laser_station.create_station_server(FakeStation(), 0) as station:
+                    admin_thread = threading.Thread(target=admin.serve_forever, daemon=True)
+                    station_thread = threading.Thread(target=station.serve_forever, daemon=True)
+                    admin_thread.start()
+                    station_thread.start()
+                    try:
+                        connection = http.client.HTTPConnection('127.0.0.1', station.server_port)
+                        connection.request('GET', '/api/station/school-appearance')
+                        response = connection.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(json.loads(response.read()), {key: profile[key]
+                                                                       for key in ('theme', 'brand', 'brand_dark')})
+                        connection.close()
+                        self.assertEqual(requests, [('/api/school-appearance', None)])
+                    finally:
+                        station.shutdown()
+                        admin.shutdown()
+                        station_thread.join()
+                        admin_thread.join()
+
     def test_address_validation(self):
         for value in ('javascript:alert(1)', 'file:///test', 'http://u:p@localhost/',
                       'https://localhost/#x', 'https://localhost/?token=x', 'https://localhost:bad',

@@ -150,17 +150,14 @@ test('the control panel opens the protected print queue even when printer status
     });
 
     await page.goto(base + '/kontrolpanel');
-    const accessLink=page.getByRole('link',{name:/Styr printadgang/});
-    await accessLink.press('Enter');
-    await page.waitForURL(/#printadgang$/,{timeout:5000});
-    await page.waitForFunction(()=>document.activeElement.id==='print-blocks-heading');
+    const printerEntry=page.getByRole('link',{name:/^3D-printere/});
+    await printerEntry.press('Enter');
+    await page.waitForURL(/#printopgaver$/,{timeout:5000});
+    const printerNavigation=page.getByRole('navigation',{name:'Printeropgaver'});
+    await printerNavigation.getByRole('link',{name:'Status og adgang',exact:true}).press('Enter');
     assert.equal(await page.getByRole('region',{name:'Printadgang',exact:true}).isVisible(),true);
-    await page.goBack();
-    await page.waitForFunction(()=>document.activeElement?.textContent?.includes('Styr printadgang'));
-    await page.getByRole('button', {name:'Menu',exact:true}).press('Enter');
-    await page.getByRole('link', {name: '3D-printere', exact: true}).click();
     await page.getByText('Printerstatus kunne ikke hentes.', {exact: false}).waitFor();
-    await page.getByRole('navigation', {name: 'Printeropgaver'}).getByRole('link', {name: 'Printopgaver', exact: true}).press('Enter');
+    await printerNavigation.getByRole('link', {name: 'Printopgaver', exact: true}).press('Enter');
     const queueLink = page.getByRole('link', {name: 'Åbn køen i Printværkstedet', exact:true});
     await queueLink.waitFor({timeout: 2500});
     assert.equal(await queueLink.evaluate(link => link.getBoundingClientRect().height >= 44

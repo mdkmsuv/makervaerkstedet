@@ -95,10 +95,11 @@
   }
   function syncMenu() {
     const mobile=compactMenu.matches;
-    $('section-navigation').hidden=!active;
-    $('menu-toggle').hidden=!active||!mobile;
+    const showNavigation=active&&!$('app-shell').classList.contains('overview-home');
+    $('section-navigation').hidden=!showNavigation;
+    $('menu-toggle').hidden=!showNavigation||!mobile;
     $('menu-toggle').setAttribute('aria-expanded',String(mobileMenuOpen));
-    $('nav').hidden=!active||(mobile&&!mobileMenuOpen);
+    $('nav').hidden=!showNavigation||(mobile&&!mobileMenuOpen);
   }
   function view(moveFocus = false) {
     const hash = location.hash.slice(1);
@@ -112,7 +113,9 @@
     const printerPage = printerPages.find(node=>node.dataset.printerPage===route);
     const views = Array.from(document.querySelectorAll('[data-view]'));
     const selected = computerPage ? 'computere' : printerPage ? 'printere' : views.some(node => node.dataset.view === route) ? route : 'forside';
-    $('refresh').hidden = !active || selected === 'serveropdatering' || Boolean(computerPage&&route!=='computere') || Object.hasOwn(printerTools,route);
+    $('app-shell').classList.toggle('overview-home',selected==='forside');
+    syncMenu();
+    $('refresh').hidden = !active || ['forside','vedligehold','serveropdatering'].includes(selected) || Boolean(computerPage&&route!=='computere') || Object.hasOwn(printerTools,route);
     for (const node of views) node.hidden = node.dataset.view !== selected;
     for (const page of computerPages) page.hidden = page !== computerPage;
     for (const page of printerPages) page.hidden = page !== printerPage;
@@ -124,8 +127,9 @@
       if (link.dataset.printerLink===printerPage?.dataset.printerPage) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
+    const navSection=['serveropdatering','skoleprofil'].includes(selected)?'vedligehold':selected;
     for (const link of document.querySelectorAll('#nav [data-v]')) {
-      if (link.dataset.v === selected) link.setAttribute('aria-current','page');
+      if (link.dataset.v === navSection) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
     const currentLink=$('nav').querySelector('[aria-current="page"]');
@@ -599,7 +603,7 @@
     $('main').focus();
   });
   $('panel').addEventListener('click',event=>{
-    const link=event.target.closest('[data-view=forside] a[href^="#"], #app-go-computers, #app-go-bind');
+    const link=event.target.closest('[data-view=forside] a[href^="#"], [data-view=vedligehold] a[href^="#"], #app-go-computers, #app-go-bind');
     if (link && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       returnLinks.set(location.hash,{to:link.hash,link});
     }
@@ -650,15 +654,10 @@
       history.replaceState(null, '', location.pathname + location.search);
     }
     const port = sessionStorage.getItem('makervaerkstedet-forside') || '';
-    if (!/^\d{2,5}$/.test(port) || document.getElementById('forside-retur')) return;
-    const bar = document.createElement('div'), back = document.createElement('a');
-    bar.id = 'forside-retur';
+    if (!/^\d{2,5}$/.test(port)) return;
+    const back = document.getElementById('forside-retur');
     // Only this computer's own start page can be the target.
     back.href = `http://127.0.0.1:${port}/makervaerkstedet.html#administration`;
-    back.textContent = '\u2190 Tilbage til forsiden';
-    Object.assign(bar.style, {display: 'flex', justifyContent: 'flex-end', padding: '10px 5%', background: '#fff', borderBottom: '1px solid #e1e1e1'});
-    Object.assign(back.style, {border: '1px solid #c62b2f', borderRadius: '2px', color: '#8c1d24', background: '#fff', padding: '10px 18px', textDecoration: 'none', font: '15px Metrophobic,Helvetica,Arial,sans-serif'});
-    bar.append(back);
-    document.body.prepend(bar);
+    back.hidden = false;
   } catch { /* without session storage the button is simply not shown */ }
 })();

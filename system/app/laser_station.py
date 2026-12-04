@@ -27,7 +27,8 @@ from urllib.parse import urlparse, unquote, urlencode
 import uuid
 
 # Makervaerkstedet navigation v1
-from app.makervaerkstedet import render as render_makervaerkstedet
+from app.makervaerkstedet import navigation_settings, render as render_makervaerkstedet
+from app.school_appearance import THEMES, brand_colours
 
 from app import laser_plate as plate
 from app import laser_material
@@ -56,6 +57,7 @@ STATIC = {
 }
 MAX_BODY = 200_000
 MAX_QUEUE_RESPONSE = 3_000_000
+MAX_APPEARANCE_RESPONSE = 4096
 SUMMARY_PAGE_SIZE = 10
 SUMMARY_MAX_PAGES = 1000
 STATION_ID = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$')
@@ -97,6 +99,23 @@ class QueueClient:
     @property
     def logged_in(self):
         return self.cookie is not None
+
+    def school_appearance(self, admin_url):
+        """Read only the public palette using the station's configured TLS trust."""
+        origin = urlparse(admin_url or self.base_url)
+        url = origin._replace(path='/api/school-appearance').geturl()
+        try:
+            request = urllib.request.Request(url, headers={'Accept': 'application/json'})
+            with self.opener.open(request, timeout=2) as response:
+                body = response.read(MAX_APPEARANCE_RESPONSE + 1)
+            if len(body) > MAX_APPEARANCE_RESPONSE:
+                return {}
+            profile = json.loads(body)
+            if isinstance(profile, dict) and profile.get('theme') in THEMES:
+                return {'theme': profile['theme'], **brand_colours(profile)}
+        except (OSError, ValueError, TypeError, http.client.HTTPException):
+            pass
+        return {}
 
     def _request(self, route, data=None):
         body = json.dumps(data).encode('utf-8') if data is not None else None
@@ -743,6 +762,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {'error': 'Siden findes ikke.'})
         if route == '/api/station/state':
             return self.reply(200, self.station.state())
+        if route == '/api/station/school-appearance':
+            queue = getattr(self.station, 'queue', None)
+            if queue is None:
+                return self.reply(200, {})
+            settings = navigation_settings(WEB, getattr(self.station, 'navigation_config', None))
+            return self.reply(200, queue.school_appearance(settings['adminUrl']))
         if route == '/api/station/overview':
             return self.reply(200, self.station.overview())
         if route == '/api/station/jobs':

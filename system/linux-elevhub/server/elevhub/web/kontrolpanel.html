@@ -2,59 +2,91 @@
 <html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Makerværkstedets lærerpanel</title><link rel="stylesheet" href="/kontrolpanel.css"><link rel="stylesheet" href="/app-admin.css"><script src="/update-admin.js" defer></script><script src="/server-update.js" defer></script><script src="/app-admin.js" defer></script><script src="/school-profile.js" defer></script><script src="/makerspace-printers.js" defer></script><script src="/makerspace-print-workflows.js" defer></script><script src="/print-queue.js" defer></script><script src="/kontrolpanel.js" defer></script></head>
 <body>
 <a class="skip" href="#main">Gå til indhold</a>
-<header class="top"><div class="top-in"><span class="public-mark brand-mark" aria-hidden="true"></span><div class="brand"><span data-school-name>Makerværkstedet</span><b>Makerværkstedet · Lærerpanel</b></div><div class="top-right"><span id="updated-time" class="small muted when"></span><button id="help-toggle" class="btn sm primary" type="button" aria-expanded="false">Hjælp</button><button id="refresh" class="btn sm" type="button" hidden>Hent ny status</button><button id="logout" class="btn sm ghost" type="button" hidden>Log ud</button></div></div></header>
+<header class="top">
+  <div class="top-in">
+    <span class="public-mark brand-mark" aria-hidden="true"></span>
+    <div class="brand"><b>Lærerpanel</b><span data-school-name>Makerværkstedet</span></div>
+    <div class="top-right">
+      <button id="help-toggle" class="btn sm" type="button" aria-expanded="false" aria-controls="help">Hjælp</button>
+      <button id="logout" class="btn sm" type="button" hidden>Log ud</button>
+    </div>
+    <a id="forside-retur" class="btn sm" hidden>← Til lasercomputerens startside</a>
+  </div>
+</header>
 <div id="app-shell" class="shell">
-<div id="section-navigation" hidden>
-<button id="menu-toggle" class="btn menu-toggle" type="button" aria-label="Menu" aria-describedby="menu-section" aria-controls="nav" aria-expanded="false" hidden>
+<nav id="section-navigation" aria-label="Sektioner" hidden>
+<a class="btn panel-home-link" href="#forside" aria-label="Til lærerpanelets forside">← Forside</a>
+<button id="menu-toggle" class="btn menu-toggle" type="button" aria-controls="nav" aria-expanded="false" hidden>
   <span>Menu</span><span id="menu-section">Forside</span>
 </button>
-<nav class="side" id="nav" aria-label="Sektioner" hidden>
+<div class="side" id="nav" hidden>
   <a href="#forside" data-v="forside">Forside</a>
-  <a href="#computere" data-v="computere">Computere</a>
   <a href="#apps" data-v="apps">Elevernes adgang</a>
-  <a href="#printere" data-v="printere">3D-printere</a>
-  <a href="#serveropdatering" data-v="serveropdatering">Server og køer</a>
-  <a href="#skoleprofil" data-v="skoleprofil">Skoleprofil</a>
-  <div class="side-foot">Udviklet af Mathias Kusk Damgaard<br><a href="/om">Open source og kreditering</a></div>
-</nav>
+  <a href="#computere" data-v="computere">Computere</a>
+  <a href="#printopgaver" data-v="printere">3D-printere</a>
+  <a href="#vedligehold" data-v="vedligehold">Opdateringer og indstillinger</a>
 </div>
+</nav>
 <main id="main" tabindex="-1">
 <p id="status" class="small muted" role="status" aria-live="polite">Kontrollerer login …</p><p id="error" class="error" role="alert"></p>
 <section id="help" class="help" hidden aria-labelledby="help-title"><h2 id="help-title">Sådan bruger du lærerpanelet</h2><ol>
-<li><b>Opdatér værkstedet</b><span>Åbn Computere for at opdatere elevsystem og apps. Åbn Server og køer for at opdatere værkstedets server.</span></li>
+<li><b>Opdatér værkstedet</b><span>Vælg Opdateringer og indstillinger. Her kan du vælge, hvad du vil opdatere.</span></li>
 <li><b>Styr adgangen i timen</b><span>Åbn Elevernes adgang for at vælge de værksteder, eleverne må bruge.</span></li>
 <li><b>Følg printopgaver</b><span>Åbn 3D-printere for at følge printkøen, se bekræftelser og administrere printerne.</span></li></ol></section>
-<section id="login" class="panel login-panel" hidden aria-labelledby="login-title"><p class="eyebrow">Kun for lærere</p><h1 id="login-title">Log ind</h1><form id="login-form"><input class="sr-only" type="text" name="username" autocomplete="username" value="Lærer" readonly tabindex="-1" aria-hidden="true"><label for="password">Lærerkode</label><input id="password" type="password" autocomplete="current-password" required maxlength="1024"><button id="login-submit" class="btn primary" type="submit">Log ind</button></form></section>
+<section id="login" class="panel login-panel" hidden aria-labelledby="login-title"><h1 id="login-title">Log ind på lærerpanelet</h1><form id="login-form"><input class="sr-only" type="text" name="username" autocomplete="username" value="Lærer" readonly tabindex="-1" aria-hidden="true"><label for="password">Lærerkode</label><input id="password" type="password" autocomplete="current-password" required maxlength="1024"><button id="login-submit" class="btn primary" type="submit">Log ind</button></form></section>
 <section id="setup" class="panel login-panel" hidden><h1>Vælg lærerkode</h1><form id="setup-form"><label for="setup-code">Lærerkode</label><input id="setup-code" type="password" autocomplete="new-password" required><label for="setup-confirm">Gentag lærerkode</label><input id="setup-confirm" type="password" autocomplete="new-password" required><button class="btn primary" type="submit">Gem lærerkode</button></form></section>
 <div id="panel" hidden>
 <div class="view" data-view="forside">
-<h1 class="home-title">Administrér værkstedet</h1>
+<h1 class="home-title">Hvad vil du gøre?</h1>
 <p id="server-update-overview" class="note" hidden><span id="server-update-summary" role="status" aria-atomic="true"></span> <a href="#serveropdatering">Se server- og køstatus</a></p>
 <p id="home-pause-notice" class="note" hidden>
   <span id="home-pause-summary" role="status" aria-atomic="true"></span>
   <a id="home-pause-link" href="#skaermpause">Gå til skærmpausen</a>
 </p>
-<div class="home-sections">
-  <section class="home-section home-section-daily" aria-labelledby="daily-title">
-    <h2 id="daily-title">I undervisningen</h2>
-    <ul class="home-actions">
-      <li><a id="home-lesson-access" href="#apps"><strong>Styr elevernes adgang</strong><span>Værksteder, internet og skærmpause</span></a></li>
-      <li><a href="#computere"><strong>Se elevcomputerne</strong><span id="home-computers">Henter forbindelsesstatus …</span></a></li>
-      <li><a href="#printopgaver"><strong>Følg printopgaver</strong><span>Køstatus og trin, der kræver din bekræftelse</span></a></li>
-      <li><a href="#printadgang"><strong>Styr printadgang</strong><span>Giv en elevcomputer printadgang igen</span></a></li>
-    </ul>
-  </section>
-  <section class="home-section" aria-labelledby="maintenance-title">
-    <h2 id="maintenance-title">Opdatering og opsætning</h2>
-    <ul class="home-actions">
-      <li><a href="#opdateringer"><strong>Opdatér elevcomputerne</strong><span>Elevsystem og opdateringstjeneste</span></a></li>
-      <li><a href="#katalog"><strong>Installér og opdatér apps</strong><span>Vælg, hvilke apps elevcomputerne skal have</span></a></li>
-      <li><a href="#serveropdatering"><strong>Opdatér server og køer</strong><span>Hovedserver, printkø og laserkø</span></a></li>
-      <li><a href="/makerspace#laseropgaver"><strong>Administrér laser og manuelle opgaver</strong><span>Stationer og arbejdsgange</span></a></li>
-      <li><a href="#skoleprofil"><strong>Redigér skoleprofilen</strong><span>Skolens navn, logo og udseende</span></a></li>
-    </ul>
-  </section>
+<div class="home-tasks">
+  <a id="home-lesson-access" class="task-link" href="#apps">
+    <svg class="task-icon" viewBox="0 0 32 32" width="46" height="46" aria-hidden="true">
+      <path d="M5 8h22M5 16h22M5 24h22"/><circle cx="11" cy="8" r="3"/><circle cx="21" cy="16" r="3"/><circle cx="13" cy="24" r="3"/>
+    </svg>
+    <span><strong>Elevernes adgang</strong><span>Åbn eller luk værksteder og internet. Sæt skærme på pause.</span></span>
+  </a>
+  <a class="task-link" href="#computere">
+    <svg class="task-icon" viewBox="0 0 32 32" width="46" height="46" aria-hidden="true">
+      <path d="M5 6h22v16H5zM16 22v5m-6 0h12"/>
+    </svg>
+    <span><strong>Computere</strong><span>Se, hvilke computere der er forbundet, eller tilknyt en ny.</span><span class="task-status" id="home-computers">Henter forbindelsesstatus …</span></span>
+  </a>
+  <a class="task-link" href="#printopgaver">
+    <svg class="task-icon" viewBox="0 0 32 32" width="46" height="46" aria-hidden="true">
+      <path d="M5 5h22v22H5zM5 10h22m-5 12H10m3-4 3-4 3 4z"/>
+    </svg>
+    <span><strong>3D-printere</strong><span>Se printopgaver, printerstatus og opsætning.</span></span>
+  </a>
+  <a class="task-link task-maintenance" href="#vedligehold">
+    <svg class="task-icon" viewBox="0 0 32 32" width="46" height="46" aria-hidden="true">
+      <path d="M16 5v15m-5-5 5 5 5-5M6 20v7h20v-7"/>
+    </svg>
+    <span><strong>Opdateringer og indstillinger</strong><span>Opdatér computere, apps eller serveren.</span></span>
+  </a>
 </div>
+</div>
+<div class="view" data-view="vedligehold" hidden>
+  <div class="view-head"><h1>Opdateringer og indstillinger</h1></div>
+  <section class="panel action-group" aria-labelledby="maintenance-updates">
+    <h2 id="maintenance-updates">Hvad vil du opdatere?</h2>
+    <ul class="action-list">
+      <li><a href="#opdateringer"><span><strong>Opdatér elevcomputerne</strong><span>Opdatér det system, eleverne bruger på deres computere.</span></span></a></li>
+      <li><a href="#katalog"><span><strong>Installér og opdatér apps</strong><span>Vælg de apps, der skal være på elevcomputerne.</span></span></a></li>
+      <li><a href="#serveropdatering"><span><strong>Opdatér server og køer</strong><span>Opdatér serveren, printkøen og laserkøen samlet.</span></span></a></li>
+    </ul>
+  </section>
+  <section class="panel action-group" aria-labelledby="maintenance-settings">
+    <h2 id="maintenance-settings">Indstillinger</h2>
+    <ul class="action-list">
+      <li><a href="#skoleprofil"><span><strong>Skoleprofil</strong><span>Skolens navn, logo og udseende.</span></span></a></li>
+      <li><a href="/makerspace#laseropgaver"><span><strong>Laser og manuelle opgaver</strong><span>Indstil stationer og arbejdsgange.</span></span></a></li>
+    </ul>
+  </section>
 </div>
 <div class="view" data-view="apps" hidden>
 <div class="view-head"><h1>Elevernes adgang</h1></div>
@@ -89,9 +121,9 @@
 <div class="view" data-view="computere" hidden>
   <div class="view-head"><h1>Computere</h1></div>
   <nav class="update-nav" aria-label="Computeropgaver">
-    <a href="#computere" data-computer-link="computere">Forbindelse</a>
-    <a href="#tilknyt-computere" data-computer-link="tilknyt-computere">Tilknyt enheder<span id="binding-count"></span></a>
-    <a href="#opdateringer" data-computer-link="opdateringer">Elevsystem</a>
+    <a href="#computere" data-computer-link="computere">Se computere</a>
+    <a href="#tilknyt-computere" data-computer-link="tilknyt-computere">Tilknyt computere<span id="binding-count"></span></a>
+    <a href="#opdateringer" data-computer-link="opdateringer">Opdatér system</a>
     <a href="#katalog" data-computer-link="katalog">Apps</a>
   </nav>
   <section class="panel computer-overview" data-computer-page="computere" aria-label="Computeroversigt">
@@ -113,8 +145,8 @@
     <ul id="computer-list" class="computer-list"></ul>
   </section>
   <section class="panel" data-computer-page="tilknyt-computere" aria-labelledby="binding-title" hidden>
-    <div class="panel-head"><h2 id="binding-title" tabindex="-1">Tilknyt enheder</h2><button class="btn" id="binding-refresh" type="button">Hent enhedsliste</button></div>
-    <p>Vælg en rolle for de tilmeldte enheder, så de kan modtage de rigtige opdateringer.</p>
+    <div class="panel-head"><h2 id="binding-title" tabindex="-1">Tilknyt computere</h2><button class="btn" id="binding-refresh" type="button">Hent computerliste</button></div>
+    <p>Vælg, hvad hver computer bruges til, så den kan få de rigtige opdateringer.</p>
     <p class="muted" id="binding-read-status" role="status">Henter enhedslisten …</p>
     <p id="binding-feedback" role="status" tabindex="-1"></p>
     <button id="binding-retry" class="btn primary" type="button" hidden>Tjek tilknytningen</button>
@@ -153,8 +185,8 @@
 <div class="view" data-view="printere" hidden>
   <div class="view-head"><h1 id="printers-heading" tabindex="-1">3D-printere</h1></div>
   <nav class="update-nav" aria-label="Printeropgaver">
-    <a href="#printere" data-printer-link="printere">Status og adgang</a>
     <a href="#printopgaver" data-printer-link="printopgaver">Printopgaver</a>
+    <a href="#printere" data-printer-link="printere">Status og adgang</a>
     <a href="#printeropsaetning" data-printer-link="printeropsaetning">Printeropsætning</a>
   </nav>
   <div data-printer-page="printere">
@@ -165,13 +197,12 @@
     </section>
     <section class="panel" aria-labelledby="print-blocks-heading">
       <h2 id="print-blocks-heading" tabindex="-1">Printadgang</h2>
-      <p class="small muted">Ophæv en midlertidig blokering for en elevcomputer her.</p>
+      <p class="muted">Giv en elevcomputer lov til at printe igen.</p>
       <p id="print-blocks-status" role="status">Henter elevernes printadgang …</p>
       <p id="print-blocks-error" class="small error" role="alert" hidden></p>
       <div id="print-blocks-list"></div>
     </section>
   </div>
-  <p><a href="#serveropdatering">Opdatér server og køer</a></p>
   </div>
   <section class="panel" data-printer-page="printopgaver" aria-labelledby="print-jobs-heading" hidden>
     <div class="panel-head"><h2 id="print-jobs-heading" tabindex="-1">Printopgaver</h2><button id="print-jobs-refresh" class="btn" type="button">Hent printstatus</button></div>
@@ -271,7 +302,10 @@
 </dialog>
 </section>
 </div>
-<footer>Udviklet af Mathias Kusk Damgaard · Makerværkstedet · Kreditering: Klostermarksskolen</footer>
+<footer>
+  <div class="footer-tools"><span id="updated-time"></span><button id="refresh" class="btn sm" type="button" hidden>Hent ny status</button></div>
+  <div>Udviklet af Mathias Kusk Damgaard · <a href="/om">Open source og kreditering</a></div>
+</footer>
 </div>
 </main></div>
 <dialog id="apps-confirm" aria-labelledby="apps-confirm-title" aria-describedby="apps-confirm-detail"><h2 id="apps-confirm-title">Bekræft appbestilling</h2><p id="apps-confirm-detail"></p><form id="apps-confirm-form"><div class="admin-actions"><button id="apps-confirm-cancel" class="sekundaer" type="button">Annullér</button><button id="apps-confirm-submit" class="primaer" type="submit">Bekræft bestilling</button></div></form></dialog>

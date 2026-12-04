@@ -4,6 +4,21 @@
   const settings = JSON.parse(node('maker-settings').textContent);
   let laserLoaded = false, previousView;
 
+  async function loadPalette() {
+    try {
+      const response = await fetch('/api/station/school-appearance', {signal: AbortSignal.timeout(3000)});
+      if (!response.ok) return;
+      const profile = await response.json();
+      const palettes = {red: ['#c62b2f', '#8c1d24'], yellow: ['#a36a00', '#704600'], green: ['#28734e', '#1a5037']};
+      if (!profile || !Object.hasOwn(palettes, profile.theme)) return;
+      const colour = /^#[0-9a-f]{6}$/;
+      const [brand, dark] = colour.test(profile.brand) && colour.test(profile.brand_dark)
+        ? [profile.brand, profile.brand_dark] : palettes[profile.theme];
+      document.documentElement.style.setProperty('--brand', brand);
+      document.documentElement.style.setProperty('--brand-dark', dark);
+    } catch { /* The station still opens if the school profile is unavailable. */ }
+  }
+
   // Serverens sider åbnes i samme fane med en returvej til den lokale station.
   function link(name, url, missing) {
     const card = node(`maker-${name}-card`);
@@ -61,6 +76,8 @@
   }
   node('maker-back').addEventListener('click', () => { location.hash = 'home'; });
   addEventListener('hashchange',show);
+  addEventListener('pageshow', event => { if (event.persisted) void loadPalette(); });
+  void loadPalette();
   links().then(() => {
     if (location.hash === '#administration' && document.activeElement === document.body) {
       const admin = node('maker-admin-card');
