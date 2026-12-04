@@ -87,14 +87,23 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       assert.match(await card.locator('details').innerText(),/Signerede serverudgivelser fra mdkmsuv\/makervaerkstedet/);
       await card.locator('summary').click();
       assert.equal(await card.locator('#server-update-queues').isVisible(),false);
+      assert.equal(await card.locator('#server-update-next').isVisible(),false);
       assert(f.reads.length>0);assert.equal(f.sent.length,0,'Opening the panel never searches or installs');
       await f.page.locator('#server-update-check').click();await f.page.locator('#server-update-status').filter({hasText:'Søger'}).waitFor();
       assert.equal(f.sent.length,1);assert.equal(f.sent[0].path,endpoint+'/check');
-      await f.available();await f.page.locator('#server-update-install').click();
+      await f.available();
+      const nextVersions=f.page.locator('#server-update-next');
+      await nextVersions.waitFor({timeout:3000});
+      assert.equal(await nextVersions.locator('#server-update-from').innerText(),'2.1.0-20261117.2');
+      assert.equal(await nextVersions.locator('#server-update-to').innerText(),'2.1.0-20261117.3');
+      await f.page.locator('#server-update-install').click();
       assert.equal(await f.page.evaluate(()=>document.activeElement.id),'server-update-confirm-cancel');
-      assert.match(await f.page.locator('#server-update-confirm').innerText(),/Luk Elevhub skoleadmin på hovedserveren før start/);
+      assert.match(await f.page.locator('#server-update-confirm').innerText(),/Luk programmet Elevhub skoleadmin på hovedserveren/);
+      assert.match(await f.page.locator('#server-update-confirm').innerText(),/Lad dette lærerpanel stå åbent/);
       assert.match(await f.page.locator('#server-update-confirm').innerText(),/printkøen og laserkøen lukker.*begge køer åbner automatisk/is);
       assert.match(await f.page.locator('#server-update-confirm').innerText(),/Kun serverprogrammet genstarter/);
+      assert.equal(await f.page.getByRole('heading',{name:'Før du starter',exact:true}).isVisible(),true);
+      assert.equal(await f.page.getByRole('heading',{name:'Mens serveren opdateres',exact:true}).isVisible(),true);
       assert.equal(await f.page.locator('#server-update-confirm-version').innerText(),'Fra 2.1.0-20261117.2 til 2.1.0-20261117.3.');
       await f.page.locator('#server-update-confirm-cancel').click();
       assert.equal(f.sent.length,1);assert.equal(await f.page.evaluate(()=>document.activeElement.id),'server-update-install');
@@ -163,6 +172,7 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       await f.activate();await f.available();await f.confirm();await f.page.locator('#server-update-status').filter({hasText:'Henter'}).waitFor();
       Object.assign(f.state,{state:'downloading',downloaded_bytes:524288,total_bytes:1048576});await f.refresh();assert.equal(await f.page.locator('#server-update-progress').getAttribute('value'),'524288');
       f.state.state='installing';f.state.queues_paused=true;await f.refresh();assert.equal(await f.page.locator('#server-update-progress').isVisible(),false);
+      assert.equal(await f.page.getByRole('heading',{name:'Printkø og laserkø',exact:true}).isVisible(),true);
       assert.match(await f.page.locator('#server-update-queues').innerText(),/Vedligeholdelse er i gang/);
       f.control.offline=true;await f.page.locator('#server-update-refresh').click();await f.page.locator('#server-update-status').filter({hasText:'Henter status igen automatisk'}).waitFor();assert.equal(await f.page.locator('#server-update-install').isEnabled(),false);
       assert.match(await f.page.locator('#server-update-queues').innerText(),/Senest kendte/);
@@ -194,7 +204,7 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
     const f=await fixture();try{
       await f.activate();await f.available();
       Object.assign(f.state,{state:'failed',code:'school_admin_open',queues_paused:false});await f.refresh();
-      const help='Luk Elevhub skoleadmin på hovedserveren, og prøv igen. Eleverne har stadig adgang til serveren.';
+      const help='Luk programmet Elevhub skoleadmin på hovedserveren, og prøv igen. Eleverne har stadig adgang til serveren.';
       assert.equal(await f.page.locator('#server-update-error').innerText(),help);
       assert.match(await f.page.locator('#server-update-status').innerText(),/ikke startet/);
       assert((await f.page.locator('#server-update-overview').textContent()).includes(help));
@@ -264,6 +274,9 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       Object.assign(f.state,{state:'available',available:true,candidate:{version:'<img src=x onerror="window.injected=true">',manifest_sha256:hash,size:20}});await f.refresh();assert.equal(await f.page.locator('#server-update-card img').count(),0);assert.equal(await f.page.evaluate(()=>Boolean(window.injected)),false);
       f.state.schema=99;await f.refresh();assert.equal(await f.page.locator('#server-update-install').isEnabled(),false);assert.equal(f.sent.length,0);
       Object.assign(f.state,{schema:1,installed_version:null});await f.refresh();assert.equal(await f.page.locator('#server-update-install').isEnabled(),false);assert.match(await f.page.locator('#server-update-status').innerText(),/ukendt/);
+      f.state.installed_version=f.state.candidate.version;await f.refresh();
+      assert.equal(await f.page.locator('#server-update-next').isHidden(),true);
+      assert.match(await f.page.locator('#server-update-status').innerText(),/allerede installeret/);
       f.state.installed_version='2.1.0-20261117.2';await f.refresh();f.control.postStatus=409;await f.confirm();await f.page.locator('#server-update-error').filter({hasText:'afvist'}).waitFor();assert.equal(f.sent.length,1);assert.equal(f.receipts.size,0);assert.equal(await f.page.locator('#server-update-retry').isVisible(),false);
     }finally{await f.context.close();}
   });

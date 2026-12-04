@@ -447,6 +447,30 @@ footer{font-size:.82rem;color:var(--muted);padding-top:8px}
 }
 #updates-content select { min-inline-size: 0; max-inline-size: 100%; }
 [data-computer-page="opdateringer"] > p, #app-catalog > p, #server-update-card > p { margin-block: .6rem; }
+.server-update-action {
+  margin-block:1.15rem; padding:clamp(.85rem,2vw,1.3rem);
+  border:1px solid var(--line); border-radius:var(--r); background:var(--surface-2);
+}
+.server-update-action #server-update-status { margin-top:0; font-size:1.06rem; font-weight:700; }
+.server-update-action .btn { min-height:44px; white-space:normal; }
+.server-update-versions {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));
+  gap:.5rem; margin:.75rem 0; font-size:1rem;
+}
+.server-update-versions > div {
+  padding:.55rem .75rem; border:1px solid var(--line); border-radius:var(--r); background:var(--surface);
+}
+.server-update-versions > div:last-child { background:var(--task-tint); }
+.server-update-versions dt { font-size:.875rem; }
+.server-update-versions dd { font-weight:700; }
+#server-update-queue-panel {
+  margin-block:1rem; padding:.75rem 1rem; border:1px solid var(--line); border-radius:var(--r);
+}
+#server-update-queue-panel p,.server-update-confirm-step p { margin-block-start:.4rem; }
+#server-update-progress { width:100%; accent-color:var(--accent); }
+.server-update-confirm-step { margin-block:.85rem 0; padding-block-start:.7rem; border-top:1px solid var(--line); }
+#server-update-confirm-version { margin-block-start:.5rem; font-weight:700; }
+#server-update-confirm .btn { min-height:44px; white-space:normal; }
 .update-source-row { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .75rem; margin-block-start:.65rem; }
 .update-source-row .btn { min-height:44px; white-space:normal; }
 #updates-content { display: grid; gap: 1.5rem; margin-block-start: 1.25rem; }

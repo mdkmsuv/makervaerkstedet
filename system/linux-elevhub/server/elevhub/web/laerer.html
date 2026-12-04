@@ -108,26 +108,43 @@
         <h2 id="server-update-title" tabindex="-1">Hovedserver og maskinkøer</h2>
         <p class="spaced">Serverpakken opdaterer hovedserveren, printkøen og laserkøen sammen.</p>
         <p id="server-update-status" class="spaced" role="status" aria-live="polite" aria-atomic="true">Log ind for at se serverens opdateringsstatus.</p>
+        <div id="server-update-next" class="spaced" hidden>
+          <dl class="server-update-versions">
+            <div><dt>Nuværende version</dt><dd id="server-update-from"></dd></div>
+            <div><dt>Ny version</dt><dd id="server-update-to"></dd></div>
+          </dl>
+          <p>Nye print- og laseropgaver må vente, mens serveren installerer opdateringen.</p>
+        </div>
         <p id="server-update-error" class="error fejl" role="alert" tabindex="-1" hidden></p>
         <div id="server-update-download" class="spaced" hidden><label id="server-update-progress-label" for="server-update-progress">Henter opdateringen</label> <progress id="server-update-progress"></progress><p id="server-update-bytes"></p></div>
-        <p id="server-update-queues" class="spaced" role="status" hidden></p>
         <div class="actions">
           <button id="server-update-check" class="btn primary primaer" type="button" disabled>Søg efter opdatering</button>
           <button id="server-update-install" class="btn primary primaer" type="button" hidden disabled>Opdatér server og køer</button>
           <button id="server-update-retry" class="btn sekundaer" type="button" hidden>Tjek min bestilling</button>
-          <button id="server-update-refresh" class="btn sekundaer" type="button" disabled>Hent status</button>
+          <button id="server-update-refresh" class="btn sekundaer" type="button" disabled>Hent status igen</button>
         </div>
+        <section id="server-update-queue-panel" class="spaced" aria-labelledby="server-update-queue-heading" hidden>
+          <h3 id="server-update-queue-heading">Printkø og laserkø</h3>
+          <p id="server-update-queues" role="status"></p>
+        </section>
         <details class="spaced"><summary>Versioner og tekniske oplysninger</summary>
           <p>Installeret version: <strong id="server-update-installed">Ukendt</strong></p>
           <p id="server-update-candidate" hidden></p>
           <p>Kilde: Signerede serverudgivelser fra mdkmsuv/makervaerkstedet på GitHub.</p>
           <p id="server-update-detail"></p>
         </details>
-        <dialog id="server-update-confirm" aria-labelledby="server-update-confirm-title" aria-describedby="server-update-confirm-version server-update-confirm-detail">
+        <dialog id="server-update-confirm" aria-labelledby="server-update-confirm-title" aria-describedby="server-update-confirm-version server-update-confirm-prepare server-update-confirm-detail">
           <h2 id="server-update-confirm-title">Opdatér server og køer?</h2>
           <p id="server-update-confirm-version" aria-live="polite"></p>
-          <p class="spaced" id="server-update-confirm-detail">Printkøen og laserkøen lukker for nye job under installationen. Begge køer åbner automatisk, når serveren er klar. Allerede afleverede job bevares.</p>
-          <p class="spaced">Luk Elevhub skoleadmin på hovedserveren før start. Kun serverprogrammet genstarter. Lærerpanelet henter selv status, når forbindelsen er tilbage.</p>
+          <div class="spaced">
+            <h3>Før du starter</h3>
+            <p id="server-update-confirm-prepare">Luk programmet Elevhub skoleadmin på hovedserveren. Lad dette lærerpanel stå åbent, så du kan følge opdateringen.</p>
+          </div>
+          <div class="spaced">
+            <h3>Mens serveren opdateres</h3>
+            <p id="server-update-confirm-detail">Printkøen og laserkøen lukker for nye job under installationen. Begge køer åbner automatisk, når serveren er klar. Allerede afleverede job bevares.</p>
+            <p>Kun serverprogrammet genstarter. Lærerpanelet henter selv status, når forbindelsen er tilbage.</p>
+          </div>
           <form class="actions" id="server-update-confirm-form"><button id="server-update-confirm-cancel" class="btn sekundaer" type="button">Annullér</button><button id="server-update-confirm-submit" class="btn primary primaer" type="submit">Start opdateringen</button></form>
         </dialog>
       </section>

@@ -8,7 +8,7 @@
   const states = new Set(['idle','checking','available','current','downloading','verifying','installing','succeeded','failed','interrupted']);
   const running = new Set(['checking','downloading','verifying','installing']);
   const installation = new Set(['downloading','verifying','installing']);
-  const schoolAdminHelp = 'Luk Elevhub skoleadmin på hovedserveren, og prøv igen. Eleverne har stadig adgang til serveren.';
+  const schoolAdminHelp = 'Luk programmet Elevhub skoleadmin på hovedserveren, og prøv igen. Eleverne har stadig adgang til serveren.';
   const folderInUseHelp = 'Luk programmer og vinduer på hovedserveren, der bruger serverens programmappe. Vælg derefter Søg efter opdatering. Kontakt IT, hvis du har brug for hjælp.';
   const waitingForServer = 'Forbindelsen til hovedserveren er afbrudt. Opdateringen kan stadig køre. Henter status igen automatisk …';
   const unavailable = error => [502,503,504].includes(error.status) || error.status === undefined && error.message !== 'invalid_response';
@@ -78,11 +78,13 @@
       && confirmation.version === data.candidate.version && confirmation.installed_version === data.installed_version;
   }
   function sync() {
+    const installable=canInstall();
+    $('server-update-next').hidden=!installable;
     $('server-update-check').textContent=data?.state === 'interrupted' ? 'Afklar opdateringen' : 'Søg efter opdatering';
-    $('server-update-check').hidden=Boolean(pending || running.has(data?.state) || canInstall());
+    $('server-update-check').hidden=Boolean(pending || running.has(data?.state) || installable);
     $('server-update-check').disabled=!active || busy || !!pending || stale || !data?.available || running.has(data.state) || data.state === 'succeeded' && !success();
     $('server-update-install').hidden=Boolean(pending) || data?.state !== 'available' || !data?.candidate || !data.available;
-    $('server-update-install').disabled=!canInstall();
+    $('server-update-install').disabled=!installable;
     // A read can be coalesced without disabling the focused status button.
     $('server-update-refresh').disabled=!active;
     $('server-update-refresh').setAttribute('aria-busy',String(reading));
@@ -102,13 +104,16 @@
   }
   function render() {
     $('server-update-installed').textContent=data?.installed_version || 'Ukendt';
+    $('server-update-from').textContent=data?.installed_version || '';
+    $('server-update-to').textContent=data?.candidate?.version || '';
     $('server-update-candidate').hidden=!data?.candidate;
     $('server-update-candidate').textContent=data?.candidate ? 'Kontrolleret udgivelse: '+data.candidate.version : '';
     const schoolAdminOpen=data?.state === 'failed' && data.code === 'school_admin_open';
     const folderInUse=data?.state === 'failed' && data.code === 'program_folder_in_use';
     const blockedHelp=schoolAdminOpen ? schoolAdminHelp : folderInUse ? folderInUseHelp : '';
     let status='Søg for at se, om der er en ny serverpakke.';
-    if (data) status=({idle:status,checking:'Søger efter en ny serverpakke …',available:'Version '+data.candidate?.version+' er klar til installation.',
+    if (data) status=({idle:status,checking:'Søger efter en ny serverpakke …',
+      available:data.candidate?.version===data.installed_version ? 'Den fundne version er allerede installeret.' : 'En opdatering er klar.',
       current:data.installed_version ? 'Serveren har den seneste kontrollerede version ('+data.installed_version+').' : 'Den installerede version er ukendt. Hent status igen.',
       downloading:'Henter serverpakken …',verifying:'Kontrollerer serverpakken …',
       installing:'Installerer serverpakken. Forbindelsen til lærerpanelet kan kortvarigt forsvinde.',
@@ -124,7 +129,7 @@
       ? waitingForServer
       : 'Forbindelsen til serveren mangler. Hent serverstatus igen.';
     if (authLost) status='Log ind igen for at se opdateringens resultat. En igangværende opdatering fortsætter.';
-    $('server-update-status').textContent=status;
+    if ($('server-update-status').textContent !== status) $('server-update-status').textContent=status;
     const failure=blockedHelp && !stale ? blockedHelp
       : data?.state === 'failed' ? 'Hent status, før du søger efter en ny opdatering. Kontakt IT, hvis fejlen gentager sig.' : '';
     $('server-update-error').textContent=error || failure;
@@ -140,7 +145,7 @@
         : 'Vedligeholdelse er i gang. Nye job må vente, til serveren åbner køerne igen.';
     } else if (paused === false) queueStatus = 'Ved seneste kontrol var printkøen og laserkøen åbne for nye job.';
     if (stale && typeof paused === 'boolean') queueStatus = 'Senest kendte køstatus: '+(paused ? 'lukket for nye job.' : 'åben for nye job.');
-    $('server-update-queues').hidden=typeof paused !== 'boolean' && !terminal && data?.state !== 'installing';
+    $('server-update-queue-panel').hidden=typeof paused !== 'boolean' && !terminal && data?.state !== 'installing';
     if ($('server-update-queues').textContent !== queueStatus) $('server-update-queues').textContent=queueStatus;
     $('server-update-status').classList.toggle('confirmed',success() && paused === false && !stale && !pending);
     const overview=$('server-update-overview');
