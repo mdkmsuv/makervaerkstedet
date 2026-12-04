@@ -603,7 +603,7 @@
     $('main').focus();
   });
   $('panel').addEventListener('click',event=>{
-    const link=event.target.closest('[data-view=forside] a[href^="#"], [data-view=vedligehold] a[href^="#"], #app-go-computers, #app-go-bind');
+    const link=event.target.closest('[data-view=forside] a[href^="#"], [data-view=vedligehold] a[href^="#"], #computer-enrollment-link, #app-go-computers, #app-go-bind');
     if (link && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       returnLinks.set(location.hash,{to:link.hash,link});
     }

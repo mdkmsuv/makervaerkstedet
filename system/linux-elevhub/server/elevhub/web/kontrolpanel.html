@@ -127,6 +127,10 @@
     <a href="#katalog" data-computer-link="katalog">Apps</a>
   </nav>
   <section class="panel computer-overview" data-computer-page="computere" aria-label="Computeroversigt">
+    <div id="computer-enrollment-notice" class="computer-enrollment-notice" hidden>
+      <p id="computer-enrollment-count" role="status"></p>
+      <a id="computer-enrollment-link" class="btn primary" href="#tilknyt-computere">Tilknyt computere</a>
+    </div>
     <div class="list-filters">
       <div class="field">
         <label for="computer-search">Find computer</label>
@@ -145,13 +149,17 @@
     <ul id="computer-list" class="computer-list"></ul>
   </section>
   <section class="panel" data-computer-page="tilknyt-computere" aria-labelledby="binding-title" hidden>
-    <div class="panel-head"><h2 id="binding-title" tabindex="-1">Tilknyt computere</h2><button class="btn" id="binding-refresh" type="button">Hent computerliste</button></div>
-    <p>Vælg, hvad hver computer bruges til, så den kan få de rigtige opdateringer.</p>
-    <p class="muted" id="binding-read-status" role="status">Henter enhedslisten …</p>
+    <div class="panel-head"><h2 id="binding-title" tabindex="-1">Tilknyt computere</h2><button class="btn" id="binding-refresh" type="button">Hent listen igen</button></div>
+    <p id="binding-instructions" hidden>Find computerens navn på listen. Hvis den skal bruges af en elev, skal der stå <strong>Elevcomputer</strong>. Vælg derefter <strong>Tilknyt</strong>.</p>
+    <p class="muted" id="binding-read-status" role="status">Henter computerlisten …</p>
     <p id="binding-feedback" role="status" tabindex="-1"></p>
     <button id="binding-retry" class="btn primary" type="button" hidden>Tjek tilknytningen</button>
     <p id="binding-pending-update" hidden><span id="pending-update-text"></span> <a href="#opdateringer">Gå til computeropdateringer</a></p>
     <div id="binding-content"></div>
+    <details id="binding-help" class="binding-help">
+      <summary>Computeren er ikke på listen</summary>
+      <p>Tænd computeren, forbind den til skolens netværk, og vælg <strong>Hent listen igen</strong>. Hvis den allerede er tilknyttet, står den under <a href="#computere">Se computere</a>, når den har meldt sig. Hvis den stadig mangler, så kontakt skolens IT-ansvarlige.</p>
+    </details>
   </section>
 <section class="panel" data-computer-page="opdateringer" hidden aria-labelledby="updates-title"><div class="panel-head"><div><h2 id="updates-title">Opdatér computere</h2></div></div>
 <p>Bed eleverne gemme deres arbejde, før du sender opdateringen.</p>

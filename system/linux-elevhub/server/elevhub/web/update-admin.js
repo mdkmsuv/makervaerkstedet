@@ -82,19 +82,31 @@
       : 'Afventer første status.'+(device.role==='student'?' Tænd computeren, og forbind den til skolens netværk.':'');
     return `<article class="system-liste"><h4>${escape(device.device)}</h4><p>${versionStatus}</p>${orders.length?'<p>Bestilt: '+orders.join(' · ')+'</p>':''}${outcome?'<p>'+outcome+'</p>':''}${reported||result?.code?`<details id="pc-details-${escape(device.device)}"><summary id="pc-summary-${escape(device.device)}">Flere oplysninger</summary>${reported?'<p>Seneste kontakt: '+escape(reported)+'</p>':''}${result?.code?'<p>Fejlkode: '+escape(result.code)+'</p>':''}</details>`:''}${migration}</article>`;
   }
+  function showWaitingComputers(count){
+    const notice=$('computer-enrollment-notice');
+    const status=$('computer-enrollment-count');
+    const summary=count===1?'1 computer venter på at blive tilknyttet.':count+' computere venter på at blive tilknyttet.';
+    if(count && status.textContent!==summary)status.textContent=summary;
+    if(!count && notice.contains(document.activeElement))$('computer-search').focus({preventScroll:true});
+    notice.hidden=!count;
+    const badge=count?` (${count})`:'';
+    if($('binding-count').textContent!==badge)$('binding-count').textContent=badge;
+  }
   function renderBindings(devices){
+    showWaitingComputers(devices.length);
     const key=JSON.stringify(devices);
     if(key===bindingKey)return;
     bindingKey=key;
     const root=$('binding-content');
     const focus=root.contains(document.activeElement)?document.activeElement.id:'';
     const rolesByDevice=new Map([...root.querySelectorAll('[data-bind]')].map(form=>[form.dataset.bind,form.elements.role.value]));
-    $('binding-count').textContent=devices.length?` (${devices.length})`:'';
+    $('binding-instructions').hidden=!devices.length;
+    $('binding-help').open=!devices.length;
     root.innerHTML=devices.length?devices.map(device=>{
       const name=escape(device), selected=rolesByDevice.get(device) || 'student';
       const options=Object.entries(roles).map(([role,label])=>`<option value="${role}"${role===selected?' selected':''}>${label}</option>`).join('');
-      return `<form data-bind="${name}"><strong>${name}</strong><label for="bind-role-${name}">Rolle<select id="bind-role-${name}" aria-label="Rolle for ${name}" name="role">${options}</select></label><button id="bind-pc-${name}" class="btn primary" aria-label="Tilknyt ${name}" type="submit">Tilknyt</button></form>`;
-    }).join(''):'<p>Ingen enheder afventer tilknytning.</p>';
+      return `<form data-bind="${name}"><strong>${name}</strong><label for="bind-role-${name}">Computertype<select id="bind-role-${name}" aria-label="Computertype for ${name}" name="role">${options}</select></label><button id="bind-pc-${name}" class="btn primary" aria-label="Tilknyt ${name}" type="submit">Tilknyt</button></form>`;
+    }).join(''):'<p>Ingen computere venter på at blive tilknyttet.</p>';
     if(focus)($(focus)||$('binding-title')).focus({preventScroll:true});
   }
   function render(){
@@ -164,12 +176,13 @@
         if(status.textContent!==unknown)status.textContent=unknown;
       }
       $('updates-read-status').textContent=manual?'Status hentet.':'';
-      $('binding-read-status').textContent=manual?'Enhedslisten er opdateret.':'';
+      $('binding-read-status').textContent=manual?'Computerlisten er opdateret.':'';
     }catch(error){
       if(!active||epoch!==generation||read!==readSequence)return;
       stale=true;
       $('updates-read-status').textContent=error.status===401?'Log ind igen for at se opdateringer.':'Status kunne ikke hentes. Tjek forbindelsen og prøv igen.';
-      $('binding-read-status').textContent=error.status===401?'Log ind igen for at se enhederne.':'Enhedslisten kunne ikke hentes. Tjek forbindelsen, og hent listen igen.';
+      showWaitingComputers(0);
+      $('binding-read-status').textContent=error.status===401?'Log ind igen for at se computerlisten.':'Computerlisten kunne ikke hentes. Tjek forbindelsen, og hent listen igen.';
       sync();
     }
   }
@@ -198,7 +211,7 @@
         pending=null;persist();
         status.textContent='Søgningen kan ikke startes lige nu.';
       }else if(error.status>=400&&error.status<500&&error.status!==401){pending=null;persist();stale=true;status.textContent=({
-        update_revision_conflict:binding?'Enhedslisten er ændret. Tjek den nye liste, og vælg igen.':'Bestillingen er ændret. Tjek den nye status, og vælg igen.',
+        update_revision_conflict:binding?'Computerlisten er ændret. Tjek den nye liste, og vælg igen.':'Bestillingen er ændret. Tjek den nye status, og vælg igen.',
         migration_not_pending:'Skiftet til Appkataloget er allerede afsluttet eller stoppet.',
         updater_bridge_required:'Opdatér først opdateringstjenesten på de valgte computere.',
         legacy_core_baseline_required:'Elevsystemet skal først opdateres på de valgte computere. Kontakt en IT-ansvarlig.',
@@ -252,8 +265,9 @@
     },
     stop(){
       window.ServerUpdate?.stop();active=false;generation++;clearTimeout(timer);stale=true;
-      bindingKey=null;$('binding-content').replaceChildren();$('binding-count').textContent='';
-      $('binding-read-status').textContent='Henter enhedslisten …';$('binding-feedback').textContent='';sync();
+      bindingKey=null;$('binding-content').replaceChildren();showWaitingComputers(0);$('binding-instructions').hidden=true;
+      $('binding-help').open=false;
+      $('binding-read-status').textContent='Henter computerlisten …';$('binding-feedback').textContent='';sync();
     },
   };
 })();

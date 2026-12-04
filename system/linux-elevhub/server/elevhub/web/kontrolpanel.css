@@ -385,12 +385,29 @@ footer{font-size:.82rem;color:var(--muted);padding-top:8px}
 #waiting-print-fallback > span { display: block; margin-block-start: .4rem; }
 #waiting-print-feedback:empty, #waiting-print-status:empty { margin: 0; }
 #binding-count:not(:empty) { margin-inline-start: .35em; }
-#binding-content form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; padding-block: .85rem; border-block-start: 1px solid var(--line); }
-#binding-content form strong { min-width: 0; flex: 1 1 9rem; align-self: center; overflow-wrap: anywhere; }
-#binding-content label { display: grid; gap: .25rem; }
-#binding-content select { min-height: 44px; max-width: 100%; }
+.computer-enrollment-notice {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem 1rem;
+  padding:.75rem 1rem; margin-block-end:1.25rem; border-radius:var(--r); background:var(--task-tint);
+}
+.computer-enrollment-notice p { font-weight:700; }
+.computer-enrollment-notice .btn { min-height:44px; }
+#binding-content { display:grid; gap:.75rem; margin-block-start:1rem; }
+#binding-content form {
+  display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto; align-items:end;
+  gap:.75rem; padding:1rem; border:1px solid var(--line); border-radius:var(--r); background:var(--surface-2);
+}
+#binding-content form strong { align-self:center; font-size:1.14rem; overflow-wrap:anywhere; }
+#binding-content label { display:grid; min-width:0; gap:.3rem; font-weight:700; }
+#binding-content select {
+  min-width:0; min-height:44px; padding:6px 10px; border:1px solid var(--line); border-radius:var(--r);
+  background:var(--surface); color:var(--ink);
+}
 #binding-content button, #binding-refresh, #binding-retry { min-height: 44px; }
-#binding-feedback:empty, #binding-read-status:empty { margin: 0; }
+#binding-feedback:not(:empty), #binding-read-status:not(:empty) { margin-block:.6rem; }
+.binding-help summary { min-height:44px; padding-block:.55rem; }
+@media (max-width:580px){
+  #binding-content form { grid-template-columns:minmax(0,1fr); justify-items:stretch; }
+}
 [data-computer-page] h2, #server-update-title { scroll-margin-block-start: 1rem; }
 #updates-content form, #updates-content label, #updates-content fieldset {
   min-inline-size: 0;
