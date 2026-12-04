@@ -191,7 +191,7 @@
     }
     const status = $('tegnprint-status');
     const message = tegnprintSaving ? 'Gemmer valg …' : available
-      ? `Senest bekræftet af serveren: ${tegnprintModes[mode]}.`
+      ? `Valgt nu: ${tegnprintModes[mode]}.`
       : 'Valgene bliver tilgængelige, når serveren er opdateret.';
     if (status.textContent !== message) status.textContent = message;
   }
@@ -272,15 +272,24 @@
         const name=app.navn || app.id;
         const row=el('article','','lesson-access-row'), text=el('div','');
         const time=clockTime(app.lukket_indtil);
-        const description=app.aaben ? 'Åben for eleverne'
-          : app.type==='browser' ? 'Lukket, indtil en lærer åbner'
-          : time ? 'Lukket. Åbner automatisk kl. '+time : 'Lukket';
-        text.append(el('h3',name),el('p',description,'small muted'));
+        const state=el('p','','lesson-state');
+        state.id='lesson-state-'+app.id;
+        state.append(el('span',app.aaben?'Åben':'Lukket','pill '+(app.aaben?'ok':'off')));
+        if (app.aaben && app.i_brug>0) {
+          const users=app.i_brug===1 ? '1 elevcomputer' : app.i_brug+' elevcomputere';
+          state.append(' ',el('span','I brug på '+users,'small muted'));
+        } else if (!app.aaben) {
+          const description=app.type==='browser' ? 'Indtil en lærer åbner'
+            : time ? 'Åbner automatisk kl. '+time : '';
+          if (description) state.append(' ',el('span',description,'small muted'));
+        }
+        text.append(el('h3',name),state);
         if (app.klar===false) text.append(el('p','Afventer lokal installation','small muted'));
         const button=el('button',app.aaben?'Luk':'Åbn','btn');
         button.type='button';
         button.dataset.lessonApp=app.id;
         button.setAttribute('aria-label',button.textContent+' '+name);
+        button.setAttribute('aria-describedby',state.id);
         button.addEventListener('click',()=>void changeApp(app));
         row.append(text,button);
         list.append(row);
@@ -371,17 +380,26 @@
     const time=pause?.paused ? clockTime(pause.until) : '';
     const status=pauseSaving ? 'Ændrer skærmpausen …'
       : pauseStale ? 'Skærmpausens aktuelle status kunne ikke hentes.'+
-        (pause?.paused?' Senest kendte status viste en aktiv skærmpause.':'')+' Vælg Hent ny status.'
+        (pause?.paused?' Senest kendte status viste en aktiv skærmpause.':'')+' Vælg Hent pausens status.'
       : pauseTarget!==null || !pause ? 'Skærmpausens status afventer serverens svar.'
       : pause.paused ? 'Skærmpausen er aktiv.'+(time?' Slutter automatisk kl. '+time+'.':'')
-      : 'Når du starter skærmpausen, vises den på elevcomputerne i op til en time.';
+      : 'Pauser alle elevskærme i op til en time.';
     if ($('pause-state').textContent!==status) $('pause-state').textContent=status;
-    $('pause-message-field').hidden=pause?.paused===true;
+    const options=$('pause-message-options');
+    const messageHadFocus=options.contains(document.activeElement);
+    options.hidden=!pause||pause.paused;
+    if(options.hidden)options.open=false;
     $('pause-message').disabled=!pause || pauseSaving || pauseStale || pauseTarget!==null;
     const button=$('pause-toggle');
     button.disabled=!pause;
     button.setAttribute('aria-disabled',String(pauseSaving || pauseStale || pauseTarget!==null));
     button.textContent=pause?.paused ? 'Afslut skærmpause' : 'Start skærmpause';
+    const readAgain=$('pause-read-again');
+    const readAgainHadFocus=document.activeElement===readAgain;
+    readAgain.hidden=!pauseStale;
+    if(!button.disabled && ((messageHadFocus && options.hidden) || (readAgainHadFocus && readAgain.hidden))) {
+      button.focus({preventScroll:true});
+    }
     renderPauseNotice(!pauseStale && pauseTarget===null);
   }
   async function changePause() {
@@ -581,6 +599,7 @@
     loading=true;
     const g=generation, modeRevision=tegnprintRevision, lessonPauseRevision=pauseRevision, lessonAppRevision=lessonRevision;
     $('refresh').disabled=true;
+    $('pause-read-again').setAttribute('aria-disabled','true');
     const overview=request('/api/laerer/oversigt');
     const computerList=overview.then(d=>Array.isArray(d.computere)?d.computere:[],()=>[]);
     void refreshPrintAccess(g, computerList);
@@ -591,6 +610,7 @@
     } } }
     finally {
       loading=false; $('refresh').disabled=false;
+      $('pause-read-again').setAttribute('aria-disabled','false');
       if (reread) { reread=false; void refresh(); }
     }
   }
@@ -607,6 +627,7 @@
   $('setup-form').addEventListener('submit',async e=> { e.preventDefault(); const b=e.target.querySelector('button'); b.disabled=true; try { await request('/api/laerer/opsaet',{kode:$('setup-code').value,kode_igen:$('setup-confirm').value}); $('setup-code').value=''; $('setup-confirm').value=''; $('error').textContent=''; await start(); } catch(err) { $('error').textContent=err.message; } finally { b.disabled=false; } });
   $('logout').addEventListener('click',async()=>{try { await request('/api/laerer/logout',{}); signedIn(false); } catch(e) { $('error').textContent='Kunne ikke logge ud. Prøv igen.'; }});
   $('pause-toggle').addEventListener('click',()=>void changePause());
+  $('pause-read-again').addEventListener('click',()=>void refresh());
   for (const button of $('tegnprint-card').querySelectorAll('[data-tegnprint-mode]')) {
     button.addEventListener('click', () => void changeTegnprint(button.dataset.tegnprintMode));
   }

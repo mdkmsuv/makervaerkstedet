@@ -90,17 +90,22 @@
 </div>
 <div class="view" data-view="apps" hidden>
 <div class="view-head"><h1>Elevernes adgang</h1></div>
+<div class="lesson-layout">
 <section class="panel lesson-pause" aria-labelledby="pause-heading">
   <h2 id="pause-heading">Skærmpause</h2>
   <p id="pause-state" role="status">Henter status for skærmpausen …</p>
-  <label class="field" id="pause-message-field" for="pause-message">Besked til eleverne (valgfri)
-    <input id="pause-message" type="text" maxlength="200">
-  </label>
+  <details id="pause-message-options" hidden>
+    <summary>Tilføj en besked</summary>
+    <label class="field" for="pause-message">Besked til eleverne
+      <input id="pause-message" type="text" maxlength="200">
+    </label>
+  </details>
   <button id="pause-toggle" class="btn primary" type="button" disabled>Start skærmpause</button>
+  <button id="pause-read-again" class="btn" type="button" hidden>Hent pausens status</button>
   <p id="pause-error" class="error" role="alert"></p>
 </section>
 <section class="panel" aria-labelledby="pupil-access-heading">
-  <div class="panel-head"><h2 id="pupil-access-heading">Værksteder og internet</h2><div class="acts"><a href="#katalog">Installér og opdatér apps</a></div></div>
+  <div class="panel-head"><h2 id="pupil-access-heading">Værksteder og internet</h2></div>
   <p>Bed eleverne gemme deres arbejde, før du lukker et værksted.</p>
   <p id="lesson-access-status" role="status"></p>
   <div id="apps-list">
@@ -116,7 +121,9 @@
       <p id="tegnprint-error" class="small error" role="alert"></p>
     </article>
   </div>
+  <p class="lesson-catalog-link"><a href="#katalog">Installér og opdatér apps</a></p>
 </section>
+</div>
 </div>
 <div class="view" data-view="computere" hidden>
   <div class="view-head"><h1>Computere</h1></div>
