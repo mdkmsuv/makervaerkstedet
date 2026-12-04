@@ -13,6 +13,7 @@
   function readStatus(text){if($('apps-read-status').textContent!==text)$('apps-read-status').textContent=text;}
   const computerCount=count=>count===1?'1 computer':count+' computere';
   const actions={install:'Installér',update:'Opdatér',remove:'Fjern'};
+  const commandLabel=(action,count)=>`${actions[action]} ${action==='remove'?'fra':'på'} ${computerCount(count)}`;
   async function request(path,body){
     const response=await fetch(path,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
     const value=await response.json();if(!response.ok){const error=Error(value.error||'request_failed');error.status=response.status;throw error;}return value;
@@ -30,7 +31,10 @@
     $('apps-content').querySelectorAll('input:not(#app-search),button').forEach(el=>el.disabled=locked||el.dataset.unavailable==='true');
     const changed=confirmation && confirmation.body.expected_revision!==state?.revision;
     $('apps-confirm-submit').disabled=locked || !!changed;
-    if(changed && $('apps-confirm').open)$('apps-confirm-detail').textContent='Status har ændret sig. Luk vinduet, og tjek de valgte computere igen.';
+    if(changed && $('apps-confirm').open){
+      $('apps-confirm-target-block').hidden=true;
+      $('apps-confirm-detail').textContent='Status har ændret sig. Luk vinduet, og tjek de valgte computere igen.';
+    }
   }
   function card(entry,scope){
     const app=entry.descriptor,installed=scope.filter(d=>present(d,app.id));
@@ -40,16 +44,16 @@
       `${unknown?'Mindst ':''}${installed.length} af ${scope.length} ${selected.size?'valgte':'tilknyttede'} computere har appen${partial?` · ${partial} med ufuldstændig installation`:''}${unknown?`. Appstatus er ukendt på ${computerCount(unknown)}`:''}`;
     const detail=scope.length?coverage+'.':'Ingen computere har rapporteret endnu.';
     const blocked=devices().some(d=>!isReady(d));
-    const commands=Object.entries(actions).map(([action,label])=>{
+    const commands=Object.keys(actions).map(action=>{
       const names=targets(app,action);if(!names.length||entry.retired&&action!=='remove')return '';
-      const button=`<button id="app-${esc(app.id)}-${action}" type="button" class="${action==='remove'?'sekundaer':'primaer'}" data-app="${esc(app.id)}" data-action="${action}" data-unavailable="${blocked}">${label} ${action==='remove'?'fra':'på'} ${computerCount(names.length)}</button>`;
+      const button=`<button id="app-${esc(app.id)}-${action}" type="button" class="${action==='remove'?'sekundaer':'primaer'}" data-app="${esc(app.id)}" data-action="${action}" data-unavailable="${blocked}">${commandLabel(action,names.length)}</button>`;
       return action==='remove'?`<details class="app-remove"><summary id="remove-options-${esc(app.id)}">Fjern appen</summary>${button}</details>`:button;
     }).join('');
     const versions=installed.map(d=>`${d.device}: ${inventory(d,app.id).version||'version ukendt'}`).join(' · ');
     // offline = usable without the school server; kraever_internet = needs the internet itself.
     const reach=app.kraever_internet?(app.offline?'Kræver internetforbindelse':'Kræver internetforbindelse og forbindelse til skoleserveren')
       :app.offline?'Kan bruges uden internet':'Kræver forbindelse til skoleserveren';
-    return `<article class="catalog-card" data-catalog-app="${esc(app.id)}"><h4>${esc(app.navn)}</h4><p>${esc(app.description)}</p><p class="catalog-version">${entry.retired?'Udgået af kataloget':'Tilgængelig version '+esc(app.version)} · ${reach}</p><p>${esc(detail)}</p>${versions?`<details><summary id="app-versions-${esc(app.id)}">Versioner på computere</summary><p>${esc(versions)}</p></details>`:''}<div class="admin-actions">${commands}</div></article>`;
+    return `<article class="catalog-card" data-catalog-app="${esc(app.id)}"><h4>${esc(app.navn)}</h4><p>${esc(app.description)}</p><p class="catalog-version">${entry.retired?'Udgået af kataloget':'Tilgængelig version '+esc(app.version)} · ${reach}</p><p>${esc(detail)}</p>${commands?`<div class="admin-actions">${commands}</div>`:''}${versions?`<details><summary id="app-versions-${esc(app.id)}">Versioner på computere</summary><p>${esc(versions)}</p></details>`:''}</article>`;
   }
   function render(){
     if(!state)return;
@@ -61,8 +65,9 @@
     for(const device of selected)if(!known.has(device))selected.delete(device);
     const scope=selected.size?devices():state.devices;
     const installed=state.catalog.filter(e=>scope.some(d=>present(d,e.descriptor.id)));
+    const partlyInstalled=installed.some(e=>scope.some(d=>!present(d,e.descriptor.id)));
     const available=state.catalog.filter(e=>!e.retired&&!installed.includes(e));
-    const checks=state.devices.map(d=>`<label class="device-choice"><input id="app-device-${esc(d.device)}" type="checkbox" name="app-device" value="${esc(d.device)}" ${selected.has(d.device)?'checked':''}> <span><strong>${esc(d.device)}</strong><small>${!d.inventory_known?'Afventer første appstatus':d.capable?'Klar':'Appstyring er ikke klar'}${d.last_seen?' · '+esc(new Date(d.last_seen).toLocaleString('da-DK')):''}</small></span></label>`).join('');
+    const checks=state.devices.map(d=>`<label class="device-choice"><input id="app-device-${esc(d.device)}" type="checkbox" name="app-device" value="${esc(d.device)}" ${selected.has(d.device)?'checked':''}> <span><strong>${esc(d.device)}</strong><small>${!d.inventory_known?'Afventer første appstatus':d.capable?'Klar':'Appstyring er ikke klar'}${!isReady(d)&&d.last_seen?' · Seneste svar '+esc(new Date(d.last_seen).toLocaleString('da-DK')):''}</small></span></label>`).join('');
     const errors=state.catalog_errors.length?'<p class="fejl">Nogle apps mangler i kataloget. Kontakt en IT-ansvarlig, hvis de fortsat mangler.</p>':'';
     const unavailable=devices().filter(d=>!isReady(d));
     const guidance=[];
@@ -78,18 +83,22 @@
     const group=ready.length>1 ? `<label class="device-choice app-select-ready"><input type="checkbox" id="app-select-ready"> <span>Vælg alle, der er klar (${ready.length})</span></label>` : '';
     const picker=checks
       ? `<details id="app-device-picker"${pickerOpen?' open':''}>
-          <summary id="app-device-summary">Elevcomputere <span>${selected.size} valgt</span></summary>
+          <summary id="app-device-summary">Vælg elevcomputere <span>${selected.size} valgt</span></summary>
           <fieldset><legend class="sr-only">Vælg elevcomputere</legend>${group}<div class="app-device-grid">${checks}</div></fieldset>
         </details>`
-      : '<p>Ingen elevcomputere er tilknyttet. <a id="app-go-bind" href="#tilknyt-computere">Tilknyt enheder</a>.</p>';
+      : '<p>Ingen elevcomputere er tilknyttet. <a id="app-go-bind" href="#tilknyt-computere">Tilknyt computere</a>.</p>';
     $('app-targets').innerHTML=errors+picker+(selectHelp?`<p>${selectHelp}</p>`:'')+history;
+    $('app-selection-helper').hidden=!checks;
+    const selection=selected.size ? computerCount(selected.size)+' valgt.' : 'Vælg computere for at ændre deres apps.';
+    if($('app-selection-count').textContent!==selection)$('app-selection-count').textContent=selection;
+    $('app-change-computers').textContent=selected.size?'Skift computere':'Vælg computere';
     const selectReady=$('app-select-ready');
     if(selectReady){
       const count=ready.filter(d=>selected.has(d.device)).length;
       selectReady.checked=count===ready.length;
       selectReady.indeterminate=count>0 && count<ready.length;
     }
-    $('app-results').innerHTML=`<section data-app-section aria-labelledby="installed-apps-title"><h3 id="installed-apps-title">Installerede apps</h3><div class="catalog-grid">${installed.map(e=>card(e,scope)).join('')||'<p>Ingen apps er registreret installeret i dette udvalg.</p>'}</div></section><section data-app-section aria-labelledby="available-apps-title"><h3 id="available-apps-title">Kan installeres</h3><div class="catalog-grid">${available.map(e=>card(e,scope)).join('')||'<p>Der er ingen yderligere apps i det godkendte katalog.</p>'}</div></section>`;
+    $('app-results').innerHTML=`<section data-app-section aria-labelledby="installed-apps-title"><h3 id="installed-apps-title">${partlyInstalled?'Installeret på mindst én computer':'Installerede apps'}</h3><div class="catalog-grid">${installed.map(e=>card(e,scope)).join('')||'<p>Ingen apps er registreret installeret i dette udvalg.</p>'}</div></section><section data-app-section aria-labelledby="available-apps-title"><h3 id="available-apps-title">Kan installeres</h3><div class="catalog-grid">${available.map(e=>card(e,scope)).join('')||'<p>Der er ingen yderligere apps i det godkendte katalog.</p>'}</div></section>`;
     $('app-defaults-and-settings').innerHTML=`<details><summary id="app-defaults-summary">Apps til nye elevcomputere</summary><p>Disse valg installeres på nye tilknyttede computere, når opdateringstjenesten er klar. Eksisterende computere ændres gennem knapperne ovenfor.</p><form id="apps-defaults"><fieldset><legend>Standardvalg</legend>${choices||'<p>Afventer et godkendt katalog.</p>'}</fieldset><button id="app-defaults-save" class="sekundaer" type="submit" data-unavailable="${!state.catalog_sha256}">Gem standardvalg</button></form></details>`;
     $('app-catalog-browse').hidden=false;
     filterApps();
@@ -126,6 +135,12 @@
   }
   $('app-search').addEventListener('input',filterApps);
   $('app-filter').addEventListener('change',filterApps);
+  $('app-change-computers').addEventListener('click',event=>{
+    const picker=$('app-device-picker');
+    if(!picker || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)return;
+    event.preventDefault();
+    picker.open=true;$('app-device-summary').focus();
+  });
   function focusStatus(){
     const target=$('apps-status').textContent?$('apps-status'):$('apps-title');
     target.tabIndex=-1;target.focus();
@@ -203,8 +218,16 @@
     returnFocus=button.id;
     confirmation={path:endpoint+'/order',body:{command_id:crypto.randomUUID(),expected_revision:state.revision,devices:names,app_id:entry.descriptor.id,action,catalog_sha256:entry.catalog_sha256}};
     $('apps-confirm-title').textContent=actions[action]+' '+entry.descriptor.navn+'?';
-    $('apps-confirm-submit').textContent=actions[action]+' appen';
-    $('apps-confirm-detail').textContent=`${action==='remove'?'Appen fjernes. Gemte projekter bevares.':'Version '+entry.descriptor.version+'. Gem elevernes arbejde først.'} ${names.length===1?'Computer':'Computere'}: ${names.join(', ')}.`;
+    $('apps-confirm-submit').textContent=commandLabel(action,names.length);
+    $('apps-confirm-detail').textContent=action==='remove'?'Appen fjernes. Gemte projekter bevares.'
+      : 'Version '+entry.descriptor.version+'. Bed eleverne gemme deres arbejde først.';
+    $('apps-confirm-target-block').hidden=false;
+    $('apps-confirm-targets-heading').textContent=computerCount(names.length);
+    const targetsList=$('apps-confirm-targets');
+    targetsList.replaceChildren(...names.map(name=>{
+      const item=document.createElement('li');item.textContent=name;return item;
+    }));
+    if(names.length>6)targetsList.tabIndex=0;else targetsList.removeAttribute('tabindex');
     $('apps-confirm').showModal();$('apps-confirm-cancel').focus();
   });
   $('apps-content').addEventListener('submit',event=>{if(event.target.id!=='apps-defaults')return;event.preventDefault();if(busy||pending||stale)return;void send({path:endpoint+'/defaults',body:{command_id:crypto.randomUUID(),expected_revision:state.revision,catalog_sha256:state.catalog_sha256,apps:[...event.target.querySelectorAll('[name=default-app]:checked')].map(x=>x.value)}});});

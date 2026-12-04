@@ -192,7 +192,6 @@
 </section>
 <section data-computer-page="katalog" hidden id="app-catalog" class="panel system-overblik" aria-labelledby="apps-title">
         <div class="panel-head"><div><h2 id="apps-title">Apps på elevcomputerne</h2></div><button id="apps-refresh" class="sekundaer" type="button">Hent appstatus</button></div>
-        <p>Vælg elevcomputere og derefter en app. Gemte projekter bevares, når en app fjernes.</p>
         <div class="app-order-feedback">
           <p id="apps-status" role="status" tabindex="-1"></p>
           <button id="apps-retry" type="button" class="sekundaer" hidden>Tjek min bestilling</button>
@@ -200,14 +199,19 @@
         <p id="apps-read-status" class="small muted" role="status">Henter appstatus …</p>
         <div id="apps-content">
           <div id="app-targets"></div>
-          <div id="app-catalog-browse" hidden>
+          <section id="app-catalog-browse" aria-labelledby="app-choice-title" hidden>
+            <h3 id="app-choice-title">Vælg en app</h3>
+            <div id="app-selection-helper" class="app-selection-helper" hidden>
+              <p id="app-selection-count" role="status"></p>
+              <a id="app-change-computers" class="btn" href="#katalog">Vælg computere</a>
+            </div>
             <div class="list-filters">
               <div class="field"><label for="app-search">Find app</label><input id="app-search" type="search" autocomplete="off"></div>
               <div class="field"><label for="app-filter">Vis apps</label><select id="app-filter"><option value="all">Alle apps</option><option value="updates">Kan opdateres</option></select></div>
             </div>
             <p id="app-filter-summary" class="muted" role="status"></p>
             <div id="app-results"></div>
-          </div>
+          </section>
           <div id="app-defaults-and-settings"></div>
         </div>
       </section>
@@ -346,6 +350,16 @@
 </footer>
 </div>
 </main></div>
-<dialog id="apps-confirm" aria-labelledby="apps-confirm-title" aria-describedby="apps-confirm-detail"><h2 id="apps-confirm-title">Bekræft appbestilling</h2><p id="apps-confirm-detail"></p><form id="apps-confirm-form"><div class="admin-actions"><button id="apps-confirm-cancel" class="sekundaer" type="button">Annullér</button><button id="apps-confirm-submit" class="primaer" type="submit">Bekræft bestilling</button></div></form></dialog>
+<dialog id="apps-confirm" aria-labelledby="apps-confirm-title" aria-describedby="apps-confirm-detail">
+  <h2 id="apps-confirm-title">Bekræft appbestilling</h2>
+  <p id="apps-confirm-detail"></p>
+  <section id="apps-confirm-target-block" aria-labelledby="apps-confirm-targets-heading">
+    <h3 id="apps-confirm-targets-heading"></h3>
+    <ul id="apps-confirm-targets"></ul>
+  </section>
+  <form id="apps-confirm-form">
+    <div class="admin-actions"><button id="apps-confirm-cancel" class="sekundaer" type="button">Annullér</button><button id="apps-confirm-submit" class="primaer" type="submit">Bekræft bestilling</button></div>
+  </form>
+</dialog>
 <dialog id="profile-discard" aria-labelledby="profile-discard-title"><h2 id="profile-discard-title">Indlæs den gemte profil?</h2><p>De ændringer, du ikke har gemt i formularen, bliver erstattet med den gemte skoleprofil.</p><div class="admin-actions"><button id="profile-discard-cancel" type="button" class="sekundaer">Behold mine ændringer</button><button id="profile-discard-confirm" type="button" class="primaer">Indlæs gemt profil</button></div></dialog>
 </body></html>
