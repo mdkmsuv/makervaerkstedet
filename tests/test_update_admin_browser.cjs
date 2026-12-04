@@ -132,10 +132,15 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
     await check('Select all acts only on visible compatible computers and never sends by itself',async()=>{
       const group=await fixture();
       try{
-        const {page,state,sent}=group;
+        const {page,state,sent,control}=group;
         const student=state.devices[0];
         state.devices.push({...student,device:'elev-02'}, {...student,device:'anden-platform',platform:'windows-amd64'});
         await group.start();
+        const orderForm=page.locator('#simple-order');
+        const first=orderForm.getByRole('checkbox',{name:'elev-01',exact:true});
+        await first.waitFor();
+        assert.equal(await first.evaluate(input=>document.getElementById(input.getAttribute('aria-describedby'))?.textContent),'Installeret version: 2026.10.20');
+        assert.equal(await orderForm.evaluate(form=>Boolean(form.compareDocumentPosition(document.getElementById('source-refresh')) & Node.DOCUMENT_POSITION_FOLLOWING)),true);
         const all=page.getByRole('checkbox',{name:'Vælg alle 2 computere'});
         const send=page.locator('#send-computer-update');
         await all.focus();
@@ -153,7 +158,14 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
         await page.getByRole('checkbox',{name:'elev-02'}).uncheck();
         assert.equal(await send.innerText(),'Send til 1 computer');
         assert.equal(sent.length,0);
-        await send.click();
+        let releaseOrder;
+        control.postGate=new Promise(resolve=>{releaseOrder=resolve;});
+        await send.press('Enter');
+        const feedback=page.locator('#updates-status');
+        try {
+          await feedback.getByText('Sender bestillingen …',{exact:true}).waitFor({timeout:3000});
+          assert.equal(await feedback.evaluate(node=>document.activeElement===node),true);
+        } finally {releaseOrder();}
         await page.locator('#updates-status').filter({hasText:'Bestillingen er gemt'}).waitFor();
         assert.deepEqual(sent[0].body.devices,['elev-01']);
       }finally{await group.context.close();}

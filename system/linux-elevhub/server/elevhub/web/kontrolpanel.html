@@ -161,13 +161,28 @@
       <p>Tænd computeren, forbind den til skolens netværk, og vælg <strong>Hent listen igen</strong>. Hvis den allerede er tilknyttet, står den under <a href="#computere">Se computere</a>, når den har meldt sig. Hvis den stadig mangler, så kontakt skolens IT-ansvarlige.</p>
     </details>
   </section>
-<section class="panel" data-computer-page="opdateringer" hidden aria-labelledby="updates-title"><div class="panel-head"><div><h2 id="updates-title">Opdatér computere</h2></div></div>
-<p>Bed eleverne gemme deres arbejde, før du sender opdateringen.</p>
-<div class="update-source-row"><p id="source-status" role="status">Henter status …</p><button id="source-refresh" class="btn" type="button" disabled>Søg efter opdateringer</button></div><p id="updates-status" role="status"></p>
-<p id="updates-pending-binding" hidden><span id="pending-binding-text"></span> <a href="#tilknyt-computere">Gå til tilknytning</a></p>
-<button id="updates-retry-request" class="btn" type="button" hidden>Tjek min bestilling</button><div id="updates-content"></div>
-<p class="spaced"><button id="updates-refresh" class="btn" type="button">Hent status igen</button></p>
-<p id="updates-read-status" class="muted" role="status">Henter opdateringsstatus …</p></section>
+<section class="panel" data-computer-page="opdateringer" hidden aria-labelledby="updates-title">
+  <div class="panel-head"><h2 id="updates-title">Opdatér computere</h2></div>
+  <p id="updates-read-status" class="muted" role="status">Henter opdateringsstatus …</p>
+  <p id="updates-pending-binding" hidden><span id="pending-binding-text"></span> <a href="#tilknyt-computere">Gå til tilknytning</a></p>
+  <div id="updates-content">
+    <section class="update-order-panel" aria-labelledby="update-order-heading">
+      <h3 id="update-order-heading">Send en opdatering</h3>
+      <div id="updates-order"></div>
+      <p id="updates-status" role="status" tabindex="-1"></p>
+      <button id="updates-retry-request" class="btn" type="button" hidden>Tjek min bestilling</button>
+    </section>
+    <section aria-labelledby="update-source-heading">
+      <h3 id="update-source-heading">Hent opdateringer og status</h3>
+      <p id="source-status" role="status">Henter status for søgning …</p>
+      <div class="update-source-row">
+        <button id="source-refresh" class="btn" type="button" disabled>Søg efter opdateringer</button>
+        <button id="updates-refresh" class="btn" type="button">Hent status igen</button>
+      </div>
+    </section>
+    <div id="updates-device-state"></div>
+  </div>
+</section>
 <section data-computer-page="katalog" hidden id="app-catalog" class="panel system-overblik" aria-labelledby="apps-title">
         <div class="panel-head"><div><h2 id="apps-title">Apps på elevcomputerne</h2></div><button id="apps-refresh" class="sekundaer" type="button">Hent appstatus</button></div>
         <p>Vælg elevcomputere og derefter en app. Gemte projekter bevares, når en app fjernes.</p>

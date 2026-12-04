@@ -8,7 +8,7 @@
   const bindingPath = '/api/admin/updates/bind';
   const storage = 'makervaerkstedet.simple-update.pending.v1';
   const sourceDisabled='Søgning efter nye opdateringer er slået fra på serveren. Bed skolens IT-ansvarlige om at slå den til.';
-  const sourceUnavailable='Serveren kan ikke søge efter opdateringer lige nu. Prøv igen senere.';
+  const sourceUnavailable='Søgning efter nye versioner er midlertidigt utilgængelig.';
   const unknownResult = 'Svaret mangler. Vælg “Tjek min bestilling” for at få svar på det, du allerede har sendt.';
   const unknownBinding = 'Svaret mangler. Vælg “Tjek tilknytningen” for at få svar på det, du allerede har sendt.';
   let active=false, busy=false, stale=true, timer, generation=0, state=null, source=null, pending=null;
@@ -38,7 +38,7 @@
     for (const id of ['updates-retry-request','binding-retry','updates-refresh','binding-refresh']) $(id).disabled=busy || !active;
     $('source-refresh').disabled=busy || !!pending || !active || !source?.enabled || source.state==='refreshing';
     const locked=!active || busy || !!pending || stale;
-    for (const root of [$('updates-content'),$('binding-content')]) {
+    for (const root of [$('updates-order'),$('updates-device-state'),$('binding-content')]) {
       root.querySelectorAll('button,select,input').forEach(el=>{el.disabled=locked;});
     }
     const form=$('simple-order');
@@ -84,11 +84,13 @@
   }
   function showWaitingComputers(count){
     const notice=$('computer-enrollment-notice');
-    const status=$('computer-enrollment-count');
-    const summary=count===1?'1 computer venter på at blive tilknyttet.':count+' computere venter på at blive tilknyttet.';
-    if(count && status.textContent!==summary)status.textContent=summary;
-    if(!count && notice.contains(document.activeElement))$('computer-search').focus({preventScroll:true});
-    notice.hidden=!count;
+    if(notice){
+      const status=$('computer-enrollment-count');
+      const summary=count===1?'1 computer venter på at blive tilknyttet.':count+' computere venter på at blive tilknyttet.';
+      if(count && status.textContent!==summary)status.textContent=summary;
+      if(!count && notice.contains(document.activeElement))$('computer-search').focus({preventScroll:true});
+      notice.hidden=!count;
+    }
     const badge=count?` (${count})`:'';
     if($('binding-count').textContent!==badge)$('binding-count').textContent=badge;
   }
@@ -100,8 +102,8 @@
     const root=$('binding-content');
     const focus=root.contains(document.activeElement)?document.activeElement.id:'';
     const rolesByDevice=new Map([...root.querySelectorAll('[data-bind]')].map(form=>[form.dataset.bind,form.elements.role.value]));
-    $('binding-instructions').hidden=!devices.length;
-    $('binding-help').open=!devices.length;
+    if($('binding-instructions'))$('binding-instructions').hidden=!devices.length;
+    if($('binding-help'))$('binding-help').open=!devices.length;
     root.innerHTML=devices.length?devices.map(device=>{
       const name=escape(device), selected=rolesByDevice.get(device) || 'student';
       const options=Object.entries(roles).map(([role,label])=>`<option value="${role}"${role===selected?' selected':''}>${label}</option>`).join('');
@@ -119,20 +121,26 @@
     if(previous && chosen?.manifest_sha256!==previous)checked.clear();
     const label=r=>escape(names[r.component]||r.component)+' '+escape(r.version);
     const releaseField=releases.length===1
-      ? `<input type="hidden" name="release" id="update-release" value="${escape(chosen.manifest_sha256)}"><p><b>Opdatering:</b> ${label(chosen)}</p>`
+      ? `<input type="hidden" name="release" id="update-release" value="${escape(chosen.manifest_sha256)}"><p class="update-release-summary"><span>Opdatering</span><strong>${label(chosen)}</strong></p>`
       : `<label for="update-release">Hvad skal opdateres?</label> <select required name="release" id="update-release"><option value="">Vælg en opdatering</option>${releases.map(r=>`<option value="${escape(r.manifest_sha256)}"${r===chosen?' selected':''}>${label(r)}</option>`).join('')}</select>`;
     const students=state.devices.filter(d=>d.role==='student');
     const compatible=students.filter(d=>eligible(d,chosen));
     const selectAll=compatible.length>1 ? `<label class="device-choice"><input type="checkbox" id="update-all-computers"> Vælg alle ${compatible.length} computere</label>` : '';
-    const checks=compatible.map(d=>`<label class="device-choice"><input type="checkbox" name="device" id="update-pc-${escape(d.device)}" value="${escape(d.device)}" ${checked.has(d.device)?'checked':''}> ${escape(d.device)}</label>`).join('');
+    const checks=compatible.map(device=>{
+      const name=escape(device.device);
+      const current=device.installed.find(item=>item.component===chosen.component)?.version;
+      const version=current ? 'Installeret version: '+escape(current) : 'Ingen version meldt tilbage endnu.';
+      return `<div class="update-device-option"><label class="device-choice"><input type="checkbox" name="device" id="update-pc-${name}" value="${name}" aria-describedby="update-pc-version-${name}" ${checked.has(device.device)?'checked':''}> ${name}</label><p class="small muted" id="update-pc-version-${name}">${version}</p></div>`;
+    }).join('');
     const choices=chosen ? checks ? '<fieldset><legend>Vælg elevcomputere</legend>'+selectAll+checks+'</fieldset>' : '<p>Ingen af de tilknyttede elevcomputere kan modtage denne opdatering.</p>' : '';
-    const form=releases.length && students.length ? `<form id="simple-order">${releaseField}${choices}<button class="btn primary primaer" id="send-computer-update" type="submit">Send opdatering</button></form>`
+    const form=releases.length && students.length ? `<form id="simple-order">${releaseField}${choices}<p class="update-send-hint">Bed eleverne gemme deres arbejde, før du sender opdateringen.</p><button class="btn primary primaer" id="send-computer-update" type="submit">Send opdatering</button></form>`
       : students.length ? '<p>Der er ingen godkendte opdateringer til elevcomputerne lige nu.</p>' : '<p>Ingen elevcomputere er tilknyttet endnu.</p>';
     const otherDevices=state.devices.filter(d=>d.role!=='student');
     const stationRelease=state.catalog.find(r=>r.role==='laser_station' && r.platform==='windows-amd64' && !r.rollback_required);
     const others=otherDevices.length||stationRelease?`<details id="other-device-status"><summary id="other-device-summary">Server og laserstationer</summary>${stationRelease?'<p>En separat laserstation opdateres på stationen med installationsfilen til version '+escape(stationRelease.version)+'.</p>':''}${otherDevices.map(deviceCard).join('')}</details>`:'';
     const warnings=state.catalog_errors.map(e=>escape(names[e.component]||e.component||'Opdatering')+' · '+escape(e.code||'ukendt fejl')).join('<br>');
-    root.innerHTML=`<section class="system-liste"><h3>Send en opdatering</h3>${form}</section>${students.length?`<section><h3>Status på elevcomputerne</h3>${students.map(deviceCard).join('')}</section>`:''}${others}${warnings?`<details id="release-errors"><summary id="release-error-summary">Nogle opdateringer kunne ikke godkendes</summary><p>Søg igen, eller giv en IT-ansvarlig disse oplysninger.</p><p>${warnings}</p></details>`:''}`;
+    $('updates-order').innerHTML=form;
+    $('updates-device-state').innerHTML=`${students.length?`<section><h3>Status på elevcomputerne</h3>${students.map(deviceCard).join('')}</section>`:''}${others}${warnings?`<details id="release-errors"><summary id="release-error-summary">Nogle opdateringer kunne ikke godkendes</summary><p>Søg igen, eller giv en IT-ansvarlig disse oplysninger.</p><p>${warnings}</p></details>`:''}`;
     for(const id of opened)if($(id))$(id).open=true;
     sync();
     if(focus){
@@ -191,10 +199,15 @@
     const binding=command.path===bindingPath, status=feedbackFor(command.path);
     const retry=retryFor(command.path);
     const bindingHadFocus=binding && ($('binding-content').contains(document.activeElement)||document.activeElement===retry);
+    const computerOrder=command.path==='/api/admin/updates';
+    const orderHadFocus=computerOrder && (document.activeElement===$('send-computer-update')||document.activeElement===retry);
     busy=true;pending=command;readSequence++;persist();sync();
     if(binding){
       status.textContent=`Tilknytter ${command.body.device} …`;
       if(bindingHadFocus&&status.getClientRects().length)status.focus({preventScroll:true});
+    }else if(computerOrder){
+      status.textContent='Sender bestillingen …';
+      if(orderHadFocus&&status.getClientRects().length)status.focus({preventScroll:true});
     }
     try{
       const receipt=await request(command.path,command.body);
@@ -265,8 +278,9 @@
     },
     stop(){
       window.ServerUpdate?.stop();active=false;generation++;clearTimeout(timer);stale=true;
-      bindingKey=null;$('binding-content').replaceChildren();showWaitingComputers(0);$('binding-instructions').hidden=true;
-      $('binding-help').open=false;
+      bindingKey=null;$('binding-content').replaceChildren();showWaitingComputers(0);
+      if($('binding-instructions'))$('binding-instructions').hidden=true;
+      if($('binding-help'))$('binding-help').open=false;
       $('binding-read-status').textContent='Henter computerlisten …';$('binding-feedback').textContent='';sync();
     },
   };

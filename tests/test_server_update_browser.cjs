@@ -78,6 +78,7 @@ async function check(name,fn){await fn();count++;console.log('PASS '+name);}
       assert.equal(await f.page.locator('#server-update-card').count(),1,'Both admin entrances need the stable server card');
       assert.equal(f.reads.length,0);assert.equal(f.sent.length,0);
       await f.activate();await f.page.locator('#server-update-status').filter({hasText:'Søg'}).waitFor();
+      await f.page.waitForFunction(()=>document.querySelector('#updates-order')?.textContent.includes('Ingen elevcomputere er tilknyttet endnu.'));
       const card=f.page.locator('#server-update-card');
       assert.match(await card.innerText(),/Serverpakken opdaterer hovedserveren, printkøen og laserkøen sammen/);
       assert.equal(await card.locator('details').evaluate(e=>e.open),false);

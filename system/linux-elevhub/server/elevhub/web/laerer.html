@@ -134,15 +134,25 @@
       <section id="update-admin" class="system-overblik" aria-labelledby="updates-title">
         <div class="system-overblik-top"><div><p class="eyebrow">VEDLIGEHOLDELSE</p><h2 id="updates-title">Opdatér computere</h2></div>
           </div>
-        <p>Bed eleverne gemme deres arbejde, før du sender opdateringen.</p>
-        <p id="source-status" role="status" aria-live="polite">Henter status …</p>
-        <button id="source-refresh" class="sekundaer" type="button" disabled>Søg efter opdateringer</button>
-        <p id="updates-status" role="status" aria-live="polite"></p>
+        <p id="updates-read-status" class="muted" role="status">Henter opdateringsstatus …</p>
         <p id="updates-pending-binding" hidden><span id="pending-binding-text"></span></p>
-<button id="updates-retry-request" class="sekundaer" type="button" hidden>Tjek min bestilling</button>
-        <div id="updates-content"></div>
-<p class="spaced"><button id="updates-refresh" class="sekundaer" type="button">Hent status igen</button></p>
-<p id="updates-read-status" class="muted" role="status">Henter opdateringsstatus …</p>
+        <div id="updates-content">
+          <section aria-labelledby="update-order-heading">
+            <h3 id="update-order-heading">Send en opdatering</h3>
+            <div id="updates-order"></div>
+            <p id="updates-status" role="status" tabindex="-1"></p>
+            <button id="updates-retry-request" class="sekundaer" type="button" hidden>Tjek min bestilling</button>
+          </section>
+          <section class="spaced" aria-labelledby="update-source-heading">
+            <h3 id="update-source-heading">Hent opdateringer og status</h3>
+            <p id="source-status" role="status">Henter status for søgning …</p>
+            <div class="actions">
+              <button id="source-refresh" class="sekundaer" type="button" disabled>Søg efter opdateringer</button>
+              <button id="updates-refresh" class="sekundaer" type="button">Hent status igen</button>
+            </div>
+          </section>
+          <div id="updates-device-state"></div>
+        </div>
         <details>
           <summary id="binding-title">Tilknyt enheder <span id="binding-count"></span></summary>
           <p>Vælg en rolle for de tilmeldte enheder, så de kan modtage de rigtige opdateringer.</p>
