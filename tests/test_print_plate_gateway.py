@@ -21,6 +21,12 @@ class PlateGatewayTests(unittest.TestCase):
         self.addCleanup(gateway.LaserStationGatewayTests.tearDownClass)
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
+            appearance = root / 'local-appearance'
+            appearance.mkdir()
+            (appearance / 'manifest.json').write_text(json.dumps({
+                'schemaVersion': 1, 'school_name': 'Prøveskolen', 'theme': 'green',
+                'brand': '#7452a1', 'brand_dark': '#553879', 'style': {},
+            }), encoding='utf-8')
             queue = Queue(root, [{'id': 'p1', 'name': 'Testprinter', 'model': 'P1S', 'enabled': True}])
             key = 'mkbridge_' + 'a' * 43
             keypath = root / 'bridge.key'
@@ -55,7 +61,12 @@ class PlateGatewayTests(unittest.TestCase):
                 network_file.write_text('{"cidr":"192.0.2.0/24"}')
                 self.assertEqual(call('/api/printplader', **{'X-Forwarded-For': '192.0.2.4'})[0], 403)
                 network_file.write_text('{"cidr":"127.0.0.1/32"}')
-                self.assertEqual(call('/ryd-plade')[0], 200)
+                status, page = call('/ryd-plade')
+                self.assertEqual(status, 200)
+                self.assertIn('Prøveskolen', page.decode('utf-8'))
+                status, css = call('/print-plates.css')
+                self.assertEqual(status, 200)
+                self.assertIn(b'--brand:#7452a1;--brand-dark:#553879', css)
                 code, body = call('/api/printplader')
                 self.assertEqual(code, 200)
                 plate, = json.loads(body)['plates']

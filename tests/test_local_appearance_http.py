@@ -114,7 +114,7 @@ class LocalAppearanceHTTPTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             write_manifest(root)
-            server = create_laser_server(root / 'data', port=0, code='test-code')
+            server = create_laser_server(root / 'data', port=0, code='test-code', surface='teacher')
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 status, body = get(server.server_port, '/school-theme.css')

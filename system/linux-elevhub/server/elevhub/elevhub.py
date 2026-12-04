@@ -698,7 +698,8 @@ class Laerer(Grund):
             return self.svar(status, content, mimetypes.guess_type(path.name)[0] or 'application/octet-stream')
         # A distributable school keeps its public identity beside the hub data.
         # Legacy installations without this profile retain their existing UI.
-        if relativ not in ('laerer.html', 'kontrolpanel.html', 'om.html', 'laerer.css', 'kontrolpanel.css', 'makerspace.html', 'makerspace.css'):
+        if relativ not in ('laerer.html', 'kontrolpanel.html', 'om.html', 'laerer.css', 'kontrolpanel.css',
+                           'makerspace.html', 'makerspace.css', 'print-plates.html', 'print-plates.css'):
             return super().fil(relativ, status)
         path = self.server.tilstand.mappe.parent / 'school.json'
         try:
@@ -741,10 +742,10 @@ class Laerer(Grund):
         content += '\n:root{--brand:' + brand + ';--brand-dark:' + deep
         if relativ == 'kontrolpanel.css':
             content += (';--school-accent-dark:color-mix(in srgb,' + brand + ' 45%,#fff)'
-                        ';--school-accent-soft:color-mix(in srgb,var(--accent) 12%,var(--surface))}\n')
-        else:
-            content += ';--section:#f3edd6;--pale:#f8f3e4;--ink:#121611;--line:#d8d3c0}\n'
-        return self.svar(status, content.encode('utf-8'), 'text/css; charset=utf-8')
+                        ';--school-accent-soft:color-mix(in srgb,var(--accent) 12%,var(--surface))')
+        elif relativ != 'print-plates.css':
+            content += ';--section:#f3edd6;--pale:#f8f3e4;--ink:#121611;--line:#d8d3c0'
+        return self.svar(status, (content + '}\n').encode('utf-8'), 'text/css; charset=utf-8')
 
     def lokal(self):
         peer = ipaddress.ip_address(self.client_address[0])

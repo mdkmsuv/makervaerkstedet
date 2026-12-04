@@ -79,9 +79,10 @@
   addEventListener('pageshow', event => { if (event.persisted) void loadPalette(); });
   void loadPalette();
   links().then(() => {
-    if (location.hash === '#administration' && document.activeElement === document.body) {
-      const admin = node('maker-admin-card');
-      (admin.hasAttribute('href') ? admin : node('maker-home-title')).focus({preventScroll:true});
+    const cardId = {'#administration': 'maker-admin-card', '#printplade': 'maker-plates-card'}[location.hash];
+    const card = cardId && node(cardId);
+    if (card && document.activeElement === document.body) {
+      (card.hasAttribute('href') ? card : node('maker-home-title')).focus({preventScroll:true});
     }
   });
   show();

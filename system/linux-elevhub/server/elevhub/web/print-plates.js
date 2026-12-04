@@ -10,7 +10,7 @@ const labels = {
 };
 const fromStation = /^#forside=(\d{2,5})$/.exec(location.hash);
 if (fromStation && Number(fromStation[1]) <= 65535) {
-  byId('back').href = 'http://127.0.0.1:' + fromStation[1] + '/makervaerkstedet.html';
+  byId('back').href = 'http://127.0.0.1:' + fromStation[1] + '/makervaerkstedet.html#printplade';
   byId('back').hidden = false;
 }
 let busy = false;

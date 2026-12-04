@@ -609,7 +609,7 @@ await page.screenshot({path:path.join(out,'profile-preview.png'),fullPage:true})
   await page.waitForFunction(()=>document.activeElement?.id==='maker-admin-card',null,{timeout:3000});
   const laserStation=page.getByRole('link',{name:/Laserstation/});
   await laserStation.press('Enter');await page.getByText('Laserkø',{exact:true}).waitFor();
-  await page.getByRole('button',{name:/Tilbage til forsiden/}).press('Enter');
+  await page.getByRole('button',{name:/Til lasercomputerens startside/}).press('Enter');
   assert.equal(await laserStation.evaluate(el=>document.activeElement===el),true);
   assert.deepEqual(stationErrors,[]);
   results.flows.push('laser computer launcher to real teacher login, same panel for 3D-print and computers, return to local Laserstation');
