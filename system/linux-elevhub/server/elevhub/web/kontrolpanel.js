@@ -102,6 +102,11 @@
     $('menu-toggle').setAttribute('aria-expanded',String(mobileMenuOpen));
     $('nav').hidden=!showNavigation||(mobile&&!mobileMenuOpen);
   }
+  function setHelp(open) {
+    $('help').hidden=!open;
+    $('help-toggle').setAttribute('aria-expanded',String(open));
+    if(open)$('help-title').focus();
+  }
   function view(moveFocus = false) {
     const hash = location.hash.slice(1);
     // Keep bookmarks from when updates lived under Teknik.
@@ -147,6 +152,9 @@
   function signedIn(on) {
     const leavingLogin = on && $('login').contains(document.activeElement);
     active = on; generation++; clearTimeout(timer); if (!on) {window.UpdateAdmin.stop(); window.AppAdmin.stop(); window.SchoolProfile.stop();}
+    $('help-login-tip').hidden=on;
+    $('help-tasks').hidden=!on;
+    setHelp(false);
     if (!on) {
       clearPrinterTools();
       window.WaitingPrintQueue?.reset();
@@ -642,7 +650,17 @@
   window.addEventListener('pageshow',event=>{
     if (event.persisted) view();
   });
-  $('help-toggle').addEventListener('click',()=>{ $('help').hidden=!$('help').hidden; $('help-toggle').setAttribute('aria-expanded',String(!$('help').hidden)); });
+  $('help-toggle').addEventListener('click',()=>setHelp($('help').hidden));
+  $('help').addEventListener('keydown',event=>{
+    if(event.key!=='Escape')return;
+    event.preventDefault();setHelp(false);$('help-toggle').focus();
+  });
+  $('help').addEventListener('click',event=>{
+    const link=event.target.closest('a[href^="#"]');
+    if(!link||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    setHelp(false);
+    if(link.hash===location.hash){event.preventDefault();view(true);}
+  });
   document.querySelector('.skip').addEventListener('click', event => {
     event.preventDefault();
     $('main').focus();
@@ -675,6 +693,7 @@
   });
   window.addEventListener('hashchange',event=>{
     mobileMenuOpen=false;syncMenu();
+    if(!$('help').hidden)setHelp(false);
     const previous=returnLinks.get(location.hash);
     const returning=previous && new URL(event.oldURL).hash===previous.to;
     view(!returning);

@@ -56,7 +56,10 @@ async function main() {
     if (process.env.MKV_BROWSER_REPORT) {
       fs.mkdirSync(process.env.MKV_BROWSER_REPORT,{recursive:true});
       await page.screenshot({path:path.join(process.env.MKV_BROWSER_REPORT,'lasercomputer-mobil.png'),fullPage:true});
-      await page.setViewportSize({width:1366,height:900});
+    }
+    await page.setViewportSize({width:1366,height:900});
+    assert.equal(await page.evaluate(()=>document.body.getBoundingClientRect().height>=innerHeight),true);
+    if (process.env.MKV_BROWSER_REPORT) {
       await page.screenshot({path:path.join(process.env.MKV_BROWSER_REPORT,'lasercomputer-desktop.png'),fullPage:true});
     }
     const plates = page.getByRole('link',{name:/Ryd printplade/});

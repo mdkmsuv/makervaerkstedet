@@ -11,6 +11,8 @@
   color:var(--maker-ink);
   font-family:Metrophobic,Helvetica,Arial,sans-serif;
   min-width:0;
+  min-height:100vh;
+  min-height:100dvh;
 }
 .maker-body [hidden] {display:none!important}
 .maker-header {

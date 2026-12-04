@@ -29,10 +29,15 @@
 </nav>
 <main id="main" tabindex="-1">
 <p id="status" class="small muted" role="status" aria-live="polite">Kontrollerer login …</p><p id="error" class="error" role="alert"></p>
-<section id="help" class="help" hidden aria-labelledby="help-title"><h2 id="help-title">Sådan bruger du lærerpanelet</h2><ol>
-<li><b>Opdatér værkstedet</b><span>Vælg Opdateringer og indstillinger. Her kan du vælge, hvad du vil opdatere.</span></li>
-<li><b>Styr adgangen i timen</b><span>Åbn Elevernes adgang for at vælge de værksteder, eleverne må bruge.</span></li>
-<li><b>Følg printopgaver</b><span>Åbn 3D-printere for at følge printkøen, se bekræftelser og administrere printerne.</span></li></ol></section>
+<section id="help" class="help" hidden aria-labelledby="help-title">
+  <h2 id="help-title" tabindex="-1">Hjælp til lærerpanelet</h2>
+  <p id="help-login-tip">Brug værkstedets lærerkode. Spørg skolens IT-ansvarlige, hvis du mangler koden.</p>
+  <ul id="help-tasks" hidden>
+    <li><a href="#apps">Styr elevernes adgang</a><p>Åbn eller luk værksteder og internet. Sæt skærme på pause.</p></li>
+    <li><a href="#printopgaver">Se printopgaver</a><p>Se ventende print og printere, der skal ses til.</p></li>
+    <li><a href="#vedligehold">Find en opdatering</a><p>Vælg, om du vil opdatere computere, apps eller server og køer.</p></li>
+  </ul>
+</section>
 <section id="login" class="panel login-panel" hidden aria-labelledby="login-title"><h1 id="login-title">Log ind på lærerpanelet</h1><form id="login-form"><input class="sr-only" type="text" name="username" autocomplete="username" value="Lærer" readonly tabindex="-1" aria-hidden="true"><label for="password">Lærerkode</label><input id="password" type="password" autocomplete="current-password" required maxlength="1024"><button id="login-submit" class="btn primary" type="submit">Log ind</button></form></section>
 <section id="setup" class="panel login-panel" hidden><h1>Vælg lærerkode</h1><form id="setup-form"><label for="setup-code">Lærerkode</label><input id="setup-code" type="password" autocomplete="new-password" required><label for="setup-confirm">Gentag lærerkode</label><input id="setup-confirm" type="password" autocomplete="new-password" required><button class="btn primary" type="submit">Gem lærerkode</button></form></section>
 <div id="panel" hidden>
