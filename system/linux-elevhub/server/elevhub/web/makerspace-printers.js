@@ -3,6 +3,7 @@ window.MakerspacePrinters = (() => {
 
   function mount(root, onAuthFailure = () => { window.location.href = '/kontrolpanel'; }) {
     const $ = id => root.querySelector('#' + id);
+    const form = $('printer-form'), technical = $('printer-technical');
     let generation = 0, busy = false, active = true, available = false;
     let pending = null, editVersion = null, editorOpener = null;
     let cards = [];
@@ -252,14 +253,17 @@ window.MakerspacePrinters = (() => {
     }
     function showEditor(title, opener = null) {
       editorOpener = opener;
+      const adding = !opener;
       $('printer-editor-title').textContent = title;
-      $('printer-add-hint').hidden = Boolean(opener);
-      $('printer-form').hidden = false;
+      $('printer-add-hint').hidden = !adding;
+      $('printer-access-code').required = adding;
+      $('printer-access-hint').textContent = adding ? 'Find LAN-adgangskoden på printeren.' : 'Lad feltet stå tomt for at beholde koden.';
+      technical.open = adding;
+      form.hidden = false;
       $('printer-add').hidden = true;
       $('printer-name').focus();
     }
     function closeEditor(returnToOpener = true) {
-      const form = $('printer-form');
       if (form.hidden) return;
       const restoreFocus = returnToOpener && (document.activeElement === document.body || form.contains?.(document.activeElement));
       form.hidden = true;
@@ -328,7 +332,8 @@ window.MakerspacePrinters = (() => {
         }
       } finally { busy = false; controls(); }
     }
-    $('printer-form').addEventListener('submit', event => {
+    form.addEventListener('invalid', event => { if (technical.contains(event.target)) technical.open = true; }, true);
+    form.addEventListener('submit', event => {
       event.preventDefault();
       if (!active || busy) return;
       if (pending) { message('Afklar først den sidste printerændring.'); return; }

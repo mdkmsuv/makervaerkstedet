@@ -78,7 +78,28 @@
       <p id="printer-status" class="forbindelse" role="status"></p><p id="printer-error" class="fejl" role="alert"></p>
       <p id="printer-feedback" role="status" tabindex="-1"></p>
       <button id="printer-retry" class="sekundaer" type="button" hidden>Afklar sidste printerændring</button>
-      <form id="printer-form" class="editor-form" hidden aria-labelledby="printer-editor-title"><h3 id="printer-editor-title" class="editor-title">Ny printer</h3><p id="printer-add-hint" class="editor-title" hidden>Nye printere starter deaktiveret i printkøen. Kontrollér forbindelsen, før du aktiverer printeren.</p><input id="printer-id" type="hidden"><label>Navn<input id="printer-name" required maxlength="50"></label><label>Placering<input id="printer-location" maxlength="80"></label><label>Model<select id="printer-model" required></select></label><label>Lokal IPv4-adresse<input id="printer-host" required maxlength="15" placeholder="192.0.2.50"></label><label>Serienummer<input id="printer-serial" required maxlength="30"></label><label>LAN-adgangskode · tom ved uændret kode<input id="printer-access-code" type="password" maxlength="100" autocomplete="new-password"></label><label>Pladetype<select id="printer-bed-type" required></select></label><label class="check"><input id="printer-enabled" type="checkbox"> Aktiv i printkøen</label><div class="form-actions"><button id="printer-save" class="primaer" type="submit" disabled>Gem printer</button><button id="printer-cancel" class="sekundaer" type="button">Annuller</button></div></form>
+      <form id="printer-form" class="editor-form" hidden aria-labelledby="printer-editor-title">
+        <h3 id="printer-editor-title" class="editor-title">Ny printer</h3>
+        <p id="printer-add-hint" class="editor-title" hidden>Nye printere starter deaktiveret i printkøen. Kontrollér forbindelsen, før du aktiverer printeren.</p>
+        <input id="printer-id" type="hidden">
+        <label>Navn<input id="printer-name" required maxlength="50"></label>
+        <label>Placering<input id="printer-location" maxlength="80"></label>
+        <label class="check printer-queue-choice"><input id="printer-enabled" type="checkbox"> Brug denne printer i printkøen</label>
+        <details id="printer-technical">
+          <summary>Forbindelse og pladetype</summary>
+          <div class="printer-technical-fields">
+            <label>Model<select id="printer-model" required></select></label>
+            <label>Pladetype<select id="printer-bed-type" required></select></label>
+            <label>Printerens IP-adresse<input id="printer-host" required maxlength="15" placeholder="192.0.2.50"></label>
+            <label>Serienummer<input id="printer-serial" required maxlength="30"></label>
+            <div class="printer-code-field">
+              <label>Printerens LAN-adgangskode<input id="printer-access-code" type="password" maxlength="100" autocomplete="new-password" aria-describedby="printer-access-hint"></label>
+              <p id="printer-access-hint" class="small-note"></p>
+            </div>
+          </div>
+        </details>
+        <div class="form-actions"><button id="printer-save" class="primaer" type="submit" disabled>Gem printer</button><button id="printer-cancel" class="sekundaer" type="button">Annuller</button></div>
+      </form>
       <div id="printer-list-filters" class="list-filters printer-list-filters" hidden>
         <div class="field"><label for="printer-search">Find printer</label><input id="printer-search" type="search" autocomplete="off"></div>
         <div class="field"><label for="printer-queue-filter">Brug i printkøen</label><select id="printer-queue-filter"><option value="all">Alle printere</option><option value="active">Aktiverede printere</option><option value="inactive">Deaktiverede printere</option></select></div>

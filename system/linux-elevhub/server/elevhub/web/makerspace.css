@@ -32,6 +32,10 @@ main{max-width:1240px;margin:0 auto;padding:8px 32px 56px}.intro{padding:36px 0 
 .machine-page .list-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
 .machine-page .item{min-width:0;overflow-wrap:anywhere}
 .machine-page .editor-form fieldset{min-width:0}
+#printer-form :is(#printer-technical,.printer-queue-choice,.printer-code-field){grid-column:1/-1}
+#printer-technical summary{min-height:44px;padding:.45rem 0}
+.printer-technical-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.75rem;min-width:0}
+#printer-access-hint{margin-block-start:.4rem}
 .fejl:empty{display:none}
 @media (max-width:520px){
   .machine-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}

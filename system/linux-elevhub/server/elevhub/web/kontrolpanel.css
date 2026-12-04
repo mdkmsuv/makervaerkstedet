@@ -364,9 +364,21 @@ footer{font-size:.82rem;color:var(--muted);padding-top:8px}
 [data-printer-tool] .section-heading { display: grid; gap: .75rem; margin-block: .75rem; }
 [data-printer-tool] .editor-form { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .75rem; padding: 1rem; margin-block: 1rem; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
 [data-printer-tool] .editor-form label { display: grid; gap: .3rem; align-content: start; min-width: 0; }
-[data-printer-tool] .editor-form :is(input:not([type="checkbox"]),select) { width: 100%; min-width: 0; min-height: 44px; }
+[data-printer-tool] .editor-form :is(input:not([type="checkbox"]),select) {
+  width:100%; min-width:0; min-height:44px; padding:7px 10px;
+  border:1px solid color-mix(in srgb,var(--muted) 70%,var(--surface));
+  border-radius:var(--r); background:var(--surface); color:var(--ink);
+}
 [data-printer-tool] .editor-form .check { display: flex; align-items: center; gap: .5rem; }
 [data-printer-tool] :is(.editor-title,.form-actions) { grid-column: 1 / -1; }
+[data-printer-tool] #printer-form .form-actions .btn { padding-inline:12px; }
+[data-printer-tool] :is(#printer-technical,.printer-queue-choice,.printer-code-field) { grid-column:1/-1; }
+[data-printer-tool] #printer-technical summary { padding:.45rem 0; min-height:44px; }
+[data-printer-tool] .printer-technical-fields {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.75rem; min-width:0;
+}
+[data-printer-tool] #printer-access-hint { margin-block-start:.4rem; color:var(--muted); }
+[data-printer-tool] #printer-enabled { width:20px; height:20px; accent-color:var(--accent); }
 [data-printer-tool] .list-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: .75rem; margin-block-start: .75rem; }
 [data-printer-tool] :is(.item,.printer-certificate-operations) { display: grid; justify-items: start; align-content: start; gap: .5rem; min-width: 0; overflow-wrap: anywhere; padding: .9rem; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
 [data-printer-tool] :is(h3,p) { margin: 0; }
