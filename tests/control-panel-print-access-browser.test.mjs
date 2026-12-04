@@ -21,6 +21,7 @@ test('the control panel opens only the requested print access and handles a fail
     const id = 'a'.repeat(32);
     const ipv6 = '2001:db8:1111:2222:3333:4444:5555:6666';
     let overviewAvailable = true;
+    let needsReview = true;
     let blocked = [
       {id, computer: '192.0.2.2', blocked_until: until},
       {id: 'b'.repeat(32), computer: ipv6, blocked_until: until}
@@ -40,9 +41,10 @@ test('the control panel opens only the requested print access and handles a fail
           sources: {printers: 'ok'},
           print_review_url: 'https://print.example.test:8781/laerer',
           inventory: [
-            {adapter: 'bambu', source_id: 'orange', name: 'Orange printer', status: 'attention', observed_at},
-            {adapter: 'bambu', source_id: 'white', name: 'Hvid printer', status: 'bed', observed_at},
-            {adapter: 'bambu', source_id: 'green', name: 'Grøn printer', status: 'preparing', observed_at}
+            {adapter: 'bambu', source_id: 'orange', name: 'Orange printer', status: needsReview ? 'attention' : 'ready', observed_at},
+            {adapter: 'bambu', source_id: 'white', name: 'Hvid printer', status: needsReview ? 'bed' : 'ready', observed_at},
+            {adapter: 'bambu', source_id: 'green', name: 'Grøn printer', status: 'preparing', observed_at},
+            {adapter: 'bambu', source_id: 'old', name: 'Gammel observation', status: 'attention', observed_at: observed_at - 3600}
           ]
         });
       }
@@ -62,7 +64,15 @@ test('the control panel opens only the requested print access and handles a fail
       }
     });
 
-    await page.goto(base + '/kontrolpanel#printere');
+    await page.goto(base + '/kontrolpanel#printopgaver');
+    const alert = page.getByRole('region', {name:'Printere der skal ses til'});
+    await alert.getByText('Orange printer', {exact:true}).waitFor({timeout:3000});
+    assert.equal(await alert.getByText('Hvid printer', {exact:true}).isVisible(), true);
+    assert.equal(await alert.getByText('Gammel observation', {exact:true}).count(), 0);
+    assert.deepEqual((await new AxeBuilder({page}).include('#print-review-notice').analyze()).violations.map(v => v.id), []);
+    const reviewLink = alert.getByRole('link', {name:'Se printerstatus',exact:true});
+    await reviewLink.press('Enter');
+    await page.waitForFunction(()=>document.activeElement?.id==='printer-status-heading');
     const printerStatus = page.locator('#printer-summary');
     await printerStatus.getByText('Orange printer', {exact: true}).waitFor();
     assert.equal(await printerStatus.getByRole('link', {name: 'Kontrollér printeren Orange printer'}).getAttribute('href', {timeout: 1500}),
@@ -70,6 +80,13 @@ test('the control panel opens only the requested print access and handles a fail
     assert.equal(await printerStatus.getByRole('link', {name: 'Kontrollér printeren Hvid printer'}).getAttribute('href'),
       'https://print.example.test:8781/laerer#printer-white');
     assert.equal(await printerStatus.getByRole('link', {name: 'Kontrollér printeren Grøn printer'}).count(), 0);
+    assert.equal(await printerStatus.getByRole('link', {name: 'Kontrollér printeren Gammel observation'}).count(), 0);
+    await page.goBack();
+    await page.waitForFunction(()=>document.activeElement?.id==='print-review-notice-link');
+    needsReview = false;
+    await page.getByRole('button',{name:'Hent printstatus',exact:true}).click();
+    await alert.waitFor({state:'hidden',timeout:5000});
+    await page.getByRole('link',{name:'Status og adgang',exact:true}).press('Enter');
     const section = page.getByRole('region', {name: 'Printadgang', exact: true});
     const button = section.getByRole('button', {name: 'Ophæv blokering for Værksted 02'});
     await button.waitFor();
@@ -155,7 +172,7 @@ test('the control panel opens the protected print queue even when printer status
     await page.waitForURL(/#printopgaver$/,{timeout:5000});
     const printerNavigation=page.getByRole('navigation',{name:'Printeropgaver'});
     await printerNavigation.getByRole('link',{name:'Status og adgang',exact:true}).press('Enter');
-    assert.equal(await page.getByRole('region',{name:'Printadgang',exact:true}).isVisible(),true);
+    await page.getByRole('region',{name:'Printadgang',exact:true}).waitFor();
     await page.getByText('Printerstatus kunne ikke hentes.', {exact: false}).waitFor();
     await printerNavigation.getByRole('link', {name: 'Printopgaver', exact: true}).press('Enter');
     const queueLink = page.getByRole('link', {name: 'Åbn køen i Printværkstedet', exact:true});

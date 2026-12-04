@@ -214,6 +214,14 @@
   </div>
   <section class="panel" data-printer-page="printopgaver" aria-labelledby="print-jobs-heading" hidden>
     <div class="panel-head"><h2 id="print-jobs-heading" tabindex="-1">Printopgaver</h2><button id="print-jobs-refresh" class="btn" type="button">Hent printstatus</button></div>
+    <section id="print-review-notice" class="print-review-notice" aria-labelledby="print-review-notice-title" hidden>
+      <div>
+        <h3 id="print-review-notice-title">Printere der skal ses til</h3>
+        <ul id="print-review-notice-list" aria-live="polite"></ul>
+        <p id="print-review-notice-more" hidden></p>
+      </div>
+      <a id="print-review-notice-link" class="btn" href="#printere">Se printerstatus</a>
+    </section>
     <section id="waiting-print-panel" aria-labelledby="waiting-print-heading">
       <h3 id="waiting-print-heading" tabindex="-1">Indsendte print i kø</h3>
       <p id="waiting-print-status" class="muted" role="status"></p>

@@ -10,7 +10,7 @@
   let mobileMenuOpen=false;
   const compactMenu=matchMedia('(max-width: 820px)');
   let pause=null, pauseSaving=false, pauseStale=false, pauseTarget=null, pauseRevision=0;
-  let accessRevision = 0, opening = false;
+  let accessRevision = 0, opening = false, printerReadSequence = 0;
   const printerTools = {
     printeropsaetning: {fragment:'makerspace-printer-setup', title:'printers-title', content:'printer-form',
       label:'printeropsætningen', view:window.MakerspacePrinters},
@@ -87,7 +87,8 @@
     button.disabled=true;
     try {
       const tool=mountedPrinterTools.get('printopgaver');
-      await Promise.all([window.WaitingPrintQueue?.refresh(), tool?.api?.refresh() ?? loadPrinterTool('printopgaver')]);
+      await Promise.all([window.WaitingPrintQueue?.refresh(), refreshPrinters(generation),
+        tool?.api?.refresh() ?? loadPrinterTool('printopgaver')]);
     } finally {
       button.disabled=false;
       if (active&&hadFocus&&document.activeElement===document.body&&button.getClientRects().length) button.focus({preventScroll:true});
@@ -137,8 +138,7 @@
     if (active && moveFocus && hash !== 'main') {
       const current = views.find(node => !node.hidden);
       const heading = direct ? $(direct.heading)
-        : Object.hasOwn(printerTools,route) ? printerPage.querySelector('h2')
-          : computerPage?.querySelector('h2') || current.querySelector('h1,h2');
+        : printerPage?.querySelector('h2') || computerPage?.querySelector('h2') || current.querySelector('h1,h2');
       if (heading) { heading.tabIndex = -1; heading.focus(); }
     }
     if (active&&route==='printopgaver') void window.WaitingPrintQueue?.refresh();
@@ -163,6 +163,7 @@
       renderTegnprint(null);
       $('tegnprint-error').textContent='';
       renderPrintQueueLink(null, 'Henter link til printkøen …');
+      renderPrinterReviewNotice([]);
       computers=null; computerAppNames.clear();
       $('computer-search').value=''; $('computer-connection').value='all';
       renderComputers();
@@ -413,6 +414,21 @@
       }
     }
   }
+  function renderPrinterReviewNotice(checks) {
+    const notice=$('print-review-notice'), list=$('print-review-notice-list'), more=$('print-review-notice-more');
+    if (!checks.length && notice.contains(document.activeElement)) $('print-jobs-heading').focus();
+    notice.hidden=!checks.length;
+    const visible=checks.slice(0,3).map(({printer,label})=>{
+      const item=el('li',''), name=el('strong',printer.name || 'Printer');
+      item.append(name, ' · '+label);
+      return item;
+    });
+    if (JSON.stringify(visible.map(item=>item.textContent))!==JSON.stringify([...list.children].map(item=>item.textContent))) {
+      list.replaceChildren(...visible);
+    }
+    more.hidden=checks.length<=visible.length;
+    if (!more.hidden) more.textContent=`Se alle ${checks.length} under Printerstatus.`;
+  }
   function renderPrinters(data) {
     const summary=$('printer-summary');
     const focused=summary.querySelector('a:focus')?.href;
@@ -428,21 +444,28 @@
     };
     summary.replaceChildren();
     if (data?.sources?.printers !== 'ok' || !Array.isArray(data.inventory)) {
+      renderPrinterReviewNotice([]);
       $('printer-count').textContent=''; summary.append(el('p','Printerstatus kunne ikke hentes. Vælg Printeropsætning for at kontrollere forbindelsen.','small muted')); restoreFocus(); return;
     }
-    const rows=data.inventory.filter(p=>p.adapter==='bambu' || p.kind==='3d_print');
+    const names={ready:'Klar',bed:'Pladen skal kontrolleres',printing:'Printer',preparing:'Klargør',attention:'Kræver kontrol',disabled:'Deaktiveret',offline:'Uden forbindelse',unknown:'Ukendt'};
+    const now=Date.now();
+    const rows=data.inventory.filter(p=>p.adapter==='bambu' || p.kind==='3d_print').map(printer=>{
+      const when=typeof printer.observed_at==='number' ? printer.observed_at*1000 : Date.parse(printer.observed_at);
+      const age=now-when, fresh=Number.isFinite(when) && age>=-60000 && age<=120000;
+      const label=Object.hasOwn(names,printer.status) ? names[printer.status] : 'Ukendt';
+      return {printer,when,fresh,needsReview:fresh && ['attention','bed'].includes(printer.status),
+        label:fresh ? label : 'Status ukendt eller forældet'};
+    });
+    renderPrinterReviewNotice(rows.filter(row=>row.needsReview));
     $('printer-count').textContent=rows.length ? (rows.length===1?'1 printer':rows.length+' printere') : '';
     if (!rows.length) { summary.append(el('p','Ingen printere er registreret.','small muted')); restoreFocus(); return; }
-    const names={ready:'Klar',bed:'Pladen skal kontrolleres',printing:'Printer',preparing:'Klargør',attention:'Kræver kontrol',disabled:'Deaktiveret',offline:'Offline',unknown:'Ukendt'};
-    for (const p of rows) {
-      const when=typeof p.observed_at==='number' ? p.observed_at*1000 : Date.parse(p.observed_at);
-      const age=Date.now()-when, fresh=Number.isFinite(when) && age>=-60000 && age<=120000;
+    for (const {printer:p,when,fresh,label,needsReview} of rows) {
       const card=el('article','','printer-row'), text=el('div','');
       text.append(el('h3',p.name || 'Printer'));
-      text.append(el('p',fresh ? (names[p.status] || 'Ukendt') : 'Status ukendt eller forældet','small muted'));
+      text.append(el('p',label,needsReview?'small printer-status-urgent':'small muted'));
       if ((!fresh || p.status==='offline' || p.status==='unknown') && Number.isFinite(when)) text.append(el('p','Senest observeret '+new Date(when).toLocaleString('da-DK'),'small muted'));
       card.append(text);
-      if (fresh && ['attention','bed'].includes(p.status)) {
+      if (needsReview) {
         if (data.print_review_url && p.source_id) {
           const review=el('a','Kontrollér printeren','btn printer-review');
           review.href=data.print_review_url+'#printer-'+encodeURIComponent(p.source_id);
@@ -470,9 +493,10 @@
     if (status.textContent !== notice) status.textContent = notice;
   }
   async function refreshPrinters(g) {
+    const read=++printerReadSequence;
     let data;
     try { data = await request('/api/makerspace/state'); } catch { data = null; }
-    if (!active || g !== generation) return;
+    if (!active || g !== generation || read !== printerReadSequence) return;
     renderPrintQueueLink(data?.print_review_url, data ? 'Printkøens adresse er ikke sat op. Kontakt den it-ansvarlige.'
       : 'Printværkstedets adresse kunne ikke hentes. Vælg Hent printstatus igen.');
     renderPrinters(data);
@@ -603,7 +627,7 @@
     $('main').focus();
   });
   $('panel').addEventListener('click',event=>{
-    const link=event.target.closest('[data-view=forside] a[href^="#"], [data-view=vedligehold] a[href^="#"], #computer-enrollment-link, #app-go-computers, #app-go-bind');
+    const link=event.target.closest('[data-view=forside] a[href^="#"], [data-view=vedligehold] a[href^="#"], #computer-enrollment-link, #print-review-notice-link, #app-go-computers, #app-go-bind');
     if (link && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       returnLinks.set(location.hash,{to:link.hash,link});
     }
