@@ -56,7 +56,7 @@ class ManifestBuilderTests(unittest.TestCase):
     def build(self,package,**kwargs):
         kwargs.setdefault('approved_binary_sha256',self.binary_pins)
         return builder.build_manifest(self.source,'2026.10.20','Neutral release notes.',[package],self.output,**kwargs)
-    def server_archive(self,expected_client_release='2026.10.20',release_id='2026.10.20'):
+    def server_archive(self,expected_client_release='2026.10.20',release_id='2026.10.20',*,extra_file=None):
         credit=(builder.public_source.AUTHOR_CREDIT+"\n"+builder.public_source.CREDIT).encode()
         runtime={
             'runtime/python.exe':b'python executable fixture',
@@ -70,6 +70,9 @@ class ManifestBuilderTests(unittest.TestCase):
         role_files['hub']['hub/release.json']=json.dumps({
             'release_id':release_id,'expected_client_release':expected_client_release,
         }).encode()
+        if extra_file is not None:
+            role, name = extra_file
+            role_files[role][name] = b'# Fixture module\n'
         inventories={role:{name:hashlib.sha256(data).hexdigest() for name,data in files.items()}
                      for role,files in role_files.items()}
         candidate={'format':'makervaerkstedet-school-flat-update-v1','version':'2026.10.20',
@@ -140,6 +143,14 @@ class ManifestBuilderTests(unittest.TestCase):
         manifest=self.build(package)
         self.assertEqual(manifest['version'],'2026.10.20')
         self.assertEqual(manifest['packages'][0]['role'],'windows_server')
+
+    def test_server_archive_limits_queue_helpers_to_reviewed_hub_paths(self):
+        for role, name in (('hub', 'mkv2/control_plane/other.py'),
+                           ('print', 'mkv2/control_plane/maintenance.py')):
+            with self.subTest(role=role, name=name):
+                with self.assertRaisesRegex(ValueError, 'server_candidate_noncode_file'):
+                    self.build(self.server_archive(extra_file=(role, name)))
+                self.assertFalse(self.output.exists())
 
     def test_release_version_order_treats_missing_build_as_zero(self):
         self.assertEqual(builder._version_key('2026.10.20'),builder._version_key('2026.10.20.0'))

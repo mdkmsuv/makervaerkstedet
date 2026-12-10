@@ -15,8 +15,17 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+from repository import source_path
 from scripts import build_github_release as builder
 from scripts import build_update_manifest as verifier
+
+
+SERVER_BARRIER_FILES = (
+    'mkv2/__init__.py',
+    'mkv2/control_plane/__init__.py',
+    'mkv2/control_plane/maintenance.py',
+    'mkv2/control_plane/validation.py',
+)
 
 
 class GitHubReleasePlanTests(unittest.TestCase):
@@ -50,6 +59,10 @@ class GitHubReleasePlanTests(unittest.TestCase):
         self.write('third_party/boxes.py/boxes/__init__.py','# Fixture library\n')
         self.write('windows-elevhub/server/hub/konfiguration.windows.json','{}')
         self.write('scripts/school_server_update/update.py',(builder.ROOT/'scripts/school_server_update/update.py').read_text(encoding='utf-8'))
+        for name in SERVER_BARRIER_FILES:
+            fixture = self.source / name
+            fixture.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source_path(name, builder.ROOT), fixture)
         self.policy()
         self.manifest=self.root/'build-input-manifest.json'
 
@@ -121,6 +134,11 @@ class GitHubReleasePlanTests(unittest.TestCase):
         with zipfile.ZipFile(self.output/'server-update.zip') as archive:
             candidate=json.loads(archive.read('candidate/candidate.json'));self.assertEqual(candidate['version'],'2026.10.21')
             self.assertEqual(json.loads(archive.read('candidate/hub/hub/release.json'))['release_id'],'2026.10.21')
+            for name in SERVER_BARRIER_FILES:
+                with self.subTest(server_file=name):
+                    source = (self.source / name).read_bytes()
+                    self.assertEqual(archive.read('candidate/hub/' + name), source)
+                    self.assertEqual(candidate['files']['hub'][name], hashlib.sha256(source).hexdigest())
         with zipfile.ZipFile(self.output/'station-code.zip') as archive:
             self.assertEqual(json.loads(archive.read('manifest.json'))['release'],'2026.10.21')
         self.assertEqual(json.loads((self.source/'linux-elevhub/server/elevhub/release.json').read_text())['release_id'],'2026.10.13')

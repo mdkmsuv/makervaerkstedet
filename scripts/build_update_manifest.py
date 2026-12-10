@@ -24,6 +24,7 @@ sys.path[:0]=[str(ROOT),str(ROOT/"system")]
 from repository import source_path
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from scripts import public_source
+from scripts.school_server_update.update import BARRIER_MODULES
 _spec=importlib.util.spec_from_file_location('publisher_feed_contract',source_path('linux-elevhub/server/elevhub/release_feed.py', ROOT))
 feed=importlib.util.module_from_spec(_spec);_spec.loader.exec_module(feed)
 MARKER='update-package.json'
@@ -193,7 +194,8 @@ def verify_server_inventory(archive,files,version,allow_older_client_release=Fal
         if not required.issubset(inventory):raise ValueError('server_candidate_runtime_incomplete')
         for relative,want in inventory.items():
             member_name(relative)
-            if not relative.startswith(('app/','web/','hub/','server/','runtime/','third_party/')) and relative!='CREDITS.md':
+            queue_helper = role == 'hub' and relative in BARRIER_MODULES
+            if not relative.startswith(('app/','web/','hub/','server/','runtime/','third_party/')) and relative!='CREDITS.md' and not queue_helper:
                 raise ValueError('server_candidate_noncode_file')
             outer='candidate/'+role+'/'+relative;expected.add(outer)
             if not isinstance(want,str) or not re.fullmatch('[a-f0-9]{64}',want) or files.get(outer)!=want:
