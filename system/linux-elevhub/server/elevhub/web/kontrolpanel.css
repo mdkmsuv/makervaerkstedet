@@ -413,7 +413,7 @@ footer{font-size:.82rem;color:var(--muted);padding-top:8px}
 .printer-status-urgent { color:var(--warn); font-weight:700; }
 #waiting-print-panel { margin-block: .9rem 1.2rem; padding-block-end: 1.1rem; border-bottom: 1px solid var(--line); }
 #waiting-print-panel button, #print-queue-link, #print-jobs-refresh { min-height: 44px; white-space: normal; }
-#waiting-print-list h4 { overflow-wrap: anywhere; }
+#waiting-print-list h4, #failed-print-list h4, #waiting-print-feedback { overflow-wrap: anywhere; }
 #waiting-print-fallback > span { display: block; margin-block-start: .4rem; }
 #waiting-print-feedback:empty, #waiting-print-status:empty { margin: 0; }
 #binding-count:not(:empty) { margin-inline-start: .35em; }

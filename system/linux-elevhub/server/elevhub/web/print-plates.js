@@ -5,6 +5,7 @@ const labels = {
   waiting: 'Afventer en tom plade',
   clear: 'Pladen er frigivet',
   preparing: 'Klargør næste print',
+  starting: 'Afventer printstart',
   printing: 'Printeren arbejder',
   offline: 'Ingen forbindelse til printeren',
   blocked: 'Afventer kontrol i læreroversigten'

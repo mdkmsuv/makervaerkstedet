@@ -52,10 +52,20 @@ async function main(){
   const printerOrders=[];
   const printReceipts=new Map();let dropPrintReceipt=false;
   const queueRemovals=[];let queueRemoved=false;
+  const queueRetries=[];let queuedAgain=false;
   const waitingJob={id:'a'.repeat(32),filename:'Venter.stl',message:'Venter på en passende printer.'};
+  const failedJob={id:'b'.repeat(32),filename:'Klargøring.stl',message:'Bambu Studio hang under klargøringen.'};
   await page.route('**/api/makerspace/print-queue',async route=>{
-    if(route.request().method()==='GET')return route.fulfill({json:{jobs:queueRemoved?[]:[waitingJob]}});
-    queueRemovals.push(route.request().postDataJSON());
+    if(route.request().method()==='GET')return route.fulfill({json:{
+      jobs:[...(queueRemoved?[]:[waitingJob]),...(queuedAgain?[{...failedJob,id:'c'.repeat(32),message:''}]:[])],
+      failed:queuedAgain?[]:[failedJob]}});
+    const body=route.request().postDataJSON();
+    if(body.action==='retry'){
+      queueRetries.push(body);
+      if(!queuedAgain){queuedAgain=true;return route.abort();}
+      return route.fulfill({json:{id:failedJob.id,retry_id:'c'.repeat(32),status:'queued'}});
+    }
+    queueRemovals.push(body);
     if(!queueRemoved){queueRemoved=true;return route.abort();}
     return route.fulfill({json:{id:waitingJob.id,status:'cancelled'}});
   });
@@ -181,6 +191,22 @@ async function main(){
   await queueReceipt.waitFor();await removeWaiting.waitFor({state:'hidden'});
   assert.equal(await queueReceipt.evaluate(el=>document.activeElement===el),true);
   assert.deepEqual(queueRemovals,[{id:waitingJob.id,confirmed:true},{id:waitingJob.id,confirmed:true}]);
+  const failedPrints=printTasks.getByRole('region',{name:'Print, der kan prøves igen',exact:true});
+  const tryPrint=failedPrints.getByRole('button',{name:'Prøv igen – Klargøring.stl'});
+  await tryPrint.waitFor();
+  page.once('dialog',dialog=>dialog.dismiss());await tryPrint.press('Enter');
+  assert.deepEqual(queueRetries,[]);
+  page.once('dialog',dialog=>dialog.accept());await tryPrint.press('Enter');
+  const checkRetry=waitingPrints.getByRole('button',{name:'Tjek genforsøget'});
+  await checkRetry.waitFor();
+  assert.equal(await checkRetry.evaluate(el=>document.activeElement===el),true);
+  await checkRetry.press('Enter');
+  await failedPrints.waitFor({state:'hidden'});
+  const printReceipt=waitingPrints.getByText('Klargøring.stl er lagt i kø igen.',{exact:true});
+  await printReceipt.waitFor();
+  assert.equal(await printReceipt.evaluate(el=>document.activeElement===el),true);
+  assert.deepEqual(queueRetries,Array(2).fill({id:failedJob.id,confirmed:true,action:'retry'}));
+  await waitingPrints.getByRole('button',{name:'Fjern fra køen: Klargøring.stl',exact:true}).waitFor();
   await printTasks.getByText('Printkøen er åben.',{exact:false}).waitFor();
   await printTasks.getByRole('heading',{name:'Eksempel.3mf',exact:true}).waitFor();
   const taskRefresh=printTasks.getByRole('button',{name:'Hent printstatus',exact:true});

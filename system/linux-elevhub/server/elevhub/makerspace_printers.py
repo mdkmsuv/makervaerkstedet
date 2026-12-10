@@ -60,6 +60,8 @@ class PrinterAdministration:
         try:
             return self._request(body, resource='print-queue')
         except Conflict as error:
+            if body and body.get('action') == 'retry':
+                raise Conflict('Printet kan ikke prøves igen. Hent køstatus igen.') from error
             raise Conflict('Printet venter ikke længere i køen. Hent køstatus igen.') from error
 
     def _request(self, body=None, *, resource=None):

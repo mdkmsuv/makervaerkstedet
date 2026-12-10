@@ -10,6 +10,7 @@ _layout_sys.path[:0] = [str(_LAYOUT_ROOT), str(_LAYOUT_ROOT / 'system')]
 from repository import source_path, repo_root
 
 import json
+import subprocess
 from email.message import Message
 from pathlib import Path
 import sys
@@ -22,6 +23,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from app.core import Queue, SubmissionBlocked
+from app.job_diagnostics import save_diagnostic
 from app.printer_bridge import PrinterBridge
 from app.server import Handler, Server
 from scripts.smoke_slice import cube
@@ -219,6 +221,32 @@ class MakerspacePrinterIntegrationTests(unittest.TestCase):
         handle(handler, path, {"id": second["id"], "confirmed": True})
         self.assertEqual(handler.svar.call_args.args[0], 409)
         self.assertEqual(queue.get_job(second["id"])["status"], "workflow_wait")
+
+    def test_teacher_retries_a_slice_timeout_through_the_local_bridge(self):
+        printer_id, _, _ = self.setup_workflow_printer()
+        self.ready_printer(printer_id)
+        queue = self.app.queue
+        failed = queue.submit(cube(20), 'fejlet.stl', 'any', 'failed-slicing-bridge-test')
+        save_diagnostic(queue.folder, failed['id'], 'slicing', subprocess.TimeoutExpired('studio', 600))
+        queue.fail(failed['id'], 'Bambu Studio hang under klargøringen.')
+        path = '/api/makerspace/print-queue'
+        handler = Mock(command='POST', connection=object(), client_address=('127.0.0.1', 1234), headers=Message())
+        handler.server.makerspace = self.service
+        handler.logget_ind.return_value = False
+        request = {'id': failed['id'], 'confirmed': True, 'action': 'retry'}
+        handle(handler, path, request)
+        self.assertEqual(handler.svar.call_args.args[0], 401)
+        handler.logget_ind.return_value = True
+        handler.token.return_value = 'test-teacher'
+        handle(handler, path, {**request, 'confirmed': False})
+        self.assertEqual(handler.svar.call_args.args[0], 400)
+        handle(handler, path, request)
+        status, receipt = handler.svar.call_args.args
+        self.assertEqual(status, 200)
+        self.assertEqual(queue.get_job(receipt['retry_id'])['status'], 'queued')
+        handle(handler, path, request)
+        self.assertEqual(handler.svar.call_args.args, (200, receipt))
+        self.assertEqual(queue.waiting_prints()['failed'], [])
 
     def test_published_workflow_runs_through_teacher_steps(self):
         printer_id, workflow_id, printer_version = self.setup_workflow_printer()

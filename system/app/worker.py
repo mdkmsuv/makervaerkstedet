@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .job_diagnostics import save_diagnostic
 from .core import TRANSFER_ATTEMPT_LIMIT
-from .slicer import SliceCancelled
+from .slicer import SliceCancelled, SliceExitTimeout
 
 log = logging.getLogger(__name__)
 
@@ -134,7 +134,9 @@ class Worker:
             except Exception:
                 log.exception('Could not preserve preparation diagnostics for job %s', job['id'])
             message = str(error) if isinstance(error, ValueError) else 'Printstart er uafklaret. En voksen skal kontrollere printeren.' if uncertain else 'Printet kunne ikke klargøres eller overføres. En voksen skal kontrollere forbindelsen.'
-            if stage == 'slicing' and isinstance(error, subprocess.TimeoutExpired):
+            if stage == 'slicing' and isinstance(error, SliceExitTimeout):
+                message = 'Bambu Studio hang under klargøringen. Printet blev stoppet før afsendelse.'
+            elif stage == 'slicing' and isinstance(error, subprocess.TimeoutExpired):
                 message = 'Bambu Studio kunne ikke klargøre modellen inden for 10 minutter. Se fejlrapporten på lærersiden.'
             if stage == 'transfer' and isinstance(error, (OSError, EOFError, ftplib.Error)):
                 # FTPS and MQTT are separate connections. Only telemetry may

@@ -154,9 +154,10 @@ def handle(handler, path, body=None):
             reading = handler.command in ('GET', 'HEAD')
             service.require(actor, 'makerspace:read' if reading else 'jobs:write')
             if not reading:
-                fields(body, ('id', 'confirmed'))
+                retry = isinstance(body, dict) and body.get('action') == 'retry'
+                fields(body, ('id', 'confirmed', 'action') if retry else ('id', 'confirmed'))
                 if body['confirmed'] is not True or not isinstance(body['id'], str) or not re.fullmatch(r'[a-f0-9]{32}', body['id']):
-                    raise ValueError('Vælg et print i køen, og bekræft fjernelsen.')
+                    raise ValueError('Vælg et print og bekræft handlingen.')
             try:
                 result = service.printers.print_queue(None if reading else body)
             except OSError:

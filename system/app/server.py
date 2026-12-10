@@ -605,9 +605,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.app.queue.unblock_print_access(data['id'])
                 return self.send(200, {'blocked': self.app.queue.print_access_overview()['blocked']})
             if path == '/api/makerspace/printers/print-queue':
-                if (set(data) != {'id', 'confirmed'} or data['confirmed'] is not True
+                retry = set(data) == {'id', 'confirmed', 'action'} and data['action'] == 'retry'
+                if ((not retry and set(data) != {'id', 'confirmed'}) or data['confirmed'] is not True
                         or not isinstance(data['id'], str) or not re.fullmatch(r'[a-f0-9]{32}', data['id'])):
-                    raise ValueError('Bekræft, at printet skal fjernes fra køen.')
+                    raise ValueError('Vælg et print og bekræft handlingen.')
+                if retry:
+                    return self.send(200, self.app.queue.retry_failed_print(data['id']))
                 return self.send(200, self.app.queue.remove_waiting_print(data['id']))
             if path == '/api/makerspace/printers/plates':
                 if set(data) != {'id', 'token'} or not all(isinstance(value, str) for value in data.values()):

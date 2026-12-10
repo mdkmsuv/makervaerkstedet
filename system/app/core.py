@@ -18,6 +18,7 @@ from .stl import inspect_stl
 from .profiles import MODELS, QUALITIES
 from .queue_storage import cleanup_job_artifacts
 from .file_library import FileLibrary
+from .job_diagnostics import slice_timed_out
 from .submission_stage import write_upload, finish_upload, recover_uploads
 from .hardware_workflows import validate_binding
 from .printer_config import ConfigConflict
@@ -40,6 +41,7 @@ UPLOAD_INVENTORY_LIMIT = 10000
 TRANSFER_ATTEMPT_LIMIT = 3
 TERMINAL = frozenset(("done", "failed", "cancelled"))
 PLATE_STATION = 'station:plate'
+RETRY_PRINT_PREFIX = 'teacher-retry-'
 
 
 class SubmissionBlocked(ValueError):
@@ -634,6 +636,8 @@ class Queue:
             raise ValueError("Vælg Hurtig, Standard eller Smuk.")
         if not re.fullmatch(r"[a-zA-Z0-9-]{16,80}", request_id or ""):
             raise ValueError("Prøv at sende filen igen.")
+        if request_id.startswith(RETRY_PRINT_PREFIX) and source != 'teacher':
+            raise ValueError('Kun en lærer kan prøve et fejlet print igen.')
         if colour != "any" and normalize_colour(colour) != colour:
             raise ValueError("Vælg en farve fra listen.")
         colour = None if colour == "any" else colour
@@ -879,6 +883,8 @@ class Queue:
         if active and active['status'] != 'workflow_wait':
             if active['status'] == 'preparing' and self._physically_cleared(printer):
                 return 'preparing', None
+            if active['status'] == 'starting':
+                return 'starting', None
             return 'blocked', None
         workflow = self.db.execute("""SELECT * FROM jobs WHERE printer_id=? AND workflow IS NOT NULL
             AND workflow_complete=0 AND status IN ('done','failed','cancelled') LIMIT 1""",
@@ -996,7 +1002,30 @@ class Queue:
     def waiting_prints(self):
         with self.lock:
             rows = self.db.execute("SELECT id, filename, message FROM jobs WHERE status='queued' ORDER BY created,rowid LIMIT 100")
-            return {"jobs": [dict(row) for row in rows]}
+            jobs = [dict(row) for row in rows]
+            candidates = self.db.execute("""SELECT j.id, j.filename, j.message FROM jobs AS j
+                JOIN library_models AS m ON m.digest=j.digest
+                WHERE j.status='failed' AND j.workflow IS NULL AND j.transfer_attempts=0 AND j.isolated=0
+                  AND NOT EXISTS (SELECT 1 FROM jobs AS retry WHERE retry.request_id=? || j.id AND retry.source='teacher')
+                ORDER BY j.updated DESC, j.rowid DESC LIMIT 50""", (RETRY_PRINT_PREFIX,)).fetchall()
+            failed = [dict(row) for row in candidates if slice_timed_out(self.folder, row['id'])]
+            return {"jobs": jobs, "failed": failed}
+
+    def retry_failed_print(self, job_id):
+        request_id = RETRY_PRINT_PREFIX + job_id
+        with self.lock:
+            previous = self.db.execute("SELECT id FROM jobs WHERE request_id=? AND source='teacher'", (request_id,)).fetchone()
+            if previous:
+                return {'id': job_id, 'retry_id': previous['id'], 'status': 'queued'}
+            job = self.get_job(job_id)
+            if (job['status'] != 'failed' or job['workflow'] or job['transfer_attempts'] or job['isolated']
+                    or not slice_timed_out(self.folder, job_id)):
+                raise ConfigConflict('Printet kan ikke prøves igen her.')
+            model = self.library.get(job['digest'])
+            data = self.library.download(job['digest'])
+        accepted = self.submit(data, job['filename'], job['colour'] or 'any', request_id, job['quality'],
+                               source='teacher', library_generation=model['generation'])
+        return {'id': job_id, 'retry_id': accepted['id'], 'status': 'queued'}
 
     def remove_waiting_print(self, job_id):
         with self.lock:

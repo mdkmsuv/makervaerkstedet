@@ -259,6 +259,11 @@
       <p id="waiting-print-feedback" role="status" tabindex="-1"></p>
       <button id="waiting-print-retry" class="btn" type="button" hidden>Tjek fjernelsen</button>
       <div id="waiting-print-list"></div>
+      <section id="failed-print-panel" aria-labelledby="failed-print-heading" hidden>
+        <h4 id="failed-print-heading">Print, der kan prøves igen</h4>
+        <p class="small muted">Prøv igen med samme model, farve og kvalitet.</p>
+        <div id="failed-print-list"></div>
+      </section>
       <p id="waiting-print-fallback" hidden><a id="print-queue-link" class="btn" hidden>Åbn køen i Printværkstedet</a><span id="print-queue-link-status" class="small muted" role="status">Henter link til printkøen …</span></p>
     </section>
     <p data-tool-status role="status">Henter printopgaverne …</p>

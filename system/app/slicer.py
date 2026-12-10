@@ -13,6 +13,29 @@ class SliceCancelled(Exception):
     """The service stopped before a prepared file could be transferred."""
 
 
+class SliceExitTimeout(subprocess.TimeoutExpired):
+    """Studio wrote the archive but did not complete normally."""
+
+
+def export_stamp(output):
+    try:
+        stat = output.stat()
+        return stat.st_size, stat.st_mtime_ns
+    except OSError:
+        return None
+
+
+def export_complete(output):
+    try:
+        with zipfile.ZipFile(output) as archive:
+            names = archive.namelist()
+            plates = [name for name in names if name.startswith('Metadata/plate_') and name.endswith('.gcode')]
+            return (len(plates) == 1 and archive.getinfo(plates[0]).file_size >= 100
+                    and 'Metadata/slice_info.config' in names and 'Metadata/project_settings.config' in names)
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
 class Slicer:
     def __init__(self, executable, profiles_root, work):
         self.executable = Path(executable)
@@ -23,23 +46,34 @@ class Slicer:
     def cancel(self):
         self.stopping.set()
 
-    def _run(self, command, target, log, timeout=600):
+    def _run(self, command, target, log, timeout=600, *, output=None, exit_grace=45):
         if self.stopping.is_set():
             raise SliceCancelled('Lagskæring afbrudt ved lukning.')
         deadline = time.monotonic() + timeout
+        initial = stamp = export_stamp(output) if output is not None else None
+        stable_since = time.monotonic()
         with subprocess.Popen(command, cwd=target, stdout=log, stderr=subprocess.STDOUT,
                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
             try:
                 while True:
                     if self.stopping.is_set():
                         raise SliceCancelled('Lagskæring afbrudt ved lukning.')
-                    remaining = deadline - time.monotonic()
+                    now = time.monotonic()
+                    remaining = deadline - now
                     if remaining <= 0:
                         raise subprocess.TimeoutExpired(command, timeout)
                     try:
                         return process.wait(timeout=min(0.2, remaining))
                     except subprocess.TimeoutExpired:
-                        continue
+                        if output is None:
+                            continue
+                        latest = export_stamp(output)
+                        if latest != stamp:
+                            stamp, stable_since = latest, now
+                        elif stamp and stamp != initial and now - stable_since >= exit_grace:
+                            if export_complete(output) and process.poll() is None:
+                                raise SliceExitTimeout(command, exit_grace) from None
+                            stable_since = now
             finally:
                 if process.poll() is None:
                     process.kill()
@@ -55,7 +89,7 @@ class Slicer:
         if config['model'] == 'H2D':
             command[1:1] = ['--filament-map-mode', 'Manual', '--filament-map', str(config['extruder'] + 1), '--filament-volume-map', '0', '--nozzle-volume-type', 'Standard,Standard']
         with (target / "slicer.log").open("wb") as log:
-            returncode = self._run(command, target, log)
+            returncode = self._run(command, target, log, output=output)
         if returncode != 0 or not output.is_file():
             raise ValueError("Modellen kunne ikke klargøres. Bed en voksen kontrollere modellen og printprofilen.")
         self.complete_metadata(output, config)
