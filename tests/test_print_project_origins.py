@@ -1,11 +1,12 @@
 """Exact local iframe parent contract, without changing a live installation."""
+from contextlib import closing
+from http.client import HTTPConnection
 import json
 from pathlib import Path
 import tempfile
 import threading
 import unittest
 from types import SimpleNamespace
-from urllib.request import urlopen
 
 from app.server import Server, Handler, configured_project_origins, validate_project_origins, DEFAULT_PROJECT_ORIGINS
 
@@ -46,21 +47,48 @@ class PrintProjectOriginsTests(unittest.TestCase):
         data = tempfile.TemporaryDirectory()
         self.addCleanup(data.cleanup)
         server = Server(('127.0.0.1', 0), Handler, project_origins=origins)
-        server.app = SimpleNamespace(folder=Path(data.name))
+        server.app = SimpleNamespace(folder=Path(data.name) / 'print')
+        server.app.folder.mkdir()
+
+        def get(path, status, ancestor):
+            # Inspect the print server's own headers without following redirects.
+            with closing(HTTPConnection('127.0.0.1', server.server_port, timeout=3)) as connection:
+                connection.request('GET', path)
+                with connection.getresponse() as response:
+                    self.assertEqual(response.status, status, path)
+                    policies = response.headers.get_all('Content-Security-Policy', [])
+                    self.assertEqual(len(policies), 1, path)
+                    self.assertNotIn('8791', policies[0], path)
+                    directives = [part.split() for part in policies[0].split(';') if part.strip()]
+                    for name, source in (('frame-ancestors', ancestor), ('script-src', "'self'")):
+                        self.assertEqual([rule[1:] for rule in directives if rule[0].lower() == name],
+                                         [[source]], path)
+                    return response.headers, response.read()
+
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
-            base = f'http://127.0.0.1:{server.server_port}'
-            for path in ('/', '/project-import-config.js', '/project-import.js'):
-                with urlopen(base + path, timeout=3) as response:
-                    policy = response.headers['Content-Security-Policy']
-                    self.assertIn('frame-ancestors ' + origins[0] + ';', policy)
-                    self.assertIn("script-src 'self';", policy)
-                    self.assertNotIn('8791', policy)
-                    if path == '/project-import-config.js':
-                        self.assertIn(json.dumps(origins), response.read().decode())
-            with urlopen(base + '/laerer', timeout=3) as response:
-                self.assertIn("frame-ancestors 'none';", response.headers['Content-Security-Policy'])
+            _, page = get('/', 200, origins[0])
+            self.assertLess(page.index(b'/project-import-config.js'), page.index(b'/project-import.js'))
+            headers, config = get('/project-import-config.js', 200, origins[0])
+            self.assertEqual(headers.get_content_type(), 'text/javascript')
+            self.assertIn(b'ElevhubProjectOrigins', config)
+            self.assertIn(json.dumps(origins).encode(), config)
+            get('/project-import.js', 200, origins[0])
+
+            teacher_paths = ('/laerer', '/laerer/', '/laerer.html')
+            for path in teacher_paths:
+                with self.subTest(retired_path=path):
+                    headers, _ = get(path, 410, "'none'")
+                    self.assertNotIn('Location', headers)
+
+            (Path(data.name) / 'konfiguration.json').write_text(json.dumps({
+                'laerer_adresse': '127.0.0.1', 'elev_adresse': '192.0.2.10', 'laerer_port': 30202,
+            }), encoding='utf-8')
+            for path in teacher_paths:
+                with self.subTest(redirect_path=path):
+                    headers, _ = get(path, 302, "'none'")
+                    self.assertEqual(headers['Location'], 'https://127.0.0.1:30202/?vis=printopgaver')
         finally:
             server.shutdown()
             thread.join()

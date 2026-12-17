@@ -4,13 +4,13 @@ import sys as _layout_sys
 _LAYOUT_ROOT = next(p for p in _LayoutPath(__file__).resolve().parents if (p / 'REPOSITORY-LAYOUT.json').is_file())
 _layout_sys.path[:0] = [str(_LAYOUT_ROOT), str(_LAYOUT_ROOT / 'system')]
 from repository import source_path, repo_root
+from contextlib import closing
+from http.client import HTTPConnection
 import json
 from pathlib import Path
 import tempfile
 import threading
 import unittest
-from urllib.request import urlopen
-from urllib.error import HTTPError
 from unittest.mock import patch
 
 from app.laser_server import create_server
@@ -65,34 +65,63 @@ class LaserProjectOriginsTests(unittest.TestCase):
     def test_real_http_csp_config_and_script_order_teacher_never_embedded(self):
         with tempfile.TemporaryDirectory() as folder:
             origin = 'http://127.0.0.1:31234'
-            student = create_server(folder, port=0, project_origins=[origin])
-            teacher = create_server(folder, port=0, surface='teacher', inbox=student.inbox,
+            data = Path(folder) / 'laser'
+            student = create_server(data, port=0, project_origins=[origin])
+            teacher = create_server(data, port=0, surface='teacher', inbox=student.inbox,
                                     project_origins=[origin])
             teacher.frame_ancestors = origin  # even an old embedding override cannot expose teacher
+
+            def get(server, path, status):
+                # Check the queue server's own response, including errors and redirects.
+                with closing(HTTPConnection('127.0.0.1', server.server_port, timeout=3)) as connection:
+                    connection.request('GET', path)
+                    with connection.getresponse() as response:
+                        self.assertEqual(response.status, status, path)
+                        policy = response.headers['Content-Security-Policy']
+                        self.assertIsNotNone(policy, path)
+                        ancestors = [item.strip() for item in policy.split(';')
+                                     if item.strip().startswith('frame-ancestors ')]
+                        expected = origin if server is student else "'none'"
+                        self.assertEqual(ancestors, ['frame-ancestors ' + expected], path)
+                        self.assertNotIn('8791', policy, path)
+                        return response.headers, response.read()
+
             workers = []
             for server in (student, teacher):
                 thread = threading.Thread(target=server.serve_forever)
                 thread.start()
                 workers.append(thread)
             try:
-                base = f'http://127.0.0.1:{student.server_port}'
                 # The editor pages and their script order are covered on the
                 # installed-app gateway in test_installed_editor_pages.py.
-                for path in ('/', '/project-import-config.js'):
-                    with urlopen(base + path, timeout=3) as response:
-                        content = response.read().decode()
-                        self.assertIn('frame-ancestors ' + origin + ';', response.headers['Content-Security-Policy'])
-                        self.assertNotIn('8791', response.headers['Content-Security-Policy'])
-                        if path == '/project-import-config.js':
-                            self.assertIn(json.dumps([origin]), content)
-                teacher_base = f'http://127.0.0.1:{teacher.server_port}'
-                with urlopen(teacher_base + '/', timeout=3) as response:
-                    self.assertIn("frame-ancestors 'none';", response.headers['Content-Security-Policy'])
-                for path in ('/project-import-config.js', '/project-import.js', '/laservaerksted/laser-editor.js'):
-                    with self.subTest(teacher_path=path), self.assertRaises(HTTPError) as error:
-                        urlopen(teacher_base + path, timeout=3)
-                    self.assertEqual(error.exception.code, 404)
-                    error.exception.close()
+                get(student, '/api/laser/health', 200)
+                get(student, '/project-import.js', 200)
+                headers, script = get(student, '/project-import-config.js', 200)
+                self.assertEqual(headers.get_content_type(), 'text/javascript')
+                self.assertIn(b'ElevhubProjectOrigins', script)
+                self.assertIn(json.dumps([origin]).encode(), script)
+                for path in ('/', '/laser-teacher.html', '/laser.html', '/folie.html'):
+                    with self.subTest(student_path=path):
+                        get(student, path, 404)
+
+                get(teacher, '/api/laser/health', 200)
+                get(teacher, '/api/laser/jobs', 401)
+                for path in ('/project-import-config.js', '/project-import.js', '/laservaerksted/laser-editor.js',
+                             '/laser.html', '/folie.html', '/laser-teacher.js', '/laser-teacher.css'):
+                    with self.subTest(teacher_path=path):
+                        get(teacher, path, 404)
+                for path in ('/', '/laser-teacher.html'):
+                    with self.subTest(retired_path=path):
+                        headers, _ = get(teacher, path, 410)
+                        self.assertNotIn('Location', headers)
+
+                (Path(folder) / 'konfiguration.json').write_text(json.dumps({
+                    'laerer_adresse': '127.0.0.1', 'elev_adresse': '192.0.2.10', 'laerer_port': 31235,
+                }), encoding='utf-8')
+                for path in ('/', '/laser-teacher.html'):
+                    with self.subTest(redirect_path=path):
+                        headers, _ = get(teacher, path, 302)
+                        self.assertEqual(headers['Location'], 'https://127.0.0.1:31235/#laser')
             finally:
                 for server, worker in zip((student, teacher), workers):
                     server.shutdown()
