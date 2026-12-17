@@ -13,7 +13,7 @@ Prøv at sige »Lav et dyr, ingen har set før. Hvad kan du tegne på det, så j
 3. Vælg **Fyld** og tryk i midten. Ved en lille åbning kan to prikker vise, hvor barnet kan tegne den sidste streg.
 4. Vælg **Pynt**. **Se hvordan** viser en kort øvelse med øjne og mund. Tryk på de gule prikker og tegn langs stregerne, eller find selv på pynt. **Skjul hjælp** fjerner hjælpen. Under fri tegning kan barnet selv slå **Vis prikker** til, hvis der er plads til et ansigt. Drej figuren. Se den fra siden, og prøv **Lav** og **Høj**.
 5. Tryk på **Færdig**. Ved flere dele kan **Vis hvor** pege på mulige forbindelser. Barnet tegner selv broerne.
-6. På hjemmesiden vælger barnet **Hent STL** eller **Hent SVG** alt efter visningen. I skoleappen vælger barnet **Send til print**. Tryk på én farve for at se hele figuren i den. **Vælg for mig** overlader valget til printkøen. Først **Ja, send til print** afleverer figuren.
+6. I skoleappen vælger barnet **3D** eller **Se lag** for at sende figuren til print. Vælg **Træ** for at sende tegningen til laserkøen. Barnet kan gå tilbage og tegne videre, indtil afleveringen er bekræftet.
 
 ## Lærerens valg af Tegn efter
 
@@ -33,9 +33,13 @@ De to lag hjælper barnet med at forstå sin opbygning. Afstanden er kun synlig 
 
 ## Aflevering i Makerværkstedet
 
-Appen bruger samme lokale printkø som 3D-værkstedet. Den beder om de aktuelle farver via `GET /api/print/colours`. Hvis farverne mangler, kan barnet stadig vælge **Vælg for mig**. Filnavnet bygger på projektets titel. En bekræftet aflevering sender binær STL med én farve eller `any`, standardkvalitet og et fast afleverings-id via `POST /api/jobs`. Appen understøtter `print-job-v1` og kræver mindst core `2.1.0~20261118.1`.
+**3D og Se lag** bruger **Færdig → Send til print**. Tryk på én farve og bekræft med **Ja, send til print**. Appen henter de aktuelle farver via `GET /api/print/colours`. Hvis farverne mangler, kan barnet stadig vælge **Vælg for mig**. Filnavnet bygger på projektets titel. Afleveringen sender den samlede figur som binær STL med én farve eller `any`, standardkvalitet og et fast afleverings-id via `POST /api/jobs`.
 
-**Gemt i udbakken** betyder, at filen venter på forbindelse eller farve. **Din figur er modtaget** viser køens kvitteringsnummer. Ingen af beskederne siger, at figuren er printet. Hvis svaret mangler, bevarer appen det samme id og farvevalg ved genforsøg i det åbne projekt. Få en voksen til at tjekke køen, før en usikker aflevering gentages efter genåbning. Ved en afvist farve beder appen om et nyt valg. Ved elevskift rydder appen printvalg og kvittering.
+**Træ** bruger **Færdig → Send til laserkø**. Se tegningen, målene og navnet, og bekræft med **Ja, send til laserkø**. Yderkanter og huller skæres. Pynten graveres som streger. Klasse, elevnavn og projekttitel kommer fra det åbne projekt. Laserkøen modtager de første 60 tegn af titlen, tegningen som SVG i millimeter og et fast afleverings-id via `POST /api/laser/submit`. Læreren styrer det videre arbejde.
+
+Fra appversion 0.5.0 er både `print-job-v1` og `laser-submit-v1` med i appens manifest. Feltet `aflevering` bevarer `print-job` som primær kø. Den lokale gateway åbner de to ruter ud fra appens rettigheder. Uden laserrettigheden kan eleven hente SVG i Træ. Appen kræver mindst core `2.1.0~20261118.1`.
+
+**Gemt i udbakken** betyder, at filen venter på forbindelse eller farve. **Din figur er modtaget** og **Modtaget i laserkøen** viser køens kvitteringsnummer. Fysisk arbejde kræver stadig læreren. Hvis svaret mangler, genbruger appen id'et ved genforsøg af samme aflevering i det åbne projekt. Få en voksen til at tjekke køen, før en usikker aflevering gentages efter genåbning. Ved en afvist farve beder appen om et nyt valg. Ved elevskift rydder appen printvalg og begge kvitteringer.
 
 De seks guider og demonstrationen er adskilt fra elevens data. En guide kan hverken fyldes, gemmes som elevens værk eller hentes til print. En ny guide bevarer tegningen. **Flere** giver adgang til at trække en cirkel, firkant eller trekant ud, flytte en del eller sætte et hul på 6 mm. Fortryd og Gentag virker også med Ctrl+Z og Ctrl+Y. På tegnearket flytter piletasterne sigtekornet, Skift giver større trin, og Enter bruger værktøjet.
 
@@ -65,6 +69,7 @@ Kør derefter i produktroden. SDK-prøven bruger midlertidige syntetiske projekt
 
 ```sh
 python -B sdk/check_app.py --app 3d-indskoling
+python -B apps/3d-indskoling/tests/queues.py
 python -B sdk/preview.py --app 3d-indskoling
 ```
 
@@ -77,7 +82,7 @@ npm run build -- --website
 node tests/website.cjs
 ```
 
-Prøverne kontrollerer bl.a. fri tegning, pyntehjælp, lagvisning, eksport, genåbning, mobilvisning og elevskift. De sammenligner både projektdata og STL før og efter, at pynt er tegnet og visket helt ud. SDK-prøven simulerer også en afvist gemning. Webprøven opsnapper farve- og printkald lokalt og tester mistet svar, genforsøg, køkvittering, manglende farve og lukning. Se `docs/NY-APP-GUIDE.md` for separat apppakke, katalog og udgivelse. Udkastet er beregnet til lokal afprøvning.
+Prøverne kontrollerer bl.a. fri tegning, pyntehjælp, lagvisning, eksport, genåbning, mobilvisning og elevskift. De sammenligner både projektdata og STL før og efter, at pynt er tegnet og visket helt ud. SDK-prøven simulerer afvist gemning, mistet svar, genforsøg, køkvitteringer, manglende farve og lærerens lukning. `queues.py` kører selv en isoleret SDK-prøve med Playwright, midlertidige databaser, lokal laserindbakke og printkø uden maskindrivere. Den afprøver både direkte aflevering og videresendelse fra begge udbakker. Se `docs/NY-APP-GUIDE.md` for separat apppakke, katalog og udgivelse.
 
 ## Kreditering
 

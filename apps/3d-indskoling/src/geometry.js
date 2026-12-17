@@ -237,16 +237,23 @@ export function woodPaths(items) {
     return { cut, engrave };
   });
 }
-export function vector(items) {
+// The pupil's SVG download and the laser inbox use the same millimetre geometry.
+export function woodDrawing(items) {
   const { cut, engrave } = woodPaths(items),
     a = bounds(items);
-  const d = (loops) => svgD(loops.map((l) => l.map(([x, y]) => [rnd(x - a.l + 1), rnd(y - a.t + 1)])));
-  const lines = engrave.map((l) => 'M' + l.map(([x, y]) => [rnd(x - a.l + 1), rnd(y - a.t + 1)]).join('L'));
-  const w = rnd(a.w + 2),
-    h = rnd(a.h + 2);
+  const path = (loop) => 'M' + loop.map(([x, y]) => [rnd(x - a.l + 1), rnd(y - a.t + 1)]).join('L');
+  return {
+    edges: cut.map((loop) => path(loop) + 'Z'),
+    lines: engrave.map(path),
+    w: rnd(a.w + 2),
+    h: rnd(a.h + 2),
+  };
+}
+export function vector(items) {
+  const { edges, lines, w, h } = woodDrawing(items);
   return new Blob(
     [
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" fill="none" stroke-width="0.1"><title>Min figur</title>${lines.length ? `<path id="graver" stroke="#0000ff" d="${lines.join('')}"/>` : ''}<path id="skaer" stroke="#ff0000" fill-rule="evenodd" d="${d(cut)}"/></svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" fill="none" stroke-width="0.1"><title>Min figur</title>${lines.length ? `<path id="graver" stroke="#0000ff" d="${lines.join('')}"/>` : ''}<path id="skaer" stroke="#ff0000" fill-rule="evenodd" d="${edges.join('')}"/></svg>`,
     ],
     { type: 'image/svg+xml' },
   );

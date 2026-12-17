@@ -1,4 +1,5 @@
 import { printFlow } from './print.js';
+import { laserFlow } from './laser.js';
 import { decorationGuide, layerSample } from './decoration.js';
 import { startMark, lesson } from './lesson.js';
 import {
@@ -759,8 +760,11 @@ async function boot() {
     if (!e.target.closest('#pop,#tools')) $('pop').hidden = true;
   });
   const printing = import.meta.website ? null : printFlow(download);
+  const laser = import.meta.website ? null : laserFlow(dlg, modal);
   function load(v, example = false) {
+    laser?.reset();
     printing?.reset();
+    dlg.replaceChildren();
     guide = 0;
     showGuide = example && tracingAllowed;
     helpPynt = showGuide;
@@ -792,8 +796,11 @@ async function boot() {
       load(v, reset && firstReset);
       firstReset = false;
     },
-    prepare: printing?.prepare ?? (() => {}),
-    idle: () => !printing?.busy() && !drag && !editingHeight && Date.now() - changed > 850,
+    prepare: () => {
+      printing?.prepare();
+      laser?.prepare();
+    },
+    idle: () => !printing?.busy() && !laser?.busy() && !drag && !editingHeight && Date.now() - changed > 850,
   });
   function modal(title, html = '') {
     if (dlg.open) dlg.close();
@@ -952,12 +959,20 @@ async function boot() {
       get.id = 'download-figure';
       get.className = 'primary';
     } else {
-      const send = button(dlg, icon('printer') + 'Send til print', () => {
-        dlg.close();
-        const name = window.ElevhubProjectSession?.naming()?.title || adapter.name() || 'Min figur';
-        printing.open(doc, name, parts);
-      });
-      send.id = 'send-print';
+      let send;
+      if (wood) {
+        send = laser
+          ? button(dlg, icon('log') + 'Send til laserkø', () => laser.open(doc.items, parts))
+          : button(dlg, icon('download') + 'Hent SVG', () => exportFigure(true));
+        send.id = laser ? 'send-laser' : 'download-wood';
+      } else {
+        send = button(dlg, icon('printer') + 'Send til print', () => {
+          dlg.close();
+          const name = window.ElevhubProjectSession?.naming()?.title || adapter.name() || 'Min figur';
+          printing.open(doc, name, parts);
+        });
+        send.id = 'send-print';
+      }
       send.className = 'primary';
       option('folder', 'Gem min tegning', 'Gem på computeren', () => {
         dlg.close();

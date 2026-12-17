@@ -1144,15 +1144,48 @@ footer .ico {
   }
 }
 
-#send-print {
+#send-print,
+#send-laser,
+#download-wood {
   width: 100%;
   margin: 16px 0 12px;
   min-height: 54px;
   font-size: 19px;
 }
-#send-print .ico {
+#send-print .ico,
+#send-laser .ico,
+#download-wood .ico {
   width: 28px;
   height: 28px;
+}
+#dialog #laser-summary .sample {
+  background: #fff2dd;
+  padding: 14px;
+}
+#dialog #laser-owner {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-align: center;
+  margin: 10px 0;
+  font-size: 15px;
+}
+#laser-actions {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  gap: 10px;
+  position: sticky;
+  bottom: -12px;
+  background: white;
+  padding: 8px 0;
+}
+#laser-actions button {
+  flex: 1 0 auto;
+  min-height: 48px;
+}
+@media (max-height: 600px) {
+  #laser-summary .sample svg {
+    height: 66px;
+  }
 }
 #dialog .row,
 #print-dialog .row {

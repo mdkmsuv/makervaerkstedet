@@ -44,8 +44,8 @@ if (website) {
       ' · <a class="oversigt" href="../" aria-label="Tilbage til værkstederne">Værksteder</a>',
     )
     .replace('src="vendor/app.js"', `src="vendor/app.js?v=${version}"`);
-  if (/send til print|print-dialog|\/api\/jobs|\/api\/print\/colours/i.test(site + js))
-    throw Error('Hjemmesiden må ikke indeholde printdialog eller printkø.');
+  if (/send til (print|laser)|print-dialog|\/api\/(jobs|print\/colours|laser\/submit)/i.test(site + js))
+    throw Error('Hjemmesiden må ikke indeholde køaflevering.');
   const mark = html.match(/<svg class="brand-mark".*?<\/svg>/)[0];
   await writeFile(
     `${target}/ikon.svg`,

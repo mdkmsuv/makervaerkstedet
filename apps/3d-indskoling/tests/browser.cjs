@@ -152,6 +152,7 @@ async function run(browser) {
   assert.equal(doc.items.length, 5);
   assert.equal(doc.items.filter((x) => x.level === 1).length, 3);
   assert(!data.includes('color') && !data.includes('guide'));
+  await require('./laser.cjs')(p, sdk, svg, title, draw);
   await require('./printing.cjs')(p, sdk, model, title);
   if (sdk) {
     await saved();
