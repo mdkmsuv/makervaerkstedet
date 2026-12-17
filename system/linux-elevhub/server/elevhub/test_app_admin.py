@@ -27,15 +27,18 @@ class AppAdminTests(Fixture,unittest.TestCase):
         self.service.app_admin=self.admin
         self.catalog_hash=self.publish()
 
-    def publish(self,app=None,sequence=1):
+    def publish(self,app=None,sequence=1,*,additional=()):
         value=envelope(app)
         value['sequence']=sequence
-        entry=value['apps'][0];data=b'synthetic public deb '+entry['descriptor']['id'].encode()
-        entry['artifact'].update(size=len(data),sha256=hashlib.sha256(data).hexdigest())
+        value['apps'].extend(envelope(other)['apps'][0] for other in additional)
+        pool=self.root/'public-apt-cache/pool';pool.mkdir(exist_ok=True)
+        for entry in value['apps']:
+            data=b'synthetic public deb '+entry['descriptor']['id'].encode()
+            entry['artifact'].update(size=len(data),sha256=hashlib.sha256(data).hexdigest())
+            (pool/entry['artifact']['name']).write_bytes(data)
         raw=json.dumps(value).encode();digest=hashlib.sha256(raw).hexdigest()
         folder=self.root/'public-apt-cache/manifests';folder.mkdir(exist_ok=True)
         (folder/(digest+'.json')).write_bytes(raw);(folder/(digest+'.minisig')).write_bytes(b'fake-publisher-signature')
-        pool=self.root/'public-apt-cache/pool';pool.mkdir(exist_ok=True);(pool/entry['artifact']['name']).write_bytes(data)
         record={'manifest':'public-apt-cache/manifests/'+digest+'.json','signature':'public-apt-cache/manifests/'+digest+'.minisig',
                 'role':'student','platform':'debian-amd64','component':'app-catalog'}
         self.config['catalog']=[r for r in self.config['catalog'] if r['component']!='app-catalog']+[record]
@@ -145,10 +148,7 @@ class AppAdminTests(Fixture,unittest.TestCase):
         self.assertEqual(receipt['defaults'],['noter'])
         self.legacy_report();self.assertFalse(self.poll()['jobs'])
 
-    def test_defaults_apply_once_to_a_new_enrolled_device_after_bridge_report(self):
-        state=self.admin.overview()
-        self.admin.defaults({'command_id':str(uuid.uuid4()),'expected_revision':state['revision'],
-            'catalog_sha256':self.catalog_hash,'apps':['noter']})
+    def enroll_new_device(self):
         register=self.root/'registry.json';value=json.loads(register.read_bytes())
         value['enheder']['pc2']={'token_sha256':hashlib.sha256(b'v'*43).hexdigest(),
                                'ui_token_sha256':hashlib.sha256(b'w'*43).hexdigest()}
@@ -159,12 +159,62 @@ class AppAdminTests(Fixture,unittest.TestCase):
         self.assertEqual(self.admin.poll('pc2',body)['jobs'],[])
         self.service.poll('pc2',{'schema':1,'installed':[{'component':'studentcore','version':body['core_version']},
             {'component':'updater','version':body['updater_version']}],'result':None})
+        return body
+
+    def test_defaults_apply_once_to_a_new_enrolled_device_after_bridge_report(self):
+        state=self.admin.overview()
+        self.admin.defaults({'command_id':str(uuid.uuid4()),'expected_revision':state['revision'],
+            'catalog_sha256':self.catalog_hash,'apps':['noter']})
+        body=self.enroll_new_device()
         job=self.admin.poll('pc2',body)['jobs'][0]
         self.assertEqual((job['action'],job['app_id']),('install','noter'))
         installed=body|{'installed':self.inventory(),'result':{'job_id':job['job_id'],'revision':job['revision'],'state':'succeeded','code':None}}
         self.assertEqual(self.admin.poll('pc2',installed)['jobs'],[])
         # An explicit later removal is never undone by the school defaults.
         self.assertEqual(self.admin.poll('pc2',body|{'installed':self.inventory(state='absent')})['jobs'],[])
+
+    def test_retired_calculator_does_not_block_selected_workshops_on_new_devices(self):
+        laser=descriptor('laser',8800)
+        old=self.publish(laser,sequence=2,additional=[descriptor('lommeregner',8801,project=False)])
+        self.admin.defaults({'command_id':str(uuid.uuid4()),'expected_revision':self.admin.overview()['revision'],
+            'catalog_sha256':old,'apps':['laser','lommeregner']})
+        self.assertEqual(self.admin.overview()['defaults'],['laser','lommeregner'])
+        other=[descriptor(name,port,project=False)
+               for port,name in enumerate(('folie','3dprint','microbit','scratch','tegnprint'),8802)]
+        current=self.publish(laser,sequence=3,additional=other)
+        body=self.enroll_new_device()
+        jobs=self.admin.poll('pc2',body)['jobs']
+        self.assertEqual([(job['action'],job['app_id'],job['catalog_sha256']) for job in jobs],
+                         [('install','laser',current)])
+        self.assertEqual(self.admin.poll('pc2',body)['jobs'],jobs)
+        self.assertEqual(self.admin.overview()['defaults'],['laser'])
+        with self.service.transaction() as db:
+            self.assertEqual(db.execute("SELECT defaults_done FROM apps_enrolled WHERE device='pc2'").fetchone()[0],1)
+
+        # Existing computers keep their installed apps. Laser can still be updated independently.
+        self.legacy_report()
+        installed=[{'id':name,'package':'makervaerkstedet-app-'+name,'version':'0.9.0','state':'installed'}
+                   for name in ('laser','lommeregner')]
+        self.assertEqual(self.poll(installed)['jobs'],[])
+        overview=self.admin.overview()
+        self.assertEqual(overview['devices'][0]['update_ids'],['laser'])
+        self.assertTrue(any(item['retired'] and item['descriptor']['id']=='lommeregner' for item in overview['catalog']))
+        self.admin.order(self.body('update')|{'app_id':'laser','catalog_sha256':current})
+        self.assertEqual([(job['action'],job['app_id']) for job in self.poll(installed)['jobs']],[('update','laser')])
+
+    def test_other_missing_default_waits_for_a_complete_catalog(self):
+        laser,folie=descriptor('laser',8800),descriptor('folie',8801)
+        old=self.publish(laser,sequence=2,additional=[folie,descriptor('lommeregner',8802,project=False)])
+        self.admin.defaults({'command_id':str(uuid.uuid4()),'expected_revision':self.admin.overview()['revision'],
+            'catalog_sha256':old,'apps':['laser','folie','lommeregner']})
+        self.publish(laser,sequence=3)
+        body=self.enroll_new_device()
+        self.assertEqual(self.admin.poll('pc2',body)['jobs'],[])
+        self.assertEqual(self.admin.overview()['defaults'],['folie','laser','lommeregner'])
+        self.publish(laser,sequence=4,additional=[folie])
+        jobs=self.admin.poll('pc2',body)['jobs']
+        self.assertCountEqual([(job['action'],job['app_id']) for job in jobs],[('install','laser'),('install','folie')])
+        self.assertEqual(self.admin.overview()['defaults'],['folie','laser'])
 
     def test_fake_capability_without_matching_legacy_updater_report_is_not_enough(self):
         self.poll()

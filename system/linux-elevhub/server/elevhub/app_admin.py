@@ -114,6 +114,15 @@ class AppAdmin:
             return None, errors + ['accepted_app_catalog_not_in_active_feed']
         try:
             value=self._verify(current)
+            # Only the withdrawn calculator test app has a known retirement.
+            # Other missing defaults must wait for a complete catalog.
+            if values and not errors and value['apps']:
+                defaults=json.loads(meta['defaults'])
+                missing=set(defaults).difference(entry['descriptor']['id'] for entry in value['apps'])
+                if missing=={'lommeregner'}:
+                    defaults.remove('lommeregner')
+                    db.execute('UPDATE apps_meta SET defaults=? WHERE id=1',(canonical(defaults),))
+                    self._advance(db)
             if self.catalog_observer is not None:
                 self.catalog_observer([entry['descriptor'] for entry in value['apps']])
             return value,errors

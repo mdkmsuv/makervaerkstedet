@@ -365,10 +365,16 @@ class UpdateImporter:
     def _clear_backup(self):
         # Fixed flat APT metadata backup only; never a recursive data deletion.
         allowed = PUBLIC_METADATA | {'catalog-before.json', 'journal.json'}
-        for path in self.backup.iterdir():
-            if not (path.name in allowed or re.fullmatch(r'journal-[a-f0-9]{32}', path.name)) or not plain(path).is_file():
+        paths = list(self.backup.iterdir())
+        for path in paths:
+            if path.name not in allowed and not re.fullmatch(r'(?:journal-|\.import-)[a-f0-9]{32}', path.name):
                 raise UpdateError('unsafe_publication_backup')
-        for path in self.backup.iterdir():
+            info = plain(path).stat(follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise UpdateError('unsafe_publication_backup')
+        # A second interruption must never leave a rollback journal referring
+        # to a backup we already removed. Delete only the entries we checked.
+        for path in sorted(paths, key=lambda item: item.name != 'journal.json'):
             path.unlink()
         self.backup.rmdir()
 
@@ -377,7 +383,7 @@ class UpdateImporter:
             return
         marker = self.backup / 'journal.json'
         if not marker.exists():
-            # No journal means no public mutation had permission to start.
+            # Either publication never started or only cleanup remains.
             self._clear_backup(); return
         value = strict_json(plain(marker).read_bytes())
         fields(value, ('committed', 'metadata', 'catalog'))

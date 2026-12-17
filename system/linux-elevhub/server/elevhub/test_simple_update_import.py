@@ -294,6 +294,86 @@ class ImportTests(ImportFixture, unittest.TestCase):
         self.assertFalse(backup.exists())
         self.assertTrue(reopened.refresh())
 
+    def test_interrupted_backup_copy_before_first_journal_preserves_publication(self):
+        self.assertTrue(self.importer.refresh())
+        before = self.current()
+        backup = self.importer.backup
+        backup.mkdir()
+        (backup / 'Packages').write_bytes(before['Packages'])
+        (backup / ('.import-' + uuid.uuid4().hex)).write_bytes(b'partial copy')
+        self.requests.clear()
+        reopened = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
+        self.addCleanup(reopened.stop)
+        self.assertEqual(self.current(), before)
+        self.assertFalse(backup.exists())
+        self.assertEqual(self.requests, [])
+
+    def test_restart_after_interrupted_rollback_cleanup_does_not_replay_missing_backup(self):
+        backup = self.importer.backup
+        backup.mkdir()
+        old = backup / 'InRelease'
+        old.write_bytes(b'previous release')
+        active = self.service.cache / 'InRelease'
+        active.write_bytes(b'uncommitted release')
+        self.importer._journal({'committed': False, 'metadata': {'InRelease': True}, 'catalog': False})
+        unlink = Path.unlink
+
+        def stop_after_removing_backup(path, **kwargs):
+            unlink(path, **kwargs)
+            if path == old:
+                raise SystemExit(75)
+
+        # A directory listing need not return the journal first.
+        with patch.object(Path, 'iterdir', return_value=[old, backup / 'journal.json']), \
+                patch.object(Path, 'unlink', stop_after_removing_backup), self.assertRaises(SystemExit):
+            self.importer._recover_publication()
+        self.assertEqual(active.read_bytes(), b'previous release')
+        reopened = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
+        self.addCleanup(reopened.stop)
+        self.assertEqual(active.read_bytes(), b'previous release')
+        self.assertFalse(backup.exists())
+        self.assertEqual(self.requests, [])
+
+    def test_backup_cleanup_validates_every_entry_before_removing_the_journal(self):
+        backup = self.importer.backup
+        self.importer._journal({'committed': True, 'metadata': {}, 'catalog': False})
+        marker = backup / 'journal.json'
+        for name in ('unknown', '.import-' + 'a' * 31, 'ximport-' + 'a' * 32, '.import-' + 'b' * 32 + '.tmp'):
+            with self.subTest(name=name):
+                path = backup / name
+                path.write_bytes(b'unrelated file')
+                with self.assertRaisesRegex(imp.UpdateError, 'unsafe_publication_backup'):
+                    self.importer._recover_publication()
+                self.assertTrue(marker.is_file())
+                self.assertEqual(path.read_bytes(), b'unrelated file')
+                path.unlink()
+        directory = backup / ('.import-' + uuid.uuid4().hex)
+        directory.mkdir()
+        with self.assertRaisesRegex(imp.UpdateError, 'unsafe_publication_backup'):
+            self.importer._recover_publication()
+        self.assertTrue(marker.is_file())
+        self.assertTrue(directory.is_dir())
+
+    def test_backup_cleanup_rejects_temporary_name_pointing_outside_backup(self):
+        backup = self.importer.backup
+        backup.mkdir()
+        target = self.root / 'untouched'
+        target.write_bytes(b'unrelated file')
+        link = backup / ('.import-' + uuid.uuid4().hex)
+        link.hardlink_to(target)
+        with self.assertRaisesRegex(imp.UpdateError, 'unsafe_publication_backup'):
+            self.importer._recover_publication()
+        self.assertTrue(link.samefile(target))
+        link.unlink()
+        try:
+            link.symlink_to(target)
+        except OSError:
+            self.skipTest('symlink creation unavailable on this OS account')
+        with self.assertRaisesRegex(imp.UpdateError, 'linked_update_path'):
+            self.importer._recover_publication()
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(target.read_bytes(), b'unrelated file')
+
     def test_independent_app_rejects_changes_to_core_package_index(self):
         self.config['source']['app_releases'] = True
         self.importer = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
