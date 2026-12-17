@@ -666,6 +666,11 @@ class Handler(BaseHTTPRequestHandler):
             if not origin:
                 return self.reply(410, 'Åbn Laser i skolens lærerpanel.', 'text/plain; charset=utf-8')
             return self.reply(302, b'', headers={'Location': origin + '/#laser'})
+        if teacher_surface and self.path == '/ryd-plade':
+            origin = installed_teacher_panel(self.server.data_root)
+            if origin:
+                # Leave the fragment to the browser so the station keeps #forside.
+                return self.reply(302, b'', headers={'Location': origin + '/ryd-plade'})
         surface_files = set() if teacher_surface else {'/project-import.js'}
         allowed = route in surface_files | {'/laser.css','/laser-workshop.css','/vinyl-workshop.css','/desktop-studio.css','/school-theme.css','/school-theme.js','/favicon.svg','/assets/workshop-laser-v1.webp','/assets/workshop-vinyl-v1.webp','/assets/workshop-3d-bauhaus-v1.png','/assets/metrophobic-latin.ttf','/assets/klostermarksskolen-logo.png','/assets/Metrophobic-OFL.txt','/assets/Paper-MIT.txt','/assets/OpenType-MIT.txt','/assets/ImageTracer-UNLICENSE.txt','/assets/Clipper-LICENSE.txt'}
         file = ROOT / 'web' / route.lstrip('/')

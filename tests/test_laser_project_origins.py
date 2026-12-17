@@ -62,6 +62,42 @@ class LaserProjectOriginsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 create_server(root / 'data', port=0, project_origins=[], project_origin_config=config)
 
+    def test_only_exact_teacher_plate_shortcut_redirects_to_the_installed_panel(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        student = self.enterContext(create_server(root / 'laser', port=0))
+        teacher = self.enterContext(create_server(root / 'laser', port=0, surface='teacher', inbox=student.inbox))
+        for server in (student, teacher):
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            self.addCleanup(worker.join)
+            self.addCleanup(server.shutdown)
+
+        def request(server, path='/ryd-plade', method='GET'):
+            with closing(HTTPConnection('127.0.0.1', server.server_port, timeout=3)) as connection:
+                connection.request(method, path, b'{}' if method == 'POST' else None,
+                                   {'Content-Type': 'application/json', 'Host': '192.0.2.99:49888'})
+                with connection.getresponse() as response:
+                    return response.status, response.headers.get('Location'), response.read()
+
+        config = root / 'konfiguration.json'
+        self.assertEqual(request(teacher)[:2], (404, None))
+        profile = {'laerer_adresse': '192.0.2.99', 'elev_adresse': '192.0.2.10', 'laerer_port': 31235}
+        config.write_text(json.dumps(profile), encoding='utf-8')
+        self.assertEqual(request(teacher)[:2], (404, None))
+
+        profile['laerer_adresse'] = '127.0.0.1'
+        config.write_text(json.dumps(profile), encoding='utf-8')
+        self.assertEqual(request(student)[:2], (404, None))
+        self.assertEqual(request(teacher, method='POST')[:2], (404, None))
+        for path in ('/ryd-plade/', '/ryd-plade?token=private', '/%72yd-plade'):
+            with self.subTest(path=path):
+                self.assertEqual(request(teacher, path)[:2], (404, None))
+        # A fragment-free Location lets the browser retain the station's #forside.
+        self.assertEqual(request(teacher), (302, 'https://127.0.0.1:31235/ryd-plade', b''))
+        profile.update(laerer_adresse='192.0.2.10', laerer_port=31236)
+        config.write_text(json.dumps(profile), encoding='utf-8')
+        self.assertEqual(request(teacher), (302, 'https://192.0.2.10:31236/ryd-plade', b''))
+
     def test_real_http_csp_config_and_script_order_teacher_never_embedded(self):
         with tempfile.TemporaryDirectory() as folder:
             origin = 'http://127.0.0.1:31234'

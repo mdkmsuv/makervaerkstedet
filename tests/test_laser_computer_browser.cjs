@@ -7,19 +7,20 @@ const {AxeBuilder} = require('@axe-core/playwright');
 
 const web = path.resolve(__dirname, '../system/web');
 const root = path.dirname(__dirname);
+const plateWeb = path.join(root,'system/linux-elevhub/server/elevhub/web');
 const {source_aliases:aliases} = require('../REPOSITORY-LAYOUT.json');
 const station = 'http://127.0.0.1:8790';
 const school = 'https://school.example:8780';
 const oldPrint = 'https://print.example:8780/laerer';
 
-async function openStation(browser, settings, server, appearance = {}) {
+async function openStation(browser, settings, server, appearance = {}, origin = station) {
   const context = await browser.newContext({viewport:{width:1366,height:768},colorScheme:'light'});
   const page = await context.newPage();
   const errors = [];
   const laserHtml = fs.readFileSync(path.join(web, 'laserstation.html'),'utf8');
   const laserBody = laserHtml.match(/<body\b[^>]*>([\s\S]*?)<\/body\s*>/i)[1];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route(station + '/**', async route => {
+  await page.route(origin + '/**', async route => {
     const file = new URL(route.request().url()).pathname.slice(1);
     if (file === 'makervaerkstedet.html') {
       const body = fs.readFileSync(path.join(web,file),'utf8')
@@ -38,8 +39,53 @@ async function openStation(browser, settings, server, appearance = {}) {
     if (fs.existsSync(asset) && fs.statSync(asset).isFile()) return route.fulfill({path:asset});
     return route.fulfill({status:404});
   });
-  await page.goto(station + '/makervaerkstedet.html');
+  await page.goto(origin + '/makervaerkstedet.html');
   return {context,page,errors};
+}
+
+async function checkQueueRedirect(browser) {
+  const origin = 'http://127.0.0.1:49173', queue = 'http://127.0.0.1:8767';
+  const hub = 'https://127.0.0.1:8780', target = hub + '/ryd-plade';
+  const {context,page,errors} = await openStation(browser,{adminUrl:''},queue,{},origin);
+  try {
+    await context.setOffline(true);
+    page.setDefaultTimeout(5000);
+    const writes = [];
+    page.on('request', r => { if (r.method() !== 'GET') writes.push(r.url()); });
+    await context.route(queue+'/ryd-plade', r => r.fulfill({status:302, headers:{Location:target}}));
+    // Playwright routes skip the second hop. Let Chrome inherit the fragment
+    // itself and fulfil only the redirected document via the DevTools protocol.
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Fetch.enable',{patterns:[{urlPattern:target,resourceType:'Document'}]});
+    cdp.on('Fetch.requestPaused', ({requestId}) => cdp.send('Fetch.fulfillRequest',{
+      requestId, responseCode:200, responseHeaders:[{name:'Content-Type',value:'text/html; charset=utf-8'}],
+      body:fs.readFileSync(path.join(plateWeb,'print-plates.html'),'base64')
+    }));
+    await context.route(hub+'/**', route => {
+      const file = new URL(route.request().url()).pathname.slice(1);
+      if (file === 'api/printplader') return route.fulfill({json:{plates:[
+        {id:'p1',name:'Testprinter',status:'waiting',token:'a'.repeat(32)}
+      ]}});
+      if (['print-plates.js','print-plates.css','assets/metrophobic-latin.ttf'].includes(file))
+        return route.fulfill({path:path.join(plateWeb,file)});
+      return route.abort();
+    });
+    const link = page.getByRole('link',{name:/Ryd printplade/});
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'),queue+'/ryd-plade#forside=49173');
+    await link.press('Enter');
+    await page.getByRole('button',{name:'Jeg har ryddet pladen på Testprinter',exact:true}).waitFor();
+    assert.equal(page.url(),target+'#forside=49173');
+    const back = page.getByRole('link',{name:/Til lasercomputerens startside/});
+    assert.equal(await back.getAttribute('href'),origin+'/makervaerkstedet.html#printplade');
+    await page.keyboard.press('Tab');
+    assert.equal(await back.evaluate(el=>el.matches(':focus-visible')),true);
+    await page.keyboard.press('Enter');
+    await page.locator('#maker-plates-card:focus-visible').waitFor();
+    assert.equal(page.url(),origin+'/makervaerkstedet.html#printplade');
+    assert.deepEqual(writes,[]);
+    assert.deepEqual(errors,[]);
+  } finally { await context.close(); }
 }
 
 async function main() {
@@ -65,7 +111,6 @@ async function main() {
       await page.screenshot({path:path.join(process.env.MKV_BROWSER_REPORT,'lasercomputer-desktop.png'),fullPage:true});
     }
     const plates = page.getByRole('link',{name:/Ryd printplade/});
-    const plateWeb = path.join(root,'system/linux-elevhub/server/elevhub/web');
     let plateWrites = 0;
     await context.route(school+'/**',route=>{
       const request=route.request(), url=new URL(request.url());
@@ -100,6 +145,7 @@ async function main() {
     assert.equal(await laser.evaluate(el=>document.activeElement===el),true);
     assert.deepEqual(errors,[]);
     await context.close();
+    await checkQueueRedirect(browser);
 
     const recovery = await openStation(browser,{adminUrl:school+'/'},school);
     const stationPage = recovery.page, requests = [];
@@ -175,7 +221,7 @@ async function main() {
     assert.equal(await delayed.page.locator('#maker-print-card').count(),0);
     assert.deepEqual(delayed.errors,[]);
     await delayed.context.close();
-    console.log('PASS laser computer launcher, keyboard return, desktop, axe, discovery, timeout and retry without obsolete print links');
+    console.log('PASS laser computer launcher, queue redirect, keyboard return, desktop, axe, discovery, timeout and retry without obsolete print links');
   } finally {
     await browser.close();
   }
