@@ -496,7 +496,7 @@ class SelectedRuntimeFallbackTests(unittest.TestCase):
                 'manifest': self.digest, 'selection': None}
         env = dict(os.environ, MAKERSPACE_INTEGRITY_PROOF=json.dumps(fake))
         return subprocess.run(command, cwd=self.fixture.root, env=env,
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, encoding=embedded.EMBEDDED_ENCODING, timeout=30)
 
     def test_stale_proof_forces_full_hash_and_detects_same_metadata_source_tamper(self):
         baseline = self._run()

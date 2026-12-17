@@ -43,6 +43,9 @@ def resolve_embedded_archive():
 
 ARCHIVE = resolve_embedded_archive()
 ARCHIVE_SHA256 = 'd297e5ff019966817ad8502465176139f2d3d840fa4ed84b13bed399a6ab1f15'
+# Isolated Python 3.14 ignores the runner's PYTHONUTF8 and PYTHONIOENCODING.
+# Its redirected streams use the Windows ANSI code page.
+EMBEDDED_ENCODING = locale.getencoding()
 
 
 @unittest.skipUnless(os.name == 'nt', 'requires Windows embedded Python')
@@ -146,10 +149,8 @@ class EmbeddedGenerationTests(unittest.TestCase):
                                 [action, '--data-root', str(data), *arguments])
         environment = dict(os.environ, PYTHONPATH=str(self.stable))
         environment.pop('PYTHONHOME', None)
-        # The isolated 3.14 runtime ignores the test runner's PYTHONUTF8
-        # and writes redirected output in the Windows ANSI code page.
         return subprocess.run(command, cwd=self.stable, env=environment,
-                              capture_output=True, encoding=locale.getencoding(), timeout=25)
+                              capture_output=True, encoding=EMBEDDED_ENCODING, timeout=25)
 
     def test_real_enrollment_reads_selected_school_and_writes_ticket(self):
         data = self._school_data()
@@ -218,7 +219,7 @@ class EmbeddedGenerationTests(unittest.TestCase):
         # Resolve the selection before the dispatcher changes its cwd.
         command[command.index('--package-root') + 1] = 'candidate'
         command[command.index('--runtime-root') + 1] = 'stable'
-        result = subprocess.run(command, cwd=self.root, capture_output=True, text=True, timeout=25)
+        result = subprocess.run(command, cwd=self.root, capture_output=True, encoding=EMBEDDED_ENCODING, timeout=25)
         self.assertEqual(result.returncode, 0, result.stderr)
         value = json.loads(result.stdout)
         self.assertTrue(value['source'].startswith(str(self.package)))
@@ -232,7 +233,7 @@ class EmbeddedGenerationTests(unittest.TestCase):
         original = source.read_bytes()
         source.write_bytes(original + b'\n# tampered\n')
         try:
-            result = subprocess.run(self._command(), cwd=self.root, capture_output=True, text=True, timeout=25)
+            result = subprocess.run(self._command(), cwd=self.root, capture_output=True, encoding=EMBEDDED_ENCODING, timeout=25)
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn('candidate', result.stdout)
         finally:
@@ -240,7 +241,7 @@ class EmbeddedGenerationTests(unittest.TestCase):
         extra = self.stable / 'runtime' / 'Lib' / 'site-packages' / 'tampered_runtime.py'
         extra.write_bytes(b'# changed runtime inventory\n')
         try:
-            result = subprocess.run(self._command(), cwd=self.root, capture_output=True, text=True, timeout=25)
+            result = subprocess.run(self._command(), cwd=self.root, capture_output=True, encoding=EMBEDDED_ENCODING, timeout=25)
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn('candidate', result.stdout)
         finally:

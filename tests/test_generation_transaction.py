@@ -12,6 +12,7 @@ from app.generation_lock import GenerationLock
 from app.generation_selection import ACTIVE, LOCK, TRANSITION, SelectionLease
 from app.instance import InstanceLock
 from app.release_compatibility import inspect_program
+from tests.test_generation_embedded import EMBEDDED_ENCODING
 from tests import test_generation_install as install_fixture
 from tests import test_installation_backup as data_fixture
 
@@ -50,7 +51,7 @@ class GenerationTransactionTests(unittest.TestCase):
             str(self.runtime / 'app/generation_runtime.py'), '--runtime-root', str(self.runtime),
             '--active', '--expected-installation-id', self.install.installation_id,
             '--entry', 'school-admin', '--', 'inspect'], cwd=self.runtime,
-            capture_output=True, text=True, timeout=35)
+            capture_output=True, encoding=EMBEDDED_ENCODING, timeout=35)
 
     def test_prepare_preserves_pair_blocks_start_and_cancel_reopens_original(self):
         watched = (self.data.server / 'installation-owner.json', self.data.server / 'konfiguration.json',

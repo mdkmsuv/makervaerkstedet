@@ -60,7 +60,7 @@ class ActiveGenerationTests(unittest.TestCase):
 
     def _run(self, entry, arguments, expected=None):
         return subprocess.run(build_active_command(self.stable, entry, arguments, expected),
-                              capture_output=True, text=True, cwd=self.root, timeout=25)
+                              capture_output=True, encoding=embedded.EMBEDDED_ENCODING, cwd=self.root, timeout=25)
 
     def test_actual_enrollment_binds_data_and_never_uses_caller_path(self):
         result = self._run('enrollment', ['ticket', '--name', 'pc-01'])
@@ -126,7 +126,7 @@ class ActiveGenerationTests(unittest.TestCase):
                     active.write_bytes(raw)
         command = build_command(self.program, self.stable, self.fixture.manifest_sha256,
                                 'enrollment', ['check', '--data-root', str(self.data)])
-        rejected = subprocess.run(command, capture_output=True, text=True, timeout=25)
+        rejected = subprocess.run(command, capture_output=True, encoding=embedded.EMBEDDED_ENCODING, timeout=25)
         self.assertNotEqual(rejected.returncode, 0)
         self.assertIn('manuelt valg', rejected.stderr)
 
@@ -182,7 +182,8 @@ class ActiveGenerationTests(unittest.TestCase):
         self._reseal({'hub': 1, 'print': 1, 'laser': 1})
         command = build_active_command(self.stable, 'server', ['--role-ip', '192.0.2.10',
                                                               '--teacher-address', '127.0.0.1'])
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   encoding=embedded.EMBEDDED_ENCODING)
         try:
             deadline = time.monotonic() + 10
             while not all((self.data / ('ready-' + role + '.json')).exists() for role in children):
@@ -243,7 +244,8 @@ class ActiveGenerationTests(unittest.TestCase):
         self._reseal()
         command = build_active_command(self.stable, 'design', ['--ready', str(ready), '--release', str(release),
                                                               '--parent-result', str(parent_result)])
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   encoding=embedded.EMBEDDED_ENCODING)
         try:
             deadline = time.monotonic() + 10
             while not (ready.exists() and parent_result.exists()):
