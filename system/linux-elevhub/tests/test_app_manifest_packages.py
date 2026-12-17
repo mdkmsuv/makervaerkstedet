@@ -40,9 +40,10 @@ class PackageManifests(unittest.TestCase):
             for package, apps in expected.items():
                 lock = json.loads((out / (package+'.json')).read_text())
                 if package == 'makervaerkstedet-elev':
-                    self.assertIn('usr/share/makervaerkstedet/templates/chromium-politik.json.j2',
-                                  {entry['path'] for entry in lock['files']})
                     files={entry['path']:entry for entry in lock['files']}
+                    for template in ('chromium-politik.json.j2', 'squid.conf.j2',
+                                     'url-aaben.json.j2', 'url-lukket.json.j2'):
+                        self.assertIn('usr/share/makervaerkstedet/templates/' + template, files)
                     for target,source in (
                             ('usr/local/bin/elevhub-local-update-gui','elevhub-local-update-gui.py'),
                             ('usr/local/sbin/elevhub-admin-return','elevhub-admin-return.py')):

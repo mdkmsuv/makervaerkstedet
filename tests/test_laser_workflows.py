@@ -50,6 +50,21 @@ class LaserWorkflowTests(unittest.TestCase):
         self.execute("laser.job.bind", {"id": job["id"], "station_id": "laser-a"}, 0, "4" * 32)
         return job["id"]
 
+    def test_inbox_reports_the_step_for_the_selected_drawing_only_to_the_teacher(self):
+        job_id = self.setup_bound_job()
+        page = self.inbox.summary_page(filters={'status':'open', 'query':'skilt'})
+        self.assertEqual(page['stations'], [{'id':'laser-a', 'name':'Laser A'}])
+        self.assertEqual(len(page['jobs']), 1)
+        job = page['jobs'][0]
+        self.assertTrue(job['linked'])
+        self.assertEqual(job['id'], job_id)
+        self.assertEqual(job['workflow']['id'], job_id)
+        self.assertEqual(job['workflow']['step']['action'], 'prepare')
+        self.assertNotIn('definition', job['workflow'])
+        station = self.inbox.summary_page()
+        self.assertNotIn('stations', station)
+        self.assertNotIn('workflow', station['jobs'][0])
+
     def setup_bound_image_job(self):
         self.execute("laser.station.create", {"id": "laser-a", "name": "Laser A", "location": "Rum 1",
             "model": "fbb2", "enabled": False}, 0, "1" * 32)

@@ -754,12 +754,8 @@ def validate_model3d_assets(root, *, source_root=None):
     expected_font='34e4ac3257307c28e6dd14f5d77bb296211f0ddd217607228a5375416ed8ac58'
     font=web/'assets/model3d/Metrophobic-Regular.ttf'
     if not font.is_file() or digest(font)!=expected_font:raise ValueError('model3d_font_hash_mismatch')
-    licenses=value.get('license_sha256',{})
-    if set(licenses)!={'manifold-3d-LICENSE.txt','three-LICENSE.txt','opentype-LICENSE.txt','Metrophobic-OFL.txt'}:
-        raise ValueError('model3d_license_receipt_required')
-    for name,want in licenses.items():
-        path=web/'assets/licenses/model3d'/name
-        if not path.is_file() or digest(path)!=want:raise ValueError('model3d_license_hash_mismatch')
+    from app.app_packages import build_gate
+    build_gate('3dprint').validate_model3d_font_assets(web,value,legacy_licenses=True)
     sources=value.get('source_sha256',{})
     modern='apps/3dprint/build.mjs' in sources
     keys={'package.json','package-lock.json','scripts/build_model3d_vendor.mjs'}
@@ -791,9 +787,7 @@ def build_server(target, reuse_print_backend=False, artifact_manifest=None):
     runtime(target, server=True, inputs=inputs)
     for folder in ('app', 'web'):
         copy_tree(source_path(folder,ROOT), target / folder)
-    # The teacher queue and native station share this stylesheet with Folie.
-    # Its app owns the source; native runtime staging still needs the asset.
-    shutil.copy2(source_path('web/laser.css', ROOT), target / 'web/laser.css')
+
     # The ABox adapter imports this vendored source at runtime. Include the
     # corresponding source and licence with the Windows distribution as well.
     copy_tree(source_path('third_party/boxes.py/boxes', ROOT), target / 'third_party/boxes.py/boxes')

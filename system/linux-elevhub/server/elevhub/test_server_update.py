@@ -6,6 +6,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import elevhub
@@ -65,6 +66,46 @@ class ServerUpdateHTTPTests(unittest.TestCase):
             status,body=self.call('GET')
             self.assertEqual(status,200);self.assertEqual(body['state'],'available')
             self.assertNotIn('private',json.dumps(body));self.assertNotIn('secret',json.dumps(body))
+
+    def test_idle_status_can_hint_at_newer_release_before_first_search(self):
+        source=SimpleNamespace(published_version='2.1.0-20261209.10')
+        with patch.object(self.server,'simple_updates',SimpleNamespace(source_worker=source),create=True), \
+                patch.dict(self.server.runtime_health,release_id='2.1.0-20261209.9'), \
+                patch('server_update.invoke',return_value={'available':True,'pending':False,
+                    'state':{'state':'idle'}}) as bridge:
+            status,body=self.call('GET')
+            self.assertEqual(status,200)
+            self.assertEqual(body['published_version'],source.published_version)
+            self.assertEqual(body['state'],'idle')
+            self.assertIsNone(body['candidate'])
+            bridge.assert_called_once_with('Status')
+
+    def test_hint_never_supersedes_a_server_operation_or_unknown_version(self):
+        installed='2.1.0-20261209.9'
+        newer='2.1.0-20261209.10'
+        source=SimpleNamespace(published_version=newer)
+        with patch.object(self.server,'simple_updates',SimpleNamespace(source_worker=source),create=True), \
+                patch.dict(self.server.runtime_health,release_id=installed), \
+                patch('server_update.invoke') as bridge:
+            bridge.return_value={'available':True,'pending':False,'state':{'state':'current','installed_version':installed}}
+            self.assertEqual(self.call('GET')[1]['published_version'],newer)
+            for value in (None, '2.1.0-20261209.1', installed, 'v'+newer, newer+'-beta', '9999'):
+                with self.subTest(published=value):
+                    source.published_version=value
+                    self.assertNotIn('published_version',self.call('GET')[1])
+            source.published_version=newer
+            for state in ('checking','downloading','verifying','installing','failed','interrupted'):
+                with self.subTest(state=state):
+                    bridge.return_value={'available':True,'state':{'state':state}}
+                    self.assertNotIn('published_version',self.call('GET')[1])
+            for fields in ({'available':False},{'pending':True},{'state':{'state':'current','installed_version':newer}}):
+                with self.subTest(fields=fields):
+                    bridge.return_value={'available':True,'state':{'state':'idle'},**fields}
+                    self.assertNotIn('published_version',self.call('GET')[1])
+            bridge.return_value={'available':True,'state':{'state':'idle'}}
+            self.server.runtime_health['release_id']=None
+            self.assertNotIn('published_version',self.call('GET')[1])
+            self.assertTrue(all(call.args==('Status',) for call in bridge.call_args_list))
 
 
 if __name__=='__main__':unittest.main()

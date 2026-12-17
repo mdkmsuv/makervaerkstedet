@@ -590,6 +590,12 @@ class BambuPrinter:
                     # subtask_name is the identity supplied in our start command.
                     # Do not mix it with an old cached filename from a different job.
                     kwargs['task'] = str(update.get('subtask_name') or update.get('gcode_file') or '')
+                # IDLE alone is inconclusive. A merged report can still contain
+                # a previous cancellation, so require one complete fresh packet.
+                if (kwargs.get('state') == 'IDLE' and kwargs.get('task')
+                        and str(update.get('print_error')) == str(BAMBU_CANCEL_PRINT_ERROR)
+                        and update.get('hms') == [] and effective_error == 0):
+                    kwargs['cancelled'] = True
             self.queue.update_report(self.config['id'], **kwargs)
         except Exception:
             self.queue.offline(self.config['id'], 'Printerstatus kunne ikke lÃ¦ses. KontrollÃ©r opsÃ¦tningen.')

@@ -43,7 +43,7 @@ window.MakerspacePrintWorkflows = (() => {
       } catch (error) {
         if (!active || started !== generation) { error.stale = true; throw error; }
         if (error.name === 'AbortError') { const timeout = new Error('Makerværkstedets svar kom ikke i tide.'); timeout.retryable = true; throw timeout; }
-        if (error instanceof TypeError) error.retryable = true;
+        if (error instanceof TypeError) throw Object.assign(new Error('Forbindelsen blev afbrudt. Vi har ikke fået svar.'), {retryable:true});
         throw error;
       } finally { clearTimeout(timer); controllers.delete(controller); }
     }
@@ -143,7 +143,7 @@ window.MakerspacePrintWorkflows = (() => {
       const queue = config?.status === 'ok' ? config.queue : null;
       const paused = queue?.id === 'print' ? queue.paused : null;
       const text = paused === true ? 'Serveren er under vedligeholdelse. Nye print kan afleveres, når køen åbner automatisk igen. Igangværende print fortsætter.' :
-        paused === false ? 'Printkøen er åben. Print starter, når godkendelserne er på plads, og printerens plade er frigivet.' :
+        paused === false ? 'Printkøen er åben.' :
         'Printkøens status er ukendt. Vælg “Hent printstatus” for at hente den igen.';
       if ($('print-queue-status')?.textContent !== text) setText('print-queue-status', text);
     }
@@ -152,7 +152,7 @@ window.MakerspacePrintWorkflows = (() => {
       available = config?.status === 'ok';
       renderQueue(config);
       if (!available) { setText('print-workflow-status', config?.status === 'not_configured' ? 'Printeradministration er ikke konfigureret endnu.' : 'Printeradministration er midlertidigt utilgængelig.'); $('print-workflow-bindings')?.replaceChildren(); $('print-workflow-jobs')?.replaceChildren(); controls(); return; }
-      setText('print-workflow-status', 'Printstatus er opdateret.'); renderBindings(config, data); renderJobs(config); controls();
+      setText('print-workflow-status', ''); renderBindings(config, data); renderJobs(config); controls();
     }
     async function load() {
       try { render(await request('/api/makerspace/state')); return true; }
@@ -201,12 +201,6 @@ window.MakerspacePrintWorkflows = (() => {
     setText('print-workflow-status', 'Henter printstatus …');
     busy = true; controls(); load().finally(() => { busy = false; controls(); });
     return {stop:suspend,refresh:refreshStatus};
-  }
-
-  const standalone = document.getElementById('makerspace-print-tasks');
-  if (standalone) {
-    window.addEventListener('pagehide', mount(standalone).stop);
-    window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
   }
 
   return {mount};

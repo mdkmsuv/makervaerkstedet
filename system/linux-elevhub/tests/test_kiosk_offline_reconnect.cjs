@@ -18,7 +18,7 @@ class Element {
 class Document {
   constructor() {
     this.activeElement = new Element('body'); this.activeElement.ownerDocument = this; this.elements = new Map(); this.filters = []; this.discover = []; this.projectLinks = [];
-    for (const id of ['apps','empty-filter','workshop-count','ticket-link','shuffle-idea','ticket-workshop','ticket-title','ticket-text','workshop-detail','hub-home','detail-start','detail-access','detail-name','detail-tag','detail-title','detail-intro','detail-tools','detail-image','detail-steps','detail-ideas','detail-tip-text','fejl','venter','offline','ingen','catalog-status','catalog-error','workshops-title']) this.add(new Element('div', id));
+    for (const id of ['apps','workshop-toolbar','workshop-count','ticket-link','shuffle-idea','ticket-workshop','ticket-title','ticket-text','workshop-detail','hub-home','detail-start','detail-access','detail-name','detail-tag','detail-title','detail-intro','detail-tools','detail-image','detail-steps','detail-ideas','detail-tip-text','fejl','venter','offline','ingen','catalog-status','catalog-error','workshops-title']) this.add(new Element('div', id));
     this.elements.get('shuffle-idea').tagName = 'BUTTON'; this.elements.get('detail-start').tagName = 'BUTTON';
   }
   add(element) { element.ownerDocument = this; this.elements.set(element.id, element); return element; }
@@ -89,7 +89,7 @@ const app = (id, aaben = true) => ({ id, aaben, klar:true, type:'vaerksted', nav
   };
   await context.window.__start.aabn({preventDefault() {}}, app('3dprint'), true);
   assert.equal(location.href, 'http://127.0.0.1:8798/model3d.html', '3D opens locally without school contact');
-  fetchImpl = () => response([app('laser', false), app('scratch', true)]);
+  fetchImpl = () => response(manifests.map(({id}) => app(id, id === 'scratch')));
   await context.window.__start.opdater();
   assert.equal(context.window.CreativeHub.isOffline(), false, 'successful reconnect clears offline mode');
   assert.equal(cards().length, 1, 'teacher closed policy remains enforced after reconnect');
@@ -97,7 +97,8 @@ const app = (id, aaben = true) => ({ id, aaben, klar:true, type:'vaerksted', nav
   const microbitWeb = {...app('microbit'), type:'web', start_url:'https://makecode.microbit.org/'};
   fetchImpl = url => url.startsWith('http://127.0.0.1:8790/finish')
     ? Promise.resolve({ok:true,json:async()=>({id:'a'.repeat(32),state:'completed'})})
-    : response([microbitWeb, {...app('word'),type:'web',start_url:'https://word.example.test/'}]);
+    : response([microbitWeb, {...app('word'),type:'web',start_url:'https://word.example.test/'},
+        ...manifests.filter(({id}) => id !== 'microbit').map(({id}) => app(id, false))]);
   await context.window.__start.opdater();
   assert.deepEqual(cards().map(card=>card.dataset.app), ['microbit','word']);
   await context.window.__start.aabn({preventDefault(){}}, microbitWeb);
@@ -115,7 +116,7 @@ const app = (id, aaben = true) => ({ id, aaben, klar:true, type:'vaerksted', nav
   fetchImpl = () => Promise.reject({name:'TypeError',message:'offline'});
   await context.window.__start.opdater();
   let scratchCard = cards().find(card=>card.dataset.app==='scratch');
-  assert.equal(scratchCard.querySelector('.availability').textContent, 'Kræver serverforbindelse');
+  assert.equal(scratchCard.querySelector('.app-status').textContent, 'Kræver serverforbindelse');
   assert.equal(scratchCard.querySelector('.app-open').disabled, true);
   const beforeBlockedLaunch = location.href;
   await context.window.__start.aabn({preventDefault(){}}, app('scratch'));

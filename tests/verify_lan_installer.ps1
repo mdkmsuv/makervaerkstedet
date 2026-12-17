@@ -56,8 +56,15 @@ $script:denied = $true
 $rejected = $false
 try { Enable-PrintLan $testPath 8765 'Printvaerksted-Test' } catch { $rejected = $true }
 if (-not $rejected -or $script:updated -ne 1) { throw 'Explicit denial was overridden.' }
+function Get-NetIPAddress {
+    param($AddressFamily)
+    return [pscustomobject]@{AddressState='Preferred'; SkipAsSource=$false; IPAddress='192.0.2.10'}
+}
 Write-PrintNetworkInfo $testPath 8765
 $info = Get-Content -LiteralPath (Join-Path $testPath 'NETVAERK.txt') -Raw
-if (-not $info.Contains("http://$($env:COMPUTERNAME):8765/") -or -not $info.Contains('/laerer')) { throw 'Network addresses missing.' }
+if (-not $info.Contains("http://$($env:COMPUTERNAME):8765/") -or -not $info.Contains('http://192.0.2.10:8765/') -or
+    $info.Contains('/laerer') -or -not $info.Contains('Laererpanel') -or -not $info.Contains('3D-printere')) {
+    throw 'Incorrect network addresses or teacher panel guidance.'
+}
 Write-Output 'LAN installer checks passed: scoped access, idempotent update, unrelated rules and denials preserved, network address file.'
 # Keep test artifacts for review; never delete a computed temporary tree.

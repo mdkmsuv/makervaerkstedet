@@ -259,6 +259,8 @@ function Invoke-RestartShutdown($Paths) {
 }
 
 function Invoke-RestartLocal($Paths) {
+    # An unanswered dialog must not hold the program folder during an update.
+    Set-Location -LiteralPath ([Environment]::SystemDirectory);[Environment]::CurrentDirectory=[Environment]::SystemDirectory
     Add-Type -AssemblyName System.Windows.Forms
     $answer=[Windows.Forms.MessageBox]::Show('Vil du genstarte hele Windows-serveren nu? Gem dit arbejde. Elever og maskiner mister forbindelsen under genstarten.','Genstart Makervaerkstedets server',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning,[Windows.Forms.MessageBoxDefaultButton]::Button2)
     if($answer -ne [Windows.Forms.DialogResult]::Yes){return @{accepted=$false;cancelled=$true}}

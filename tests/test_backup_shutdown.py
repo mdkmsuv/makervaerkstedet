@@ -72,6 +72,7 @@ class BackupShutdownTests(unittest.TestCase):
         app = module.Application.__new__(module.Application)
         app.folder = None
         app.demo = True
+        app.auth = mock.Mock(shared_file=None)
         app.instance_lock = None
         app.queue = mock.Mock()
         app.worker = app.firmware = app.cameras = None

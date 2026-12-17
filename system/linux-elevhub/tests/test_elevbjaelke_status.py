@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 FIL = Path(__file__).parents[1] / 'ansible/roles/kiosk/files/elevbjaelke.py'
@@ -52,6 +52,19 @@ class AnvendtVersionTest(unittest.TestCase):
 
 
 class BjaelkeKontaktTest(unittest.TestCase):
+    def test_timeout_cannot_overtake_a_fresh_pause_response(self):
+        bar = ELEVBAELKE.Bjaelke.__new__(ELEVBAELKE.Bjaelke)
+        bar._melding = None
+        bar.rod = type('Root', (), {'after': lambda self, delay, callback: None})()
+        with patch.object(ELEVBAELKE.threading, 'Thread') as thread:
+            thread.return_value.is_alive.return_value = True
+            bar.meld()
+            bar.meld()
+            self.assertEqual(thread.return_value.start.call_count, 1)
+            thread.return_value.is_alive.return_value = False
+            bar.meld()
+            self.assertEqual(thread.return_value.start.call_count, 2)
+
     def test_netfejl_aabner_offline_mode(self):
         bar = ELEVBAELKE.Bjaelke.__new__(ELEVBAELKE.Bjaelke)
         bar.konf = {'computer': 'pc-1', 'hub': 'https://hub:8773', 'ui_token': 'ui-token',
@@ -71,6 +84,36 @@ class BjaelkeKontaktTest(unittest.TestCase):
         self.assertTrue(bar.internet_aaben)
         self.assertEqual(bar.server_status, 'offline')
         self.assertTrue(bar.pause_overlay.called)
+
+    def test_first_valid_reply_after_outage_determines_whether_input_is_paused(self):
+        class Overlay(ELEVBAELKE.PauseOverlay):
+            def _show(self, _title, _message):
+                self._shown = True
+
+            def _destroy(self):
+                self._shown = False
+
+        bar = ELEVBAELKE.Bjaelke.__new__(ELEVBAELKE.Bjaelke)
+        bar.konf = {'computer': 'pc-1', 'hub': 'https://hub:8773', 'ui_token': 'ui-token',
+                    'ca_fil': '/ca.pem', 'internet_app': 'internet'}
+        bar.rod = type('Root', (), {'after': lambda self, _delay, callback: callback()})()
+        bar.pause_overlay = Overlay(bar.rod, clock=lambda: 10, wall_clock=lambda: 50000)
+        active = {'apps': [], 'pause': {'version': 4, 'paused': True, 'until': 100, 'remaining': 60}}
+        released = {'apps': [], 'pause': {'version': 5, 'paused': False, 'until': None}}
+        # Cold boot offline, server confirms, network drops, same pause resumes,
+        # then the teacher ends it before the computer reconnects.
+        replies = [TimeoutError(), active, ConnectionResetError(), active, TimeoutError(), released]
+        with patch.object(ELEVBAELKE, 'usb_noegler', return_value=[]), \
+                patch.object(ELEVBAELKE, 'lokal_status', return_value=None), \
+                patch.object(ELEVBAELKE, 'hent_json', side_effect=replies) as request:
+            for index, expected in enumerate((False, True, False, True, False, False)):
+                bar._meld()
+                self.assertEqual(bar.pause_overlay.paused, expected, index)
+                self.assertEqual(bar.pause_overlay._shown, expected, index)
+                self.assertEqual(bar.server_status, 'online' if index % 2 else 'offline')
+            self.assertEqual(request.call_args_list[3].kwargs['data']['pause_ack'],
+                             {'version': 4, 'shown': False})
+            self.assertEqual(bar.pause_overlay.acknowledgement(), {'version': 5, 'shown': False})
 
     def test_reachable_http_failure_does_not_open_offline_mode(self):
         bar = ELEVBAELKE.Bjaelke.__new__(ELEVBAELKE.Bjaelke)
@@ -94,16 +137,46 @@ class BjaelkeKontaktTest(unittest.TestCase):
         bar = ELEVBAELKE.Bjaelke.__new__(ELEVBAELKE.Bjaelke)
         bar.konf = {'computer': 'pc-1', 'hub': 'https://hub:8773', 'ui_token': 'ui-token',
                     'ca_fil': '/ca.pem', 'internet_app': 'internet'}
-        bar.internet_aaben = True
-        bar.server_status = 'offline'
         bar.rod = type('Root', (), {'after': lambda self, _delay, callback: callback()})()
         bar.pause_overlay = type('Overlay', (), {'acknowledgement': lambda self: None,
             'offline': lambda self: (_ for _ in ()).throw(AssertionError('must stay closed'))})()
         with patch.object(ELEVBAELKE, 'usb_noegler', return_value=[]), \
-                patch.object(ELEVBAELKE, 'hent_json', return_value={'not': 'a status'}):
+                patch.object(ELEVBAELKE, 'lokal_status', return_value=None), \
+                patch.object(ELEVBAELKE, 'hent_json') as request:
+            for reply in (None, {}, {'apps': None}):
+                with self.subTest(reply=reply):
+                    bar.internet_aaben = True
+                    bar.server_status = 'offline'
+                    request.return_value = reply
+                    bar._meld()
+                    self.assertEqual(bar.server_status, 'online')
+                    self.assertFalse(bar.internet_aaben)
+
+    def test_invalid_app_entry_closes_internet_without_losing_pause(self):
+        bar = ELEVBAELKE.Bjaelke.__new__(ELEVBAELKE.Bjaelke)
+        bar.konf = {'computer': 'pc-1', 'hub': 'https://hub:8773', 'ui_token': 'ui-token',
+                    'ca_fil': '/ca.pem', 'internet_app': 'internet'}
+        bar.rod = type('Root', (), {'after': lambda self, _delay, callback: callback()})()
+        bar.pause_overlay = Mock()
+        bar.pause_overlay.acknowledgement.return_value = None
+        internet = {'id': 'internet', 'aaben': True}
+        pause = {'version': 4, 'paused': True, 'until': 100, 'remaining': 60}
+        with patch.object(ELEVBAELKE, 'usb_noegler', return_value=[]), \
+                patch.object(ELEVBAELKE, 'lokal_status', return_value=None), \
+                patch.object(ELEVBAELKE, 'hent_json') as request:
+            for entry in (None, {'aaben': True}, {'id': ' ', 'aaben': True},
+                          {'id': 'scratch', 'aaben': 'false'}, {'id': 'scratch', 'aaben': 1}):
+                with self.subTest(entry=entry):
+                    bar.internet_aaben = True
+                    bar.pause_overlay.reset_mock()
+                    request.return_value = {'apps': [internet, entry], 'pause': pause}
+                    bar._meld()
+                    self.assertFalse(bar.internet_aaben)
+                    self.assertEqual(bar.server_status, 'online')
+                    bar.pause_overlay.update_pause.assert_called_once_with(pause)
+            request.return_value = {'apps': [internet, {'id': 'scratch', 'aaben': False}]}
             bar._meld()
-        self.assertEqual(bar.server_status, 'online')
-        self.assertFalse(bar.internet_aaben)
+            self.assertTrue(bar.internet_aaben)
 
 
 class LokalStatusTest(unittest.TestCase):

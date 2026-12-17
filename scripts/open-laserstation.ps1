@@ -22,5 +22,6 @@ if (-not $current) {
 }
 if (-not $current) { throw 'Laserstationen kunne ikke starte. Se logs i installationsmappen.' }
 if ($current.server.TrimEnd('/') -ne $config.server.TrimEnd('/')) { throw 'Den aabne station bruger en anden server. Den er ikke blevet genstartet.' }
-if (-not $NoBrowser) { Start-Process ($url + '/') }
-Write-Host ('Laserstation: ' + $url)
+$startPage = $url + '/makervaerkstedet.html'
+if (-not $NoBrowser) { Start-Process $startPage }
+Write-Host ('Makervaerkstedet: ' + $startPage)

@@ -13,7 +13,10 @@ const create=action=>({ok:true,action,result:{id:'new-printer',version:1}}), tic
 async function wait(p){let timer;try{return await Promise.race([p,new Promise((_,j)=>{timer=setTimeout(()=>j(new Error('fixture timeout')),1000)})])}finally{clearTimeout(timer)}}
 function res(status,body,ok=status>=200&&status<300){return{status,ok,json:async()=>body}}
 function fixture(fetch){const document=new D();IDS.forEach(id=>document.getElementById(id));const windows={};let uuid=0;
- const location={href:''};const context={document,console,location,window:{location,addEventListener(n,f){(windows[n]??=[]).push(f)},reload(){}},Option:class extends E{constructor(t,v){super('option');this.textContent=t;this.value=v}},crypto:{randomUUID:()=>`aaaaaaaa-aaaa-4aaa-8aaa-${String(++uuid).padStart(12,'0')}`},AbortController:class{constructor(){this.signal={}}abort(){}},setTimeout,clearTimeout,fetch};vm.runInNewContext(SCRIPT,context);return{context,document,windows}}
+ const location={href:''};const context={document,console,location,window:{location,addEventListener(n,f){(windows[n]??=[]).push(f)},reload(){}},Option:class extends E{constructor(t,v){super('option');this.textContent=t;this.value=v}},crypto:{randomUUID:()=>`aaaaaaaa-aaaa-4aaa-8aaa-${String(++uuid).padStart(12,'0')}`},AbortController:class{constructor(){this.signal={}}abort(){}},setTimeout,clearTimeout,fetch};vm.runInNewContext(SCRIPT,context);
+ const view=context.window.MakerspacePrinters.mount(document);
+ windows.pagehide=[view.stop];
+ return{context,document,windows}}
 const form=f=>f.document.getElementById('printer-form');
 const editFirst=f=>f.document.getElementById('printers').children[0].children.find(node=>node.tagName==='BUTTON');
 function fill(f,o={}){const v={name:'Ny',location:'Rum',model:'P1S',host:'192.0.2.8',serial:'s2',bed:'Textured PEI Plate',code:'secret',...o};for(const [id,x] of [['printer-name',v.name],['printer-location',v.location],['printer-model',v.model],['printer-host',v.host],['printer-serial',v.serial],['printer-bed-type',v.bed],['printer-access-code',v.code]])f.document.getElementById(id).value=x}

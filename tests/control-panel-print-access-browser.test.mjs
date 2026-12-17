@@ -35,7 +35,7 @@ test('the control panel opens only the requested print access and handles a fail
       if (url.pathname === '/api/laerer/oversigt') return overviewAvailable
         ? send({computere: [{navn: 'Værksted 02', ip: '192.0.2.2'}], apps: []})
         : route.fulfill({status: 503, json: {}});
-      if (url.pathname === '/api/makerspace/state') {
+      if (url.pathname === '/api/makerspace/printer-status') {
         const observed_at = Date.now() / 1000;
         return send({
           sources: {printers: 'ok'},
@@ -76,9 +76,9 @@ test('the control panel opens only the requested print access and handles a fail
     const printerStatus = page.locator('#printer-summary');
     await printerStatus.getByText('Orange printer', {exact: true}).waitFor();
     assert.equal(await printerStatus.getByRole('link', {name: 'Kontrollér printeren Orange printer'}).getAttribute('href', {timeout: 1500}),
-      'https://print.example.test:8781/laerer#printer-orange');
+      '#printer-orange');
     assert.equal(await printerStatus.getByRole('link', {name: 'Kontrollér printeren Hvid printer'}).getAttribute('href'),
-      'https://print.example.test:8781/laerer#printer-white');
+      '#printer-white');
     assert.equal(await printerStatus.getByRole('link', {name: 'Kontrollér printeren Grøn printer'}).count(), 0);
     assert.equal(await printerStatus.getByRole('link', {name: 'Kontrollér printeren Gammel observation'}).count(), 0);
     await page.goBack();
@@ -113,117 +113,56 @@ test('the control panel opens only the requested print access and handles a fail
   }
 });
 
-test('the control panel opens the protected print queue even when printer status is unavailable', async () => {
+test('the queue is repaired in place even when a legacy teacher URL is configured', async () => {
   const browser = await chromium.launch({channel: 'chrome'});
   try {
-    const context = await browser.newContext({viewport: {width: 320, height: 844}});
+    const context = await browser.newContext({viewport:{width:1366,height:768}});
     const page = await context.newPage();
-    const printOrigin = 'https://print.example.test:8781';
-    let releaseTeacherState, teacherStateRequested;
-    const teacherStateGate = new Promise(resolve => { releaseTeacherState=resolve; });
-    const firstTeacherState = new Promise(resolve => { teacherStateRequested=resolve; });
-    const printWeb = fileURLToPath(new URL('../system/web/', import.meta.url));
-    const writes = [];
-    let configured = true, unavailableOverview = false;
-    let printSession = false;
-    let jobs = [{id: 'first', filename: 'Første model.stl', status: 'queued', created: 1},
-      {id: 'second', filename: 'Anden model.stl', status: 'queued', created: 2}];
+    page.setDefaultTimeout(5000);
+    const errors = [], outside = [], writes = [];
+    let available = false;
+    const job = {id:'a'.repeat(32),filename:'Testmodel.stl'};
+    page.on('pageerror', e => errors.push(e.message));
     await page.route('**/*', async route => {
-      const request = route.request();
-      const {origin, pathname} = new URL(request.url());
-      if (![base, printOrigin].includes(origin)) return route.abort();
+      const req=route.request(), url = new URL(req.url());
       const send = json => route.fulfill({json});
-      if (origin === base && pathname === '/api/laerer/session') return send({logget_ind: true});
-      if (origin === base && pathname === '/api/makerspace/state' && unavailableOverview) return route.fulfill({status:503,json:{}});
-      if (origin === base && pathname === '/api/makerspace/state') return send({
-        sources: {printers: 'unavailable'}, ...(configured && {print_review_url: printOrigin + '/laerer'})
+      if (url.origin !== base) {outside.push(url.origin); return route.abort();}
+      if (url.pathname === '/api/laerer/session') return send({logget_ind:true});
+      if (url.pathname === '/api/laerer/oversigt') return send({computere:[], apps:[]});
+      if (url.pathname === '/api/makerspace/printer-status') return send({
+        sources:{printers:'unavailable'},print_review_url:'https://print.example.test:8781/laerer'
       });
-      if (origin === base && pathname === '/api/makerspace/print-queue') return route.fulfill({status:503,json:{error:'Køen er ikke tilgængelig'}});
-      if (origin === printOrigin && pathname === '/api/auth/status') return send({teacher: printSession});
-      if (origin === printOrigin && pathname === '/api/auth/login') {
-        assert.deepEqual(request.postDataJSON(), {code: 'syntetisk-kode'});
-        printSession = true;
-        return send({ok: true});
-      }
-      if (origin === printOrigin && pathname === '/api/state') {
-        if (printSession) {
-          teacherStateRequested();
-          await teacherStateGate;
+      if (url.pathname === '/api/makerspace/print-queue') {
+        if (!available) return route.fulfill({status:503, json:{error:'Prøv igen.'}});
+        if (req.method() === 'POST') {
+          writes.push(req.postDataJSON());
+          if (writes.length === 1) return route.fulfill({status:409,json:{error:'Hent igen.'}});
+          return send({id:job.id, status:'cancelled'});
         }
-        return send({printers: [], colours: [], paused: true, demo: true, jobs: printSession ? jobs : []});
+        return send({jobs:writes.length < 2 ? [job] : []});
       }
-      if (origin === printOrigin && pathname === '/api/jobs/resolve') {
-        assert.equal(printSession, true);
-        const body = request.postDataJSON();
-        writes.push(body);
-        if (writes.length === 1) return route.fulfill({status: 409, json: {error: 'Printet kunne ikke fjernes. Prøv igen.'}});
-        jobs = jobs.filter(job => job.id !== body.id);
-        return send({ok: true});
-      }
-      if (pathname.startsWith('/api/')) return send({});
-      const file = pathname === '/kontrolpanel' ? 'kontrolpanel.html'
-        : pathname === '/laerer' ? 'index.html' : pathname.slice(1);
-      await route.fulfill({path: path.join(origin === base ? web : printWeb, file)}).catch(() => route.fulfill({status: 404}));
+      if (url.pathname.startsWith('/api/')) return send({});
+      const file = url.pathname === '/kontrolpanel' ? 'kontrolpanel.html' : url.pathname.slice(1);
+      try { await route.fulfill({path:path.join(web,file)}); } catch { await route.fulfill({status:404}); }
     });
-
-    await page.goto(base + '/kontrolpanel');
-    const printerEntry=page.getByRole('link',{name:/^3D-printere/});
-    await printerEntry.press('Enter');
-    await page.waitForURL(/#printopgaver$/,{timeout:5000});
-    const printerNavigation=page.getByRole('navigation',{name:'Printeropgaver'});
-    await printerNavigation.getByRole('link',{name:'Status og adgang',exact:true}).press('Enter');
-    await page.getByRole('region',{name:'Printadgang',exact:true}).waitFor();
-    await page.getByText('Printerstatus kunne ikke hentes.', {exact: false}).waitFor();
-    await printerNavigation.getByRole('link', {name: 'Printopgaver', exact: true}).press('Enter');
-    const queueLink = page.getByRole('link', {name: 'Åbn køen i Printværkstedet', exact:true});
-    await queueLink.waitFor({timeout: 2500});
-    assert.equal(await queueLink.evaluate(link => link.getBoundingClientRect().height >= 44
-      && link.getBoundingClientRect().right <= innerWidth), true);
-    await page.getByText('Brug Printværkstedets lærerkode.',{exact:true}).waitFor();
-    assert.deepEqual((await new AxeBuilder({page}).include('[data-view="printere"]').analyze()).violations.map(({id}) => id), []);
-    await queueLink.press('Enter');
-    await page.waitForURL(printOrigin + '/laerer#teacher-queue');
-    assert.equal(await page.getByRole('button', {name: 'Fjern fra køen'}).count(), 0);
-    await page.getByLabel('Lærerkode').fill('syntetisk-kode');
-    await page.getByRole('button', {name: 'Åbn', exact: true}).click();
-    const heading = page.getByRole('heading', {name: 'Print i kø', exact: true});
-    try {
-      await firstTeacherState;
-      assert.equal(await heading.isHidden(),true,'Vent på lærerens køstatus før overskriften får fokus');
-    } finally { releaseTeacherState(); }
-    await heading.waitFor();
-    await page.waitForFunction(() => document.activeElement?.textContent === 'Print i kø');
-    await page.keyboard.press('Tab');
-    assert.equal(await page.locator(':focus').getAttribute('data-resolve'), 'first');
-    await page.waitForResponse(response => new URL(response.url()).pathname === '/api/state');
-    assert.equal(await page.locator(':focus').getAttribute('data-resolve'), 'first');
-    const queue = page.getByRole('region', {name: 'Print i kø'});
-    const remove = queue.getByRole('button', {name: 'Fjern fra køen: Første model.stl'});
-    assert.equal(await remove.evaluate(button => button.getBoundingClientRect().height >= 44), true);
-    await page.keyboard.press('Enter');
-    const selectedRow = queue.locator('.attention-row').filter({has: page.getByRole('button', {name: 'Fjern fra køen: Første model.stl'})});
-    await selectedRow.getByRole('alert').getByText('Printet kunne ikke fjernes. Prøv igen.').waitFor();
-    assert.equal(await remove.evaluate(button => document.activeElement === button), true);
-    assert.deepEqual((await new AxeBuilder({page}).include('#teacher-queue').include('#teacher-queue-error').analyze()).violations.map(({id}) => id), []);
-    await page.keyboard.press('Enter');
-    await queue.getByText('Første model.stl', {exact: true}).waitFor({state: 'hidden'});
-    assert.equal(await queue.getByText('Anden model.stl', {exact: true}).isVisible(), true);
-    assert.deepEqual(writes, [{id: 'first', result: 'cancelled'}, {id: 'first', result: 'cancelled'}]);
-    await page.waitForFunction(() => document.activeElement?.textContent === 'Print i kø');
-
-    await page.goBack();
-    await queueLink.waitFor();
-    configured = false;
-    await page.getByRole('button', {name: 'Hent printstatus', exact: true}).click();
-    await page.getByText('Printkøens adresse er ikke sat op.', {exact: false}).waitFor();
-    assert.equal(await queueLink.count(), 0);
-    unavailableOverview = true;
-    await page.getByRole('button', {name: 'Hent printstatus', exact: true}).click();
-    await page.getByText('Printværkstedets adresse kunne ikke hentes. Vælg Hent printstatus igen.',{exact:true}).waitFor({timeout:3000});
-    unavailableOverview = false; configured = true;
-    await page.getByRole('button', {name: 'Hent printstatus', exact: true}).click();
-    await queueLink.waitFor({timeout:3000});
-  } finally {
-    await browser.close();
-  }
+    await page.goto(base + '/kontrolpanel#teacher-queue');
+    await page.locator('#waiting-print-fallback').waitFor();
+    assert.equal(await page.locator('a[href*="print.example.test"]').count(),0);
+    await page.getByText('Printerstatus mangler.',{exact:false}).waitFor();
+    available = true;
+    await page.getByRole('button',{name:'Hent printstatus',exact:true}).click();
+    const remove = page.getByRole('button',{name:'Fjern fra køen · Testmodel.stl · AAAAAAAA',exact:true});
+    await remove.waitFor();
+    page.once('dialog', d=>d.dismiss());
+    await remove.press('Enter');
+    assert.equal(writes.length,0);
+    page.on('dialog', d=>d.accept());
+    await remove.click();
+    await page.getByText('Printet venter ikke længere i køen.').waitFor();
+    await remove.click();
+    await page.getByText('Ingen print venter i køen.').waitFor();
+    assert.deepEqual(writes, [{id:job.id,confirmed:true},{id:job.id,confirmed:true}]);
+    assert.deepEqual(outside,[]);
+    assert.deepEqual(errors,[]);
+  } finally { await browser.close(); }
 });

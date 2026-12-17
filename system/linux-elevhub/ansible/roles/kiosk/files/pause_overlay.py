@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Black pause screen with an X11-wide keyboard/pointer grab.
 
-Open applications stay alive. A teacher's release or the server's bounded
-pause deadline releases input; a short network outage must not unlock it.
+Open applications stay alive. A teacher's release, a transport outage or
+the bounded pause deadline releases input. Reconnection applies fresh state.
 This controls the kiosk session, not physical power or an administrator's SSH.
 """
 from __future__ import annotations
@@ -73,8 +73,6 @@ class PauseOverlay:
         self._title.pack()
         self._body = tk.Label(frame, text=message, font=('Metrophobic', 20),
                               bg='#080808', fg='#e1e1e1', justify='center', wraplength=wrap)
-        if not self._pause:
-            self._body.pack(pady=10)
         win.deiconify()
         win.update_idletasks()
 
@@ -172,17 +170,17 @@ class PauseOverlay:
         else:
             self._title.configure(text=title)
             self._body.configure(text=message)
-        if self._pause:
-            self._body.pack_forget()
-        else:
+        if message:
             self._body.pack(pady=10)
+        else:
+            self._body.pack_forget()
         self._secure()
         if self.window is not None and self._timer is None:
             self._timer = self.host.after(250, self._refresh_text)
 
     def _render(self):
         if self._pause:
-            self._show('Skærmpause', '')
+            self._show('Skærmpause', self._message)
         elif self._closure:
             self._show('Værkstedet er midlertidigt lukket',
                        f'{self._workshop.capitalize()} åbner igen, når læreren giver besked.')
@@ -207,7 +205,8 @@ class PauseOverlay:
             self._pause = False
             self._deadline = None
         self._version = state['version']
-        self._message = state.get('message', '') if isinstance(state.get('message', ''), str) else ''
+        message = state.get('message')
+        self._message = ' '.join(message[:280].split()) if isinstance(message, str) else ''
         self._render()
 
     def update_workshop_closed(self, closed, workshop='værkstedet'):
@@ -218,7 +217,8 @@ class PauseOverlay:
     def offline(self):
         """Release server-controlled pause/closure while the hub is unreachable."""
         self._pause = False
-        self._deadline = None
+        # Keep the original cap in case the same version returns, never a
+        # lock. Only update_pause() may show a new server-confirmed pause.
         self._closure = False
         self._render()
 

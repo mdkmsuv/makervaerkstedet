@@ -234,9 +234,10 @@ Write-Host '2. Åbn SSH til en registreret computer'
 Write-Host '3. Kontrollér opsætning'
 Write-Host '4. Kopiér offentlig skolefil til USB'
 Write-Host '5. Se status for skolens lærerkode'
-Write-Host '6. Åbn lokale lærerpaneler'
+Write-Host '6. Åbn lærerpanelet'
 Write-Host '7. Afmeld elevcomputer (også defekt eller offline)'
-Write-Host '8. Åbn serverens kontrolpanel (printere, computere og versioner)'
+Write-Host ''
+Write-Host 'Backup og serverdrift'
 Write-Host '9. Opret og kontrollér offline backup'
 Write-Host '10. Kontrollér en eksisterende backup'
 Write-Host '11. Gendan backup til en isoleret prøve'
@@ -276,31 +277,16 @@ switch ($choice) {
     } else {
       $configured = Test-Path -LiteralPath (Join-Path $DataRoot 'hub\laerer.json') -PathType Leaf
     }
-    if ($configured) { Write-Host 'Skolens lærerkode er valgt. Brug den til kontrolpanelet, Printværkstedet og laserstationen.' }
-    else { Write-Host 'Åbn kontrolpanelet på serveren med punkt 8, og vælg skolens lærerkode.' }
+    if ($configured) { Write-Host 'Skolens lærerkode er valgt. Åbn lærerpanelet med punkt 6.' }
+    else { Write-Host 'Åbn lærerpanelet med punkt 6, og vælg skolens lærerkode.' }
   }
-  '6' {
+  # Ældre installationsvejledninger henviser til 8. Begge valg åbner én fane.
+  { $_ -in '6', '8' } {
     if ($startupMode -eq 'generation-v1') {
       $urls = Invoke-SchoolAdmin 'urls'
-      if ($urls.PSObject.Properties.Name -contains 'teacher' -and $null -ne $urls.teacher) { Open-LocalUrl $urls.teacher -Teacher }
-      foreach ($key in @('design','laser')) { if ($urls.PSObject.Properties.Name -contains $key -and $null -ne $urls.$key) { Open-LocalUrl $urls.$key } }
+      Open-LocalUrl $urls.teacher -Teacher
     } else {
       & (Join-Path $PSScriptRoot 'Open-ControlPanel.ps1')
-      $teacherBackendPort = if ($owner.PSObject.Properties.Name -contains 'teacherBackendPort') { [int]$owner.teacherBackendPort } else { 8767 }
-      Start-Process ('http://127.0.0.1:' + $teacherBackendPort)
-      $school = Get-Content -LiteralPath (Join-Path $DataRoot 'school.json') -Raw | ConvertFrom-Json
-      if ($school.role -eq 'makerspace') {
-        $laserConfig = Get-Content -LiteralPath (Join-Path $DataRoot 'laserstation\laser-installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($null -eq $laserConfig -or $laserConfig -isnot [pscustomobject] -or
-            ($laserConfig.port -isnot [int] -and $laserConfig.port -isnot [long]) -or
-            $laserConfig.port -lt 1024 -or $laserConfig.port -gt 65535) {
-          throw 'Laserstationens gemte port er ugyldig. Kontrollér laser-installation.json i skolens datamappe.'
-        }
-        # Administrationen er hævet. Åbn kun adressen; stationen startes af
-        # brugerens egen genvej eller ved næste logon med brugerrettigheder.
-        Write-Host 'Hvis laserstationens side ikke svarer: åbn Elevhub Laserstation på skrivebordet hos den bruger, der betjener laseren.'
-        Start-Process ('http://127.0.0.1:{0}/' -f [int]$laserConfig.port)
-      }
     }
   }
   '7' {
@@ -309,10 +295,6 @@ switch ($choice) {
     if ($confirm -ne $name) { throw 'Bekræftelsen matchede ikke.' }
     Invoke-Enrollment 'revoke' @('--name', $name, '--confirm-name', $confirm)
     Write-Host 'Elevcomputeren er afmeldt. Den kan tilmeldes på ny med en ny kode; læreren vælger derefter opdateringstilknytning igen.'
-  }
-  '8' {
-    if ($startupMode -eq 'generation-v1') { $urls = Invoke-SchoolAdmin 'urls'; Open-LocalUrl $urls.controlpanel -Teacher }
-    else { & (Join-Path $PSScriptRoot 'Open-ControlPanel.ps1') }
   }
   '9' { Invoke-BackupMenu $choice }
   '10' { Invoke-BackupMenu $choice }

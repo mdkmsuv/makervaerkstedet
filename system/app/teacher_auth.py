@@ -2,6 +2,7 @@
 from collections import defaultdict, deque
 import hashlib
 import hmac
+import ipaddress
 from http.cookies import CookieError, SimpleCookie
 import json
 import os
@@ -13,6 +14,30 @@ import time
 
 class LoginLimited(Exception):
     retry_after = 60
+
+
+def teacher_panel_origin(config):
+    """The installed HTTPS panel. Request headers never select the destination."""
+    teacher = ipaddress.IPv4Address(str(config['laerer_adresse']))
+    server = ipaddress.IPv4Address(str(config['elev_adresse']))
+    port = config['laerer_port']
+    if (teacher.is_unspecified or teacher.is_multicast
+            or str(teacher) not in ('127.0.0.1', str(server))):
+        raise ValueError('Lærerpanelet skal høre til den lokale serverinstallation.')
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError('Lærerpanelets port er ugyldig.')
+    return f'https://{teacher}:{port}'
+
+
+def installed_teacher_panel(folder):
+    """Return no link for a standalone service or a missing school profile."""
+    try:
+        path = Path(folder).resolve().parent / 'konfiguration.json'
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024 * 1024:
+            return None
+        return teacher_panel_origin(json.loads(path.read_text(encoding='utf-8-sig')))
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
 
 
 def shared_teacher_code_file(folder):

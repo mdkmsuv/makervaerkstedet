@@ -51,6 +51,7 @@ async function fixture(){
       return v.state?{name:v.state.name,width:v.state.width,height:v.state.height,items:v.state.items}:v;
      });
      const before=await geometry();
+     if(kind==='3dprint')await page.locator('#project-menu > summary').click();
      await page.getByRole('button',{name:/^Gem projekt/}).filter({visible:true}).click();await page.getByText(/Gemt på denne computer/).waitFor();
      const list=await(await page.request.get(f.urls.projekter+'/_elevhub/projekter/api/list')).json();
      const project=list.projects.find(p=>p.kind===kind);assert(project);assert.match(project.folder,/5A.*Testelev/);
@@ -80,6 +81,26 @@ async function fixture(){
     await page.goto(f.urls.projekter);await page.locator('#home-link').click();await page.locator('article[data-app="'+kind+'"] .app-open').click();
     await page.waitForURL(f.urls[kind]+'**');await page.locator('#project-classroom').waitFor();
    });
+   await check('Folie exits to the real workshop list and retains the drawing on cancel or failed lookup',async()=>{
+    await started(f.urls.folie);
+    await page.getByRole('button',{name:'Firkant',exact:true}).click();
+    const before=await page.evaluate(()=>window.ElevhubProjectAdapter.signature());
+    const back=page.getByRole('button',{name:'Vælg værksted'});
+    await page.route('**/_elevhub/projekter/api/config',route=>route.fulfill({json:{home_url:'https://example.test/other'}}),{times:1});
+    await back.press('Enter');
+    await page.locator('#notice').filter({hasText:'Din tegning er stadig åben'}).waitFor();
+    assert.equal(await page.evaluate(()=>window.ElevhubProjectAdapter.signature()),before);
+    await back.press('Enter');
+    await page.locator('#project-finish-continue').click();
+    assert.equal(await page.evaluate(()=>window.ElevhubProjectAdapter.signature()),before);
+    assert(await back.evaluate(e=>document.activeElement===e));
+    await back.press('Enter');
+    await page.locator('#project-finish-save').click();
+    await page.waitForURL(f.urls.projekter+'_elevhub/projekter/home');
+    await page.locator('article[data-app="folie"] .app-open').waitFor();
+    assert.equal(await page.locator('#apps > article').count(),6);
+    await snap('real-folie-home');
+   });
    await check('real launcher: projects link completes authenticated finish request',async()=>{
     await page.goto(f.urls.projekter);await page.locator('#home-link').click();await page.locator('.sidebar [data-project-link]').click();await page.locator('#shelf-sidebar').waitFor();
    });
@@ -87,8 +108,9 @@ async function fixture(){
   }
   if(process.argv.includes('--entrance-only')){
    await home();assert.equal(await page.locator('.sidebar').count(),1,'New entrance must have the pupil sidebar');assert.equal(await page.getByRole('link',{name:/Få en idé/}).count(),0);
-   const cards=await page.locator('#apps > article').evaluateAll(es=>es.slice(0,4).map(e=>e.getBoundingClientRect().bottom));assert.equal(cards.length,4);assert(cards.every(bottom=>bottom<=708),'Four main workshops must fit');
-   assert(await page.locator('#workshop-scroll-hint').isVisible());console.log('PASS new student entrance');return;
+   const cards=await page.locator('#apps > article').evaluateAll(es=>es.map(e=>e.getBoundingClientRect().bottom));
+   assert.equal(cards.length,6);assert(cards.every(bottom=>bottom<=708),'All six workshops must fit on a pupil desktop');
+   assert(await page.locator('#workshop-scroll-hint').isHidden());console.log('PASS new student entrance');return;
   }
   if(process.argv.includes('--axe-only')){await started(f.urls.folie);await audit('folie');assert.deepEqual(axe[0].violations,[],'Folie has remaining axe violations');console.log('PASS Folie axe: no violations');return;}
   await check('launch error after scrolling is visible with recovery',async()=>{await home();finish='error';await page.locator('article[data-app="folie"] .app-open').click();await page.locator('#fejl').filter({hasText:/Prøv igen/}).waitFor();await snap('launch-error');const box=await page.locator('#fejl').boundingBox();assert(box&&box.y>=0&&box.y+box.height<=708,'Error must be wholly inside viewport after scrolled launch: '+JSON.stringify(box));});
@@ -109,6 +131,28 @@ async function fixture(){
   await check('finish cancellation preserves current page',async()=>{await home();finish='cancelled';const before=page.url(),n=finishCalls;await page.locator('article[data-app="folie"] .app-open').click();await page.waitForTimeout(400);assert(finishCalls>n);assert.equal(page.url(),before);finish='completed';});
   await check('server closure blocks launch at click time',async()=>{await home();await page.request.get(f.urls.hub+'/__set?mode=closed');await page.locator('article[data-app="folie"] .app-open').click();await page.locator('#fejl').filter({hasText:/lærer|ikke åbnes/}).waitFor();assert(page.url().startsWith(f.urls.hub));});
   await check('offline local workshop remains available',async()=>{await home('down');assert.match(await page.locator('article[data-app="folie"]').innerText(),/Tilgængelig offline/);assert.match(await page.locator('article[data-app="microbit"]').innerText(),/Kræver internet/);await page.locator('article[data-app="folie"] .app-open').click();await page.waitForURL(f.urls.folie+'**');});
+  for(const width of [1280,1366,1920])await check('Folie visible shape names and toolbar at '+width,async()=>{
+   await page.setViewportSize({width,height:width===1920?1020:width===1366?708:680});
+   await started(f.urls.folie);
+   await page.getByRole('button',{name:'Firkant',exact:true}).click();
+   await page.evaluate(()=>document.fonts.ready);
+   const failures=await page.evaluate(()=>{
+    const results=[];
+    for(const node of document.querySelectorAll('.tool-grid [data-add] span,.project-actions button .laser-action-label')){
+     if(!node.getClientRects().length)continue;
+     const r=document.createRange();r.selectNodeContents(node);
+     const b=node.closest('button').getBoundingClientRect(),t=r.getBoundingClientRect();
+     if(t.left<b.left||t.right>b.right||t.bottom>b.bottom||t.top<b.top||r.getClientRects().length>1)results.push(node.textContent);
+    }
+    const top=id=>document.getElementById(id).getBoundingClientRect().top;
+    if(Math.abs(top('new-button')-top('export-button'))>3)results.push('project actions wrapped');
+    const label=document.querySelector('.selection-label').getBoundingClientRect();
+    const drawing=document.getElementById('workspace').getBoundingClientRect();
+    if(label.top<drawing.top||label.bottom>drawing.bottom||label.left<drawing.left||label.right>drawing.right)results.push('measurement');
+    return results;
+   });
+   assert.deepEqual(failures,[]);
+  });
   for(const width of [1366,1920])await check('Folie full help/new labels at '+width,async()=>{await page.setViewportSize({width,height:width===1366?708:1020});await started(f.urls.folie);const data=await page.locator('.laser-action-label').evaluateAll(es=>es.filter(e=>/Hjælp|Ny tegning/.test(e.textContent)).map(e=>{const range=document.createRange();range.selectNodeContents(e);const t=range.getBoundingClientRect(),b=e.closest('button').getBoundingClientRect();return {text:e.textContent,textRight:t.right,buttonRight:b.right,textLeft:t.left,buttonLeft:b.left};}));assert.equal(data.length,2);assert(data.every(e=>e.textRight<=e.buttonRight&&e.textLeft>=e.buttonLeft),JSON.stringify(data));await snap('folie-'+width);if(width===1366)await audit('folie');});
   await page.setViewportSize({width:1366,height:708});
   await started(f.urls.folie);

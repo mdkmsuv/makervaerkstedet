@@ -11,12 +11,7 @@
       "port": 8770,
       "bagved": "127.0.0.1:8765",
       "regler": "printvaerksted",
-      "beskrivelse": "Send din 3D-figur til printeren.",
-      "laererside": "http://{vaert}:8765/laerer",
-      "laererside_note": "Printværkstedets egen lærerkode.",
-      "skjul": [
-        "a[href=\"/laerer\"]"
-      ],
+      "beskrivelse": "Lav en 3D-figur, og send den til printkøen.",
       "kategori": "Design og fremstilling"
     },
     {
@@ -27,8 +22,6 @@
       "bagved": "127.0.0.1:8766",
       "regler": "laser",
       "beskrivelse": "Tegn noget, laseren kan skære eller gravere.",
-      "laererside": "http://localhost:8767/",
-      "laererside_note": "Afleveringer. Kun på selve serveren.",
       "skjul": [
         "#workshop-home"
       ],
@@ -42,8 +35,6 @@
       "bagved": "127.0.0.1:8766",
       "regler": "folie",
       "beskrivelse": "Lav klistermærker og tøjtryk i folie.",
-      "laererside": "",
-      "laererside_note": "Folie gemmes på USB-nøgle. Ingen lærerkø.",
       "skjul": [
         "#workshop-home"
       ],
@@ -67,9 +58,7 @@
         "api.github.com",
         "immersivereaderprod.cognitiveservices.azure.com"
       ],
-      "kategori": "Kode og teknologi",
-      "laererside": "",
-      "laererside_note": "MakeCode online. USB og Bluetooth afprøves på elevudstyret."
+      "kategori": "Kode og teknologi"
     },
     {
       "id": "scratch",
@@ -80,8 +69,6 @@
       "mappe": null,
       "beskrivelse": "Lav spil, historier og animationer. Gem dit projekt som .sb3.",
       "kategori": "Kode og teknologi",
-      "laererside": "",
-      "laererside_note": "Lokal editor. Projekter gemmes som filer på elevcomputeren.",
       "lokal_service": true,
       "lokal_port": 8792
     },
@@ -93,8 +80,6 @@
       "luk_ved_genstart": true,
       "beskrivelse": "Find billeder til dit projekt, og gem dem.",
       "start_url": "https://www.google.com/imghp?hl=da&safe=active",
-      "laererside": "",
-      "laererside_note": "Kun browseren på elevcomputerne. Google SafeSearch er altid slået til.",
       "kategori": "Adgang til nettet"
     }
   ]

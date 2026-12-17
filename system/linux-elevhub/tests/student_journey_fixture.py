@@ -67,6 +67,23 @@ def main():
             cleanup.callback(server.server_close)
             return server
 
+        if '--installed-laser' in sys.argv:
+            # Exercise the actual installed editor through its local gateway.
+            # Both queue surfaces share a disposable, loopback-only inbox.
+            sys.path.insert(0, str(ROOT / 'tests' / 'fixtures'))
+            from installed_app_server import project_servers
+            local, workshops, urls = project_servers(root, ('laser',))
+            manage(local)
+            laser = manage(workshops[0])
+            central = manage(create_server(root / 'laser', port=0))
+            teacher = manage(create_server(root / 'laser', port=0, surface='teacher', inbox=central.inbox))
+            urls['design'] = f'http://127.0.0.1:{central.server_port}'
+            urls['laserPanel'] = f'http://127.0.0.1:{teacher.server_port}/api/makerspace/laser/panel/jobs'
+            urls['panelKey'] = central.inbox.makerspace_key
+            laser.inbox = ForwardingInbox(urls['design'])
+            run_servers(servers, cleanup, urls)
+            return
+
         store, navigation = Projektarkiv(root/'projects'), Navigation()
         local = manage(make_server(0, store, navigation=navigation))
         laser, folie = create_local_servers('http://127.0.0.1:1', laser_port=0, folie_port=0, projects_port=local.server_port)
@@ -138,11 +155,15 @@ def main():
         hub = manage(kiosk.ThreadingHTTPServer(('127.0.0.1',0), kiosk.Handler))
         kiosk.PORT = hub.server_port
         urls['hub'] = f'http://127.0.0.1:{hub.server_port}'
-        for server in servers:
-            threading.Thread(target=server.serve_forever, daemon=True).start()
-            cleanup.callback(server.shutdown)
-        print(json.dumps(urls), flush=True)
-        sys.stdin.readline()
+        run_servers(servers, cleanup, urls)
+
+
+def run_servers(servers, cleanup, urls):
+    for server in servers:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        cleanup.callback(server.shutdown)
+    print(json.dumps(urls), flush=True)
+    sys.stdin.readline()
 
 
 if __name__ == '__main__':

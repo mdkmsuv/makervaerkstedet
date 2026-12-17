@@ -52,10 +52,20 @@ class PauseSafety:
         self.stop()
         try:
             boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+            if not boot:
+                return None
             previous = json.loads(self.path.read_text()) if self.path.exists() else {}
             if previous.get('key') == key:
                 if previous.get('blocked'):
-                    return None
+                    # Lost power leaves the pre-grab marker behind. It protects
+                    # against crash loops on *this* boot, not a fresh pause
+                    # response after a full reboot. Keep actual watchdog faults
+                    # blocked until the teacher issues a new version.
+                    old_boot = previous.get('boot')
+                    if (previous.get('reason') != 'armed' or old_boot == boot
+                            or not isinstance(old_boot, str)
+                            or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', old_boot)):
+                        return None
                 if previous.get('boot') == boot:
                     deadline = min(deadline, float(previous['deadline']))
             if not math.isfinite(deadline) or deadline <= safety_clock():

@@ -74,6 +74,46 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(mime, 'image/png')
         self.assertTrue(self.admin.overview()['managed'])
 
+    def test_explicit_dark_colour_is_available_in_profile_and_distribution(self):
+        body = self.body(colour='#1F5A8C', dark_colour='#143C5E')
+        first = self.admin.save(body)
+        distributed = self.admin.distribution()
+        self.assertEqual(self.admin.overview()['profile']['dark_colour'], '#143c5e')
+        self.assertEqual(distributed['manifest']['value']['brand_dark'], '#143c5e')
+        self.assertEqual(distributed['manifest']['value']['brand'], '#1f5a8c')
+        css = READER.school_appearance_asset(self.root, 'website.css')[0]
+        self.assertIn(b'--brand-dark:#143c5e', css)
+        self.assertEqual(self.admin.save(body), first)
+
+        self.admin.save(self.body(1, colour='#1f5a8c', school_name='Ændret navn'))
+        self.assertEqual(self.admin.overview()['profile']['dark_colour'], '#143c5e')
+        self.admin.save(self.body(2, colour='#1f5a8c', dark_colour=None))
+        self.assertIsNone(self.admin.overview()['profile']['dark_colour'])
+        self.assertNotEqual(READER.school_appearance(self.root)['brand_dark'], '#143c5e')
+
+    def test_explicit_colour_pair_must_have_readable_white_text_and_dark_order(self):
+        self.admin.save(self.body())
+        before = self.manifest()
+        for colour, dark, error in [
+                ('#ffffff', '#143c5e', 'profile_colour_too_light'),
+                ('#1f5a8c', '#cacaca', 'profile_dark_colour_too_light'),
+                ('#143c5e', '#1f5a8c', 'profile_dark_colour_lighter'),
+                ('#1f5a8c', 'navy', 'invalid_profile_dark_colour')]:
+            with self.subTest(colour=colour, dark=dark):
+                self.assert_error(self.body(1, colour=colour, dark_colour=dark), error)
+                self.assertEqual(self.manifest(), before)
+
+    def test_default_colour_uses_the_installed_theme_after_a_custom_profile_is_saved(self):
+        hub = self.root / 'hub'
+        (self.root / 'school.json').write_text(
+            json.dumps({'schemaVersion': 1, 'theme': 'green', 'brand': '#1f5a8c', 'brand_dark': '#143c5e'}),
+            encoding='utf-8')
+        admin = self.module.SchoolProfileAdmin(hub)
+        admin.save(self.body())
+        self.assertEqual(admin.overview()['defaultColour'], '#26734d')
+        self.assertEqual(READER.school_appearance(hub)['theme'], 'green')
+        self.assertEqual(self.admin.overview()['defaultColour'], '#c62b2f')
+
     def test_retry_after_lost_response_is_idempotent_before_revision_check(self):
         body = self.body()
         first = self.admin.save(body)

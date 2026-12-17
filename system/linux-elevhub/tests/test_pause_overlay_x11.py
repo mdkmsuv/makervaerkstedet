@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import json
 import os
 import pathlib
 import secrets
@@ -643,6 +644,51 @@ class PauseOverlayX11Test(unittest.TestCase):
         self.assertIsNotNone(self.overlay.window)
         self.assertEqual(self.overlay.acknowledgement(), {"version": 1, "shown": True})
         self.assertEqual(self.probe.lines, [], "paused input reached the other Tk process")
+
+    def test_only_the_teachers_optional_message_is_shown_below_the_title(self):
+        self._pause()
+        self.assertTrue(self.overlay._body.winfo_ismapped())
+        self.assertEqual(self.overlay._body.cget('text'), 'Gem dit arbejde først')
+        self.overlay.update_pause({'paused': True, 'version': 2, 'remaining': 45,
+                                   'until': time.time() + 45, 'message': '   '})
+        self._pump(.15)
+        self.assertFalse(self.overlay._body.winfo_ismapped())
+        self.assertEqual(self.overlay.window.grab_status(), 'global')
+
+    def test_interrupted_boot_requires_server_then_releases_and_resumes_on_reconnect(self):
+        ledger = self.overlay._safety.path
+        state = {'paused': True, 'version': 7, 'until': time.time() + 90, 'remaining': 90}
+        ledger.write_text(json.dumps({
+            'key': [7, state['until']], 'boot': 'b364266b-90bc-4fa8-83e4-8d16f1fafd45',
+            'deadline': 0, 'blocked': True, 'reason': 'armed',
+        }))
+        self.overlay.offline()
+        self.assertIsNone(self.overlay.acknowledgement())
+        self.assertIsNone(self.overlay.window)
+        self.overlay.update_pause(state)
+        self._pump(.2)
+        self.assertEqual(self.overlay.window.grab_status(), 'global')
+        self.assertEqual(self.overlay.acknowledgement(), {'version': 7, 'shown': True})
+        original = self.overlay._deadline
+
+        self.overlay.offline()
+        self.assertIsNone(self.overlay.window)
+        self.assertEqual(self.overlay.acknowledgement(), {'version': 7, 'shown': False})
+        self._pump(.15)  # Let X11 deliver the unmap before injecting input.
+        self._xtest.click()
+        self._xtest.key('b')
+        self.probe.wait_for('ButtonPress')
+        self.probe.wait_for('KeyPress:b')
+        self.overlay.update_pause(state)
+        self._pump(.2)
+        self.assertEqual(self.overlay.window.grab_status(), 'global')
+        self.assertLessEqual(self.overlay._deadline, original)
+        self.assertTrue(self.overlay.acknowledgement()['shown'])
+        self.overlay.offline()
+        self.overlay.update_pause({'version': 8, 'paused': False})
+        self.overlay.update_pause(state)
+        self.assertIsNone(self.overlay.window)
+        self.assertEqual(self.overlay.acknowledgement(), {'version': 8, 'shown': False})
 
     def test_explicit_release_restores_input_without_global_binding_leak(self):
         self._pause()

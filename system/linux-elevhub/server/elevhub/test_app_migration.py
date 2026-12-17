@@ -1,5 +1,6 @@
 """Migration authorization is durable; an ACK alone never proves app preservation."""
 import copy
+from functools import cmp_to_key
 import hashlib
 import json
 from pathlib import Path
@@ -18,11 +19,12 @@ from test_simple_updates import Fixture
 from tests.test_app_catalog import envelope
 
 BASE='2.0.0~20261114.2'
-# The live app descriptors below require at least this modular core.
-CORE='2.1.0~20261116.1'
 BRIDGE='1.1.0~20261114.1'
 BUILTINS={'laser','folie','3dprint','microbit','scratch'}
 PRESERVED=sorted(BUILTINS-{'scratch'})
+# Exercise the oldest core supported by all five actual app descriptors.
+CORE=max((json.loads((ROOT/'apps'/name/'app.json').read_text(encoding='utf-8'))['min_core']
+          for name in BUILTINS), key=cmp_to_key(app_catalog.compare_versions))
 
 
 def publish_catalog(fixture,sequence=1,omit=(),future=None):

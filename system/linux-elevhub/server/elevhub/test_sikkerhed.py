@@ -1,4 +1,5 @@
 """Sikkerhedsgrænser med rigtige lokale TLS-forbindelser og midlertidige nøgler."""
+from contextlib import ExitStack
 import hashlib
 import importlib.util
 import http.client
@@ -9,6 +10,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -24,6 +26,15 @@ OPENSSL = shutil.which('openssl')
 if not OPENSSL:
     kandidat = Path('C:/Program Files/Git/usr/bin/openssl.exe')
     OPENSSL = str(kandidat) if kandidat.is_file() else None
+
+
+class ServerStartTest(unittest.TestCase):
+    def test_plads_til_en_gruppe_samtidige_sidefiler(self):
+        # Two browsers can open six connections each before the first
+        # accept(), for example when a classroom starts together.
+        with Server(('127.0.0.1', 0), Laerer) as server, ExitStack() as stack:
+            for _ in range(12):
+                stack.enter_context(socket.create_connection(server.server_address, timeout=1))
 
 
 class RegisterTest(unittest.TestCase):
@@ -118,6 +129,56 @@ class SikkerIntegration(unittest.TestCase):
         self.assertEqual(self.kald('/api/enhed/politik', headers={'X-Elevhub-Computer': 'pc2'})[0], 401)
         self.assertEqual(self.kald('/api/enhed/status', {'computer': 'pc2', 'version': 1})[0], 403)
         self.assertEqual(self.t.oversigt()['computere'], [])
+
+    def test_tegnprintvalg_via_laerer_til_elever_og_tls_gateway(self):
+        syspath = [str(Path(__file__).resolve().parents[3]), *sys.path]
+        with patch.object(sys, 'path', syspath):
+            from app.laser_local import TegnprintPolicy
+
+        self.t.include_app_descriptors([{
+            'id': 'tegnprint', 'navn': 'Tegn og print', 'description': '',
+            'category': 'byg', 'start': 'http://127.0.0.1:8893/',
+        }])
+        origin = f'https://127.0.0.1:{self.teacher.server_address[1]}'
+        hub_origin = f'https://127.0.0.1:{self.hub.server_address[1]}'
+        client = TegnprintPolicy(hub_origin, ca_file=self.cert)
+
+        def teacher(path, body=None, headers=None):
+            return self.kald(path, body, rolle=None, headers=headers, server=self.teacher)
+
+        route = '/api/laerer/tegnprint'
+        self.assertEqual(client.mode(), 'lukket')
+        self.assertEqual(teacher(route, {'mode': 'akvarium'}, {'Origin': origin})[0], 401)
+        password = secrets.token_urlsafe(20)
+        self.teacher.kode.vaelg(password)
+        status, headers, _ = teacher('/api/laerer/login', {'kode': password}, {'Origin': origin})
+        self.assertEqual(status, 200)
+        session = {'Cookie': headers['Set-Cookie'].split(';')[0]}
+        self.assertEqual(teacher(route, {'mode': 'fri'}, session)[0], 403)
+        self.assertEqual(teacher(route, {'mode': 'fri'}, {**session, 'Origin': hub_origin})[0], 403)
+        samesteds = {**session, 'Origin': origin}
+        self.assertEqual(teacher(route, {'mode': ['fri']}, samesteds)[0], 400)
+        version = self.t.version
+        status, _, payload = teacher(route, {'mode': 'akvarium'}, samesteds)
+        self.assertEqual((status, payload), (200, {'version': version + 1, 'mode': 'akvarium'}))
+        self.assertEqual(teacher('/api/laerer/oversigt', headers=session)[2]['tegnprint_mode'], 'akvarium')
+        self.assertEqual(self.kald('/api/apps', rolle=None)[2]['tegnprint_mode'], 'akvarium')
+        self.assertEqual(self.kald('/api/enhed/politik')[2]['tegnprint_mode'], 'akvarium')
+        self.assertEqual(self.kald('/api/status', {'computer': 'pc1'}, rolle='ui')[2]['tegnprint_mode'], 'akvarium')
+        self.assertEqual(client.mode(), 'akvarium')
+        self.assertIsNone(TegnprintPolicy(hub_origin).mode())
+        self.assertEqual(teacher(route, {'mode': 'fri'}, samesteds)[0], 200)
+        self.assertEqual(client.mode(), 'fri')
+        self.assertEqual(teacher('/api/laerer/alle', {'aaben': False}, samesteds)[0], 200)
+        self.assertEqual(client.mode(), 'lukket')
+        self.assertEqual(self.kald('/api/apps', rolle=None)[2]['tegnprint_mode'], 'lukket')
+        self.assertEqual(teacher('/api/laerer/alle', {'aaben': True}, samesteds)[0], 200)
+        self.assertFalse(self.t.aaben('internet'))
+        self.assertEqual(client.mode(), 'lukket')
+        self.assertEqual(teacher(route, {'mode': 'fri'}, samesteds)[0], 200)
+        self.assertEqual(client.mode(), 'fri')
+        self.assertEqual(teacher(route, {'mode': 'lukket'}, samesteds)[0], 200)
+        self.assertEqual(client.mode(), 'lukket')
 
     def test_ui_kan_ikke_oprette_computer_bekraefte_eller_holde_den_online(self):
         body = {'computer': 'pc1', 'kilde': 'bjaelke', 'version': 1, 'visning': 'start'}

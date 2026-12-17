@@ -2,16 +2,43 @@
 import http.client
 import json
 from pathlib import Path
+import socket
 import ssl
 import tempfile
 import threading
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
+from uuid import uuid4
 
 from app.core import Queue
 from app.server import Handler, Server as PrintServer
 from tests import test_laser_station_gateway as gateway
 from makerspace_printers import PrinterAdministration
+
+
+class PlateResponseTests(unittest.TestCase):
+    def _confirm(self, raw_reply, *, disconnect=True):
+        admin = PrinterAdministration({'backend': '127.0.0.1:1', 'key_file': 'unused'})
+        request = {'id': 'p1', 'token': uuid4().hex}
+        client, server = socket.socketpair()
+        with client, server, patch.object(admin, '_key', return_value='test'):
+            connection = http.client.HTTPConnection(*admin.backend, timeout=1)
+            connection.sock = client
+            server.sendall(raw_reply)
+            if disconnect:
+                server.shutdown(socket.SHUT_WR)
+            with patch('makerspace_printers.http.client.HTTPConnection', return_value=connection):
+                return admin.plates(request)
+
+    def test_partial_http_reply_is_never_an_acknowledgement(self):
+        # A disconnect can leave complete-looking JSON but fewer bytes than promised.
+        with self.assertRaises(OSError):
+            self._confirm(b'HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n{"ok":true}')
+
+    def test_timeout_cannot_complete_a_reply_without_content_length(self):
+        with patch('makerspace_printers._TIMEOUT', 0.15), self.assertRaises(OSError):
+            self._confirm(b'HTTP/1.0 200 OK\r\n\r\n{"ok":true}', disconnect=False)
 
 
 @unittest.skipUnless(gateway.OPENSSL, 'Test certificate needs OpenSSL')

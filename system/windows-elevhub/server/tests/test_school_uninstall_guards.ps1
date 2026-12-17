@@ -10,6 +10,9 @@ try {
     $shortcut.Arguments = '-NoProfile'
     $shortcut.Save()
     if (-not (Get-OwnedShortcut $path 'powershell.exe' $folder '-NoProfile')) { throw 'Ejet genvej blev ikke genkendt.' }
+    $shortcut.WorkingDirectory = [Environment]::SystemDirectory; $shortcut.Save()
+    if (-not (Get-OwnedShortcut $path 'powershell.exe' @($folder,[Environment]::SystemDirectory) '-NoProfile')) { throw 'Ny arbejdsmappe blev ikke genkendt.' }
+    $shortcut.WorkingDirectory = $folder; $shortcut.Save()
     $shortcut.Arguments = '-Changed'
     $shortcut.Save()
     $rejected = $false

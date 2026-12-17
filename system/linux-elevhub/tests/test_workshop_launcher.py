@@ -88,6 +88,10 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(json.loads(raw), {'apps': []})
             self.assertEqual(self.response_headers.get('Access-Control-Allow-Origin'), origin)
+            self.server.colours = {'theme': 'red', 'brand': '#b4121a', 'brand_dark': '#82101b'}
+            status, raw = self.request('GET', '/apps', {'Origin': origin})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw), {'apps': [], 'colours': self.server.colours})
         status, raw = self.request(headers={'Origin': origin})
         self.assertEqual(status, 202)
         request = json.loads(raw)

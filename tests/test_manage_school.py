@@ -48,6 +48,27 @@ class ManageSchoolBindingTest(unittest.TestCase):
         value.update(changes)
         self.marker.write_text(json.dumps(value), encoding='utf-8')
 
+    def test_existing_shortcut_can_keep_its_window_open_during_program_replacement(self):
+        setup = self.installed / 'deployment/school-setup'
+        parked = self.installed.with_name('ElevhubServer.previous')
+        for launcher, entry in [('Manage-School.cmd', 'Manage-School.ps1'),
+                                ('Start.cmd', 'Choose-Setup.ps1'),
+                                ('Open-ControlPanel.cmd', 'Open-ControlPanel.ps1')]:
+            with self.subTest(launcher=launcher):
+                shutil.copyfile(SCRIPT.with_name(launcher), setup / launcher)
+                (setup / entry).write_text(
+                    "[Console]::WriteLine('ready'); [void][Console]::ReadLine()", encoding='ascii')
+                with subprocess.Popen([os.environ['ComSpec'], '/d', '/c', str(Path('deployment/school-setup') / launcher)],
+                                      cwd=self.installed,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, creationflags=subprocess.CREATE_NO_WINDOW) as child:
+                    try:
+                        self.assertEqual(child.stdout.readline().strip(), 'ready')
+                        self.installed.rename(parked)
+                        parked.rename(self.installed)
+                    finally:
+                        child.communicate(input='done\n', timeout=10)
+
     def invoke(self, caller=None, validate_only=True, input_text=None, inputs=None):
         env = os.environ.copy()
         env['ProgramFiles'] = str(self.program)
@@ -81,7 +102,7 @@ class ManageSchoolBindingTest(unittest.TestCase):
             "function Get-InstallationStartupMode { param($Owner,[string]$InstallRoot) 'generation-v1' }\n"
             "function Get-GenerationInstallationId { param($Owner) [string]$Owner.ownerId }\n"
             "function Get-GenerationCommand { param([string]$InstallRoot,[string]$InstallationId,[string]$Entry,[string[]]$Arguments)\n"
-            "$payload = if ($Entry -eq 'school-admin' -and $Arguments[0] -eq 'codes') { @(@{label='Printværksted';code='ABC123'},@{label='Laserværksted';code=$null}) } elseif ($Entry -eq 'school-admin' -and $Arguments[0] -eq 'urls') { @{teacher='http://192.168.1.20:8780';design='http://127.0.0.1:8767';laser='http://127.0.0.1:8790'} } else { @{runtime_root='" + reported_runtime + "';program_root='" + reported_program + "';data_root='" + reported_data + "';installation_id=$InstallationId;revision=7} }\n"
+            "$payload = if ($Entry -eq 'school-admin' -and $Arguments[0] -eq 'codes') { @(@{label='Printværksted';code='ABC123'},@{label='Laserværksted';code=$null}) } elseif ($Entry -eq 'school-admin' -and $Arguments[0] -eq 'urls') { @{teacher='https://192.0.2.10:8780';design='http://127.0.0.1:8767';laser='http://127.0.0.1:8790'} } else { @{runtime_root='" + reported_runtime + "';program_root='" + reported_program + "';data_root='" + reported_data + "';installation_id=$InstallationId;revision=7} }\n"
             "$json = $payload | ConvertTo-Json -Compress\n"
             "$b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))\n"
             "[pscustomobject]@{Execute='powershell.exe';ArgumentList=@('-NoLogo','-NoProfile','-Command',\"[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$b64'))\");WorkingDirectory='" + install + "'}\n}\n",
@@ -173,48 +194,42 @@ class ManageSchoolBindingTest(unittest.TestCase):
         self.assertIn("Invoke-SchoolAdmin 'urls'", source)
         self.assertIn("Open-LocalUrl $urls.teacher -Teacher", source)
 
-    def invoke_flat_laser_menu(self, configuration):
-        station = self.data / 'laserstation'
-        station.mkdir(exist_ok=True)
-        (station / 'laser-installation.json').write_text(json.dumps(configuration), encoding='utf-8')
-        launcher = self.installed / 'deployment' / 'school-setup' / 'Start-LaserStation.ps1'
-        launcher.write_text("throw 'ADMIN_LAUNCH_FORBIDDEN'", encoding='ascii')
-        harness = self.root / 'laser-menu.ps1'
-        harness.write_text(r'''param($Source,$DataRoot,$PackageRoot)
+    def test_current_and_legacy_menu_choice_open_only_the_teacher_panel(self):
+        harness = self.root / 'teacher-menu.ps1'
+        (self.root / 'Open-ControlPanel.ps1').write_text("Write-Output 'BROWSER=flat'", encoding='ascii')
+        harness.write_text(r"""param($Source)
 $ErrorActionPreference='Stop'
 $tokens=$null; $errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw ($errors | Out-String)}
-$nodes=@($ast.FindAll({param($n) $n -is [Management.Automation.Language.IfStatementAst] -and
-    $n.Extent.Text.StartsWith('if ($school.role -eq ''makerspace'')')},$true))
-if($nodes.Count -ne 1){throw 'Expected one local laser menu entry.'}
-$school=[pscustomobject]@{role='makerspace'}
-function Get-CimInstance {}
-function Start-Process {
-    param($FilePath,$ArgumentList,$WorkingDirectory,$WindowStyle,$RedirectStandardOutput,$RedirectStandardError,[switch]$PassThru)
-    if($FilePath -like 'http*'){Write-Output ('BROWSER='+$FilePath)}
-    else {throw 'Only the browser URL may be opened from the elevated menu.'}
+$menu=$ast.Find({param($n) $n -is [Management.Automation.Language.SwitchStatementAst] -and
+    $n.Extent.Text.StartsWith('switch ($choice)')},$true)
+if($null -eq $menu){throw 'Menu missing'}
+function Start-Process { throw 'No separate browser or elevated station allowed' }
+function Invoke-SchoolAdmin {
+    param($Action)
+    if($Action -ne 'urls'){throw 'Only teacher URL lookup expected'}
+    [pscustomobject]@{teacher='https://192.0.2.10:8780';design='do-not-open';laser='do-not-open'}
 }
-Invoke-Expression $nodes[0].Extent.Text
-''', encoding='utf-8-sig')
-        env = {**os.environ, 'LOCALAPPDATA': str(self.root / 'local')}
-        return subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                                 '-File', str(harness), str(SCRIPT), str(self.data), str(self.installed)],
-                                capture_output=True, text=True, timeout=20, env=env)
-
-    def test_flat_laser_menu_uses_saved_fallback_port(self):
-        result = self.invoke_flat_laser_menu({'port': 49160})
+function Open-LocalUrl {
+    param($Value,[switch]$Teacher)
+    if(-not $Teacher){throw 'Not a teacher panel'}
+    Write-Output ('BROWSER='+$Value)
+}
+$menuPath=Join-Path $PSScriptRoot 'menu.ps1'
+Set-Content -LiteralPath $menuPath -Value $menu.Extent.Text -Encoding UTF8
+foreach($startupMode in 'flat','generation-v1'){
+    foreach($choice in '6','8'){& $menuPath}
+}
+""", encoding='utf-8-sig')
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                                 '-File', str(harness), str(SCRIPT)], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('BROWSER=http://127.0.0.1:49160/', result.stdout)
-
-    def test_flat_laser_menu_rejects_invalid_saved_port_without_launch(self):
-        for configuration in ({}, {'port': '49160'}, {'port': True}, {'port': 49160.5},
-                              {'port': 1023}, {'port': 65536}, None):
-            with self.subTest(configuration=configuration):
-                result = self.invoke_flat_laser_menu(configuration)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertNotIn('BROWSER=', result.stdout)
-                self.assertNotIn('ADMIN_LAUNCH_FORBIDDEN', result.stderr)
+        self.assertEqual(result.stdout.strip().splitlines(),
+                         ['BROWSER=flat'] * 2 + ['BROWSER=https://192.0.2.10:8780'] * 2)
+        source = SCRIPT.read_text(encoding='utf-8')
+        self.assertNotIn("Write-Host '8.", source)
+        self.assertNotIn('Start-LaserStation.ps1', source)
 
     def test_generation_inspect_identity_mismatch_is_rejected(self):
         self.enable_generation_fixture(wrong_identity=True)

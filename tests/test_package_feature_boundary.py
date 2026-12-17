@@ -4,9 +4,11 @@ import sys as _layout_sys
 _LAYOUT_ROOT = next(p for p in _LayoutPath(__file__).resolve().parents if (p / 'REPOSITORY-LAYOUT.json').is_file())
 _layout_sys.path[:0] = [str(_LAYOUT_ROOT), str(_LAYOUT_ROOT / 'system')]
 from repository import source_path, repo_root
+import ast
 import importlib.util
 import inspect
 import json
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -64,7 +66,25 @@ class PackageFeatureBoundaryTests(unittest.TestCase):
             self.assertEqual(missing, [], 'Native teacher/station assets must remain complete after app separation')
             for name in station.WEB_FILES:
                 self.assertEqual((target / name).read_bytes(), source_path(name, ROOT).read_bytes())
-            for name in ('web/laser.html', 'web/model3d.html', 'web/laservaerksted'):
+            self.assertNotIn('.vinyl-setup', (target / 'web/laser.css').read_text(encoding='utf-8'))
+            self.assertIn('.brand-mark', (target / 'web/laser.css').read_text(encoding='utf-8'))
+            # Validate the staged panel, including untracked local tools in a
+            # development build. An obsolete standalone page must not return.
+            hub = target / 'hub'
+            self.assertTrue((hub / 'teacher_tools.py').is_file())
+            code = ast.parse((hub / 'elevhub.py').read_text(encoding='utf-8-sig'))
+            routes = next(ast.literal_eval(stmt.value) for stmt in code.body if isinstance(stmt, ast.Assign)
+                          and any(getattr(key, 'id', '') == 'LAERER_FILER' for key in stmt.targets))
+            self.assertEqual(routes['/'], routes['/kontrolpanel'])
+            panel = (hub / 'web' / routes['/']).read_text(encoding='utf-8-sig')
+            for path in re.findall(r'(?:src|href)="(/[^"]+\.(?:css|js))"', panel):
+                self.assertIn(path, routes, path)
+                self.assertTrue((hub / 'web' / routes[path]).is_file(), path)
+            for path in ('/printer-control.js', '/print-library.js', '/laser-inbox.js', '/panel-tools.js'):
+                self.assertIn(f'src="{path}"', panel)
+            for name in ('web/laser.html', 'web/model3d.html', 'web/laservaerksted',
+                         'web/laser-teacher.html', 'web/laser-teacher.js', 'web/printer-settings.js',
+                         'hub/web/laerer.html', 'hub/web/laerer.js', 'hub/web/system-overview.js'):
                 self.assertFalse((target / name).exists(), name)
 
     def test_external_artifacts_cannot_smuggle_private_models_or_runtime(self):

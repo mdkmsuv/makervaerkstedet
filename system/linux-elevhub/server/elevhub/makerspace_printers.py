@@ -109,6 +109,9 @@ class PrinterAdministration:
                     break
             if len(data) > 256 * 1024:
                 raise OSError('Printertjenestens svar var for stort.')
+            # read1() can return EOF before the declared Content-Length is met.
+            if resource == 'plates' and (response.length or time.monotonic() >= deadline):
+                raise OSError('Printertjenestens pladesvar kunne ikke bekræftes.')
             if response.status == 409:
                 raise Conflict('Printeropsætningen eller request-ID er ændret. Hent overblikket igen.')
             if response.status == 400:

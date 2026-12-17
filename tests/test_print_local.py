@@ -95,7 +95,44 @@ class LocalPrintTests(unittest.TestCase):
         self.assertEqual(self.request('/api/laser/submit', b'{}')[0], 404)
         self.assertEqual(self.server.inbox.outbox.waiting(), [])
 
-    def test_print_colour_catalogue_contains_only_current_pupil_choices(self):
+    def test_compact_colour_view_never_loads_jobs_or_reveals_printers(self):
+        queue = self.central()
+        with patch.object(queue, 'snapshot', side_effect=AssertionError('should not load jobs')):
+            connection = http.client.HTTPConnection('127.0.0.1', self.central_port, timeout=4)
+            self.addCleanup(connection.close)
+            connection.request('GET', '/api/state?view=colours')
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            listing = json.loads(response.read())
+            self.assertEqual(set(listing), {'colours'})
+            self.assertTrue(listing['colours'])
+            self.assertTrue(all(set(row) == {'name', 'hex', 'ready'} for row in listing['colours']))
+            self.assertEqual(len({c['hex'] for c in listing['colours']}), len(listing['colours']))
+            status, body, _ = self.request('/api/print/colours')
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), listing)
+            with patch.object(queue, 'available_trays', return_value=[]):
+                self.assertEqual(json.loads(self.request('/api/print/colours')[1]), {'colours': []})
+
+    def test_spool_retries_survive_updated_copy_and_older_queues(self):
+        for response in ({'error': 'Vælg en ny farve.', 'code': 'colour_unavailable'},
+                         {'error': 'Farven er ikke længere tilgængelig. Vælg en anden farve eller Ligemeget.'}):
+            with self.subTest(response=response):
+                fake = start_fake_central(400, response)
+                try:
+                    inbox = local.PrintForwardingInbox(f'http://127.0.0.1:{fake.server_address[1]}')
+                    selected = local.print_submission(cube(), 'figur.stl', 'missing-colour-0001', '#3678DC')
+                    with self.assertRaises(local.ColourUnavailable):
+                        inbox.send(selected)
+                    unrestricted = local.print_submission(cube(), 'figur.stl', 'missing-colour-0002')
+                    with self.assertRaises(ValueError) as rejected:
+                        inbox.send(unrestricted)
+                    self.assertIs(type(rejected.exception), ValueError)
+                finally:
+                    fake.shutdown()
+                    fake.server_close()
+
+    def test_previous_server_colour_catalogue_contains_only_current_pupil_choices(self):
         self.assertEqual(self.request('/api/print/colours')[0], 503)
         queue = self.central()
         snapshot = {
@@ -113,7 +150,8 @@ class LocalPrintTests(unittest.TestCase):
             ],
             'jobs': [{'filename': 'Private pupil filename.stl'}],
         }
-        with patch.object(queue, 'snapshot', return_value=snapshot):
+        # An earlier server ignores the query and returns its entire pupil snapshot.
+        with patch.object(queue, 'filament_snapshot', return_value=snapshot):
             status, body, headers = self.request('/api/print/colours')
             self.assertEqual(status, 200)
             self.assertEqual(headers['Cache-Control'], 'no-store')

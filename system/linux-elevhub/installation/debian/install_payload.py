@@ -80,6 +80,21 @@ def check(payload):
 def command(argv):
     subprocess.run(argv,check=True,env={"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LC_ALL":"C","DEBIAN_FRONTEND":"noninteractive"},stdin=subprocess.DEVNULL)
 
+def configure_kiosk_login(home, getty):
+    profile = home / ".bash_profile"
+    text = """if [ -z "$DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
+    exec startx /usr/local/lib/elevhub/kiosk-session -- -nolisten tcp > >(systemd-cat --identifier=makervaerkstedet-kiosk) 2>&1
+fi
+"""
+    if profile.exists() and profile.read_text() != text:
+        raise ValueError("unexpected_existing_login_profile")
+    profile.write_text(text)
+    profile.chmod(0o644)
+    (home / ".hushlogin").touch(mode=0o644)
+    getty.parent.mkdir(parents=True, exist_ok=True)
+    getty.write_text("[Service]\nExecStart=\n"
+                     "ExecStart=-/sbin/agetty --autologin elev --noissue --skip-login --nohostname %I $TERM\n")
+
 def apply(payload,manifest):
     if os.geteuid()!=0:raise ValueError("root_required")
     marker=Path("/var/lib/makervaerkstedet-updater/clean-install-complete.json")
@@ -107,15 +122,27 @@ def apply(payload,manifest):
     command(["/usr/sbin/usermod","--lock","-a","-G","audio,video,plugdev,dialout","elev"])
     if "elev" in grp.getgrnam("sudo").gr_mem:command(["/usr/bin/gpasswd","-d","elev","sudo"])
     projects.mkdir(parents=True,exist_ok=True);os.chown(projects,user.pw_uid,user.pw_gid)
-    profile=Path("/home/elev/.bash_profile")
-    text='if [ -z "$DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then\n    exec startx /usr/local/lib/elevhub/kiosk-session -- -nolisten tcp\nfi\n'
-    if profile.exists() and profile.read_text()!=text:raise ValueError("unexpected_existing_login_profile")
-    profile.write_text(text);profile.chmod(0o644)
-    getty=Path("/etc/systemd/system/getty@tty1.service.d/autologin.conf");getty.parent.mkdir(parents=True,exist_ok=True)
-    getty.write_text("[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin elev --noclear %I $TERM\n")
+    configure_kiosk_login(projects.parent, Path("/etc/systemd/system/getty@tty1.service.d/autologin.conf"))
     power=Path("/etc/sudoers.d/elevhub-power")
     power.write_text("elev ALL=(root) NOPASSWD: /usr/local/sbin/elevhub-power poweroff, /usr/local/sbin/elevhub-power reboot\n");power.chmod(0o440)
     command(["/usr/sbin/visudo","-c","-f",str(power)])
+    # This installer only runs on a freshly selected disk. Keep SSH dormant
+    # until enrollment publishes the identity and the school's public key.
+    command(["/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", "elevhub"])
+    sudoers = Path("/etc/sudoers.d/elevhub")
+    sudoers.write_text("elevhub ALL=(ALL) NOPASSWD: ALL\n")
+    sudoers.chmod(0o440)
+    command(["/usr/sbin/visudo", "-cf", str(sudoers)])
+    policy = Path("/etc/ssh/sshd_config.d/00-makervaerkstedet.conf")
+    shutil.copyfile(payload/"enrollment/sshd.conf", policy)
+    policy.chmod(0o644)
+    dropin = Path("/etc/systemd/system/ssh.service.d")
+    dropin.mkdir(parents=True, exist_ok=True)
+    (dropin/"enrollment.conf").write_text(
+        "[Unit]\nAfter=makervaerkstedet-enroll.service\n"
+        "ConditionPathExists=/etc/elevhub/enhed.json\n"
+        "ConditionPathExists=/etc/ssh/makervaerkstedet-admin.pub\n")
+    command(["/usr/bin/systemctl", "--root=/", "mask", "ssh.socket"])
     enrollment=Path("/usr/lib/makervaerkstedet/enrollment")
     enrollment.mkdir(parents=True,exist_ok=True)
     for name in ("onboarding.py","profile_validation.py","enroll_device.py"):
@@ -129,6 +156,9 @@ def apply(payload,manifest):
     # --root writes boot links only. Never start a service in the installer.
     units=["makervaerkstedet-enroll.service","makervaerkstedet-firstboot.service","makervaerkstedet-apt-update.timer","elevhub-lokal.service","elevhub-design.service"]
     if manifest['schema']==2:units.append('elevhub-svg-library.service')
+    units.append("ssh.service")
+    # Debian's Squid would listen on every address. Only our loopback unit may run.
+    command(["/usr/bin/systemctl","--root=/","mask","squid.service"])
     command(["/usr/bin/systemctl","--root=/","enable",*units])
     marker.write_text(json.dumps({"schema":1,"packages":manifest["packages"]})+"\n");marker.chmod(0o600)
 

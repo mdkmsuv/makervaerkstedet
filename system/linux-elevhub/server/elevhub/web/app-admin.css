@@ -50,3 +50,17 @@
   max-block-size:32vh;overflow:auto;overflow-wrap:anywhere;margin:.35rem 0 0;padding-inline-start:1.15rem
 }
 @media(max-width:700px){.profile-layout{grid-template-columns:1fr}.profile-preview{padding:20px}.catalog-card{padding:16px}}
+
+#profile-dark-colour { width:64px; height:44px; padding:3px; }
+#profile-colours-import::file-selector-button {
+  min-height:44px;
+  padding:8px 10px;
+  border:1px solid var(--line);
+  border-radius:4px;
+  background:var(--surface,#fff);
+  color:var(--ink);
+  font:inherit;
+  cursor:pointer;
+  margin-inline-end:8px;
+}
+#profile-colours-reset { margin-block-start:8px; }

@@ -12,7 +12,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from app.makervaerkstedet import print_url, render
+from app.makervaerkstedet import panel_url, render
 from app import laser_station
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -69,9 +69,11 @@ class StartPageTests(unittest.TestCase):
                       'https://localhost/#x', 'https://localhost/?token=x', 'https://localhost:bad',
                       'https://localhost/;x', 'https://localhost/\n', 123):
             with self.subTest(value=value), self.assertRaises(ValueError):
-                print_url(value)
-        self.assertEqual(print_url('http://print.example:8765/laerer'), 'http://print.example:8765/laerer')
-        self.assertEqual(print_url(''), '')
+                panel_url(value)
+        self.assertEqual(panel_url('https://school.example/custom/'), 'https://school.example/custom/')
+        for old in ('/kontrolpanel', '/makerspace', '/kontrolpanel/'):
+            self.assertEqual(panel_url('https://school.example:8780' + old), 'https://school.example:8780/')
+        self.assertEqual(panel_url(''), '')
 
     def test_render_keeps_installed_laser_body_and_does_not_launch_script(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -81,11 +83,15 @@ class StartPageTests(unittest.TestCase):
             page, policy = render(source_path('web', ROOT), config)
             self.assertIn('id="login-form"', page)
             self.assertEqual(page.count('id="login-form"'), 1)
-            # One start page: laser here, the two teacher pages as links.
-            for card in ('maker-laser-card', 'maker-print-card', 'maker-admin-card'):
+            # One panel, a direct plate action and the local laser surface.
+            for card in ('maker-laser-card', 'maker-plates-card', 'maker-admin-card'):
                 self.assertEqual(page.count(f'id="{card}"'), 1)
-            self.assertIn('"printUrl": "http://print.example:8765/laerer"', page)
-            self.assertIn('"adminUrl": "https://server.example:8780/kontrolpanel"', page)
+            self.assertNotIn('"printUrl"', page)
+            self.assertNotIn('print.example', page)
+            self.assertNotIn('maker-print-card', page)
+            self.assertIn('"adminUrl": "https://server.example:8780/"', page)
+            config.write_text(json.dumps({'admin_url': 'https://server.example:8780/', 'print_url': 'invalid'}))
+            self.assertEqual(render(source_path('web', ROOT), config)[0], page)
             self.assertNotIn('<iframe', page)
             self.assertIn("frame-src 'none';", policy)
             self.assertNotIn('<script src="/laserstation.js"', page)
@@ -96,7 +102,7 @@ class StartPageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / 'makervaerkstedet.json'
             page, policy = render(source_path('web', ROOT), config)
-            self.assertIn('"printUrl": ""', page)
+            self.assertNotIn('"printUrl"', page)
             self.assertIn('"adminUrl": ""', page)
             self.assertIn("frame-src 'none';", policy)
             for broken in ('{broken', json.dumps({'admin_url': 'javascript:alert(1)'})):
@@ -118,7 +124,9 @@ class StartPageTests(unittest.TestCase):
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
-                    for route in ('/', '/makervaerkstedet.html', '/makervaerkstedet.js', '/makervaerkstedet.css', '/api/station/state'):
+                    for route in ('/', '/makervaerkstedet.html', '/makervaerkstedet.js', '/makervaerkstedet.css',
+                                  '/laserstation.css', '/laser.css', '/laserstation.js', '/assets/metrophobic-latin.ttf',
+                                  '/api/station/state'):
                         conn = http.client.HTTPConnection('127.0.0.1', server.server_port)
                         conn.request('GET', route)
                         response = conn.getresponse()

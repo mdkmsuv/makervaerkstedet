@@ -16,6 +16,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(ROOT),str(source_path('linux-elevhub/server/elevhub', ROOT))]
 import elevhub
 import test_app_admin as domain
+from test_app_admin_http import enrollment_panel
 from app import app_catalog
 from tilstand import Tilstand,Laererkode
 
@@ -66,6 +67,12 @@ try:
     server=elevhub.Server(('127.0.0.1',0),Handler)
     server.simple_updates=fixture.service;server.enheder=fixture.registry;server.navn='synthetic-admin-qa'
     server.tilstand=state;server.apps=[];server.kode=Laererkode(fixture.root);server.kode.vaelg('synthetic-only-code')
+    fixture.enterContext(enrollment_panel(fixture.root))
+    server.school_enrollment_root=fixture.root
+    enrolled=fixture.root/'security/enheder.json'
+    value=json.loads(enrolled.read_bytes())
+    value['enheder']['qa-afmeld-01']={'token_sha256':'d'*64,'ui_token_sha256':'e'*64}
+    enrolled.write_text(json.dumps(value),encoding='utf-8')
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
     for sig in (signal.SIGINT,signal.SIGTERM):signal.signal(sig,lambda *args:stop.set())
     origin=f'http://127.0.0.1:{server.server_port}'

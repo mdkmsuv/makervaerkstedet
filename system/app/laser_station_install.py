@@ -30,6 +30,7 @@ KIND = 'makervaerkstedet-laserstation'
 CONNECTION_KIND = KIND + '-connection'
 APP_FILES = tuple('app/' + name for name in (
     '__init__.py', 'runtime_health.py', 'laser_station.py', 'laser_station_install.py', 'makervaerkstedet.py',
+    'school_appearance.py',
     'laser_plate.py', 'laser_material.py', 'laser_scene.py', 'laser_ghost.py',
     'laser_transfer.py', 'laser_machines.py',
     'laser_presets_fbb2.json', 'laser_presets_fhexa1.json', 'instance.py', 'backup_guard.py'))
@@ -554,11 +555,14 @@ def finish_navigation(root):
     if config.get('navigation_config') != str(path):
         raise ValueError('Stationens navigationsfil er ikke i den forventede datamappe.')
     settings = read_json(path) if path.exists() else {}
-    changed = False
-    for key, suffix in (('print_url', '/makerspace'), ('admin_url', '/kontrolpanel')):
-        if key not in settings or settings[key] in (None, ''):
-            settings[key] = connection['server_url'].rstrip('/') + suffix
-            changed = True
+    # Retire only defaults produced by this installer. Preserve custom settings.
+    origin = connection['server_url'].rstrip('/')
+    previous = dict(settings)
+    if settings.get('admin_url') in (None, '', origin + '/kontrolpanel', origin + '/makerspace'):
+        settings['admin_url'] = origin + '/'
+    if settings.get('print_url') == origin + '/makerspace':
+        del settings['print_url']
+    changed = settings != previous
     if changed:
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_json(path, settings)

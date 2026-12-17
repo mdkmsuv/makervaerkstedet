@@ -1,4 +1,4 @@
-"""Bounded, role-aware SQLite snapshots for the three service databases.
+"""Bounded SQLite snapshots for known service and school state databases.
 
 This module copies databases only.  Installation files, payloads, keys and
 service quiescing are deliberately owned by the installation coordinator.
@@ -11,7 +11,6 @@ import stat
 import time
 
 
-_ROLES = {"hub", "print", "laser"}
 _SCHEMAS = {
     "hub": {
         "versions": (1,),
@@ -56,12 +55,86 @@ _SCHEMAS = {
             "laser_workflow_audit": {"at", "actor", "action", "target", "request_id", "outcome"},
         },
     },
+    # SimpleUpdates, AppAdmin, and UpdateImporter share one database. The
+    # app and importer tables are created only when those features initialize.
+    "simple_updates": {
+        "versions": (0,),
+        "tables": {
+            "meta": {"id", "revision"},
+            "highwater": {"scope", "sequence", "hash"},
+            "commands": {"id", "body", "receipt"},
+            "desired": {"device", "component", "hash", "revision", "rollback"},
+            "reports": {"device", "installed", "result", "seen"},
+            "bindings": {"device", "role", "platform"},
+        },
+        "optional_tables": {
+            "revoked_devices": {"device", "token_sha256"},
+            "migrations": {"device", "core_hash", "revision", "identity", "catalog_hash", "core_version",
+                           "apps", "ack", "completed"},
+            "apps_meta": {"id", "highwater", "catalog_hash", "defaults"},
+            "apps_catalogs": {"hash", "document"},
+            "apps_reports": {"device", "body", "seen"},
+            "apps_enrolled": {"device", "defaults_done"},
+            "apps_jobs": {"job_id", "device", "app_id", "action", "catalog_hash", "revision", "state", "code", "created"},
+            "import_state": {"id", "seen_sequence", "seen_hash", "active_sequence", "state", "last_attempt",
+                             "last_success", "code"},
+            "import_commands": {"id", "receipt"},
+        },
+    },
+    # The enrollment hook can create these two tables before SimpleUpdates runs.
+    "simple_update_revocations": {
+        "versions": (0,),
+        "tables": {
+            "meta": {"id", "revision"},
+            "revoked_devices": {"device", "token_sha256"},
+        },
+        "exact_tables": True,
+    },
+    "school_profile_admin": {
+        "versions": (0,),
+        "tables": {
+            "meta": {"id", "revision", "profile", "manifest_hash", "observed"},
+            "commands": {"id", "body_hash", "receipt"},
+            "pending": {"id", "command_id", "body_hash", "receipt", "profile", "old_hash", "new_hash"},
+        },
+    },
+    "update_admin": {
+        "versions": (0,),
+        "tables": {
+            "jobs": {"id", "target_id", "release_id", "status", "paused", "version", "attempt",
+                     "lease", "lease_until", "updated", "code", "role_verified"},
+            "requests": {"id", "payload", "result"},
+            "audit": {"sequence", "at", "actor", "action", "target", "release"},
+            "workers": {"release_id", "checked"},
+            "credentials": {"target_id", "config_hash", "checked", "ready"},
+            "releases": {"release_id", "catalog_hash", "manifest_sha256", "checked", "ready"},
+            "installations": {"target_id", "target_binding", "release_id", "installed_version",
+                              "manifest_sha256", "verified_at"},
+        },
+    },
+    "release_feed": {
+        "versions": (0,),
+        "tables": {
+            "state": {"id", "last_checked", "worker_checked", "requested", "error", "latest"},
+            "downloads": {"id", "repository", "release_id", "asset", "package", "status", "updated", "path", "error"},
+            "requests": {"id", "payload", "result"},
+            "importer_state": {"id", "checked"},
+            "audit": {"id", "at", "actor", "action", "target"},
+        },
+    },
+    "device_updates": {
+        "versions": (0,),
+        "tables": {
+            "intents": {"computer", "request_id", "version", "package_sha256", "status", "error", "updated"},
+            "commands": {"id", "payload"},
+        },
+    },
 }
 _SIDE_SUFFIXES = ("-wal", "-shm", "-journal")
 
 
 def _role(role):
-    if not isinstance(role, str) or role not in _ROLES:
+    if not isinstance(role, str) or role not in _SCHEMAS:
         raise ValueError("Ugyldig databaserolle.")
     return role
 
@@ -187,36 +260,17 @@ def _integrity(db, deadline):
 def validate_database(path, role=None):
     path = _source(_path(path, "Kilde"))
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
-        if role is None:
-            candidates = []
-            for candidate in _ROLES:
-                try:
-                    _validate_with_deadline(db, candidate, time.monotonic() + 30)
-                    candidates.append(candidate)
-                except (ValueError, sqlite3.Error, TimeoutError):
-                    pass
-            if len(candidates) != 1:
-                raise ValueError("SQLite-databasen har ingen entydig kendt rolle.")
-            role = candidates[0]
-        role = _role(role)
-        expected = _SCHEMAS[role]
-        version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version not in expected["versions"]:
-            raise ValueError("Uventet SQLite-databaseversion.")
-        actual_tables = _tables(db)
-        missing_tables = set(expected["tables"]) - actual_tables
-        if missing_tables:
-            raise ValueError("SQLite-databasen mangler nødvendige tabeller.")
-        for table, required in expected["tables"].items():
-            if not required <= _columns(db, table):
-                raise ValueError(f"SQLite-tabellen {table} mangler kolonner.")
-        optional = _tables(db) & set(expected.get("optional_tables", {}))
-        for table in optional:
-            if not expected["optional_tables"][table] <= _columns(db, table):
-                raise ValueError(f"SQLite-tabellen {table} mangler kolonner.")
-        _integrity(db, time.monotonic() + 30)
-        return {"role": role, "user_version": version,
-                "tables": {table: sorted(_columns(db, table)) for table in sorted(set(expected["tables"]) | optional)}}
+        if role is not None:
+            return _validate_with_deadline(db, _role(role), time.monotonic() + 30)
+        candidates = []
+        for candidate in _SCHEMAS:
+            try:
+                candidates.append(_validate_with_deadline(db, candidate, time.monotonic() + 30))
+            except (ValueError, sqlite3.Error, TimeoutError):
+                pass
+        if len(candidates) != 1:
+            raise ValueError("SQLite-databasen har ingen entydig kendt rolle.")
+        return candidates[0]
 
 
 def snapshot_database(source, destination, role=None, timeout=30):
@@ -285,16 +339,24 @@ def snapshot_database(source, destination, role=None, timeout=30):
 
 def _validate_with_deadline(db, role, deadline):
     expected = _SCHEMAS[role]
-    if db.execute("PRAGMA user_version").fetchone()[0] not in expected["versions"]:
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version not in expected["versions"]:
         raise ValueError("Uventet SQLite-databaseversion.")
-    for table, required in expected["tables"].items():
-        if not required <= _columns(db, table):
-            raise ValueError("SQLite-databasen mangler nødvendige kolonner.")
-    optional = _tables(db) & set(expected.get("optional_tables", {}))
-    for table in optional:
-        if not expected["optional_tables"][table] <= _columns(db, table):
-            raise ValueError("SQLite-tabellen mangler nødvendige kolonner.")
+    actual_tables = _tables(db)
+    required_tables = set(expected["tables"])
+    if not required_tables <= actual_tables:
+        raise ValueError("SQLite-databasen mangler nødvendige tabeller.")
+    if expected.get("exact_tables") and required_tables != actual_tables:
+        raise ValueError("SQLite-databasen har uventede tabeller.")
+    optional_tables = expected.get("optional_tables", {})
+    tables = expected["tables"] | {table: optional_tables[table] for table in actual_tables & optional_tables.keys()}
+    columns = {table: _columns(db, table) for table in tables}
+    for table, required in tables.items():
+        if not required <= columns[table]:
+            raise ValueError(f"SQLite-tabellen {table} mangler kolonner.")
     _integrity(db, deadline)
+    return {"role": role, "user_version": version,
+            "tables": {table: sorted(columns[table]) for table in sorted(columns)}}
 
 
 def protect_restored_database(path, role):

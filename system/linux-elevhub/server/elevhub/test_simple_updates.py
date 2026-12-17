@@ -89,6 +89,67 @@ class DesiredVersionTests(Fixture, unittest.TestCase):
     def setUp(self):
         self.initialize()
 
+    def test_notice_requires_a_reported_component_and_a_newer_debian_version(self):
+        self.assertEqual(self.service.overview()['devices'][0]['update_hashes'], [])
+        for version, expected in ((None, []), ('unknown', []), ('1_bad', []), ('2.0.0-0', []),
+                                  ('1:1.0', []), ('2.0.0~rc1', [self.hash])):
+            with self.subTest(version=version):
+                installed = [{'component': 'studentcore', 'version': version}] if version else []
+                self.service.poll('pc1', self.poll(installed=installed))
+                device = self.service.overview()['devices'][0]
+                self.assertEqual(device['update_hashes'], expected)
+                self.assertEqual(device['desired'], [])
+        self.assertEqual(self.service.overview()['revision'], 0)
+
+    def test_notice_excludes_unverified_rollback_mismatched_and_already_ordered_components(self):
+        old = self.release(version='1.9', sequence=1)
+        self.release(version='2.0.1', sequence=3, package='sudo')
+        matchbox = self.release(component='matchbox', version='1.10-2')
+        self.service.poll('pc1', self.poll(installed=[{'component': 'studentcore', 'version': '1.0'},
+                                                      {'component': 'matchbox', 'version': '1.9-10'}]))
+        self.assertCountEqual(self.service.overview()['devices'][0]['update_hashes'], [self.hash, matchbox])
+        self.service.order(self.order(old, rollback_manifest_sha256=old))
+        self.assertEqual(self.reopen().overview()['devices'][0]['update_hashes'], [matchbox])
+        self.config['device_bindings']['pc1'] = {'role': 'server', 'platform': 'windows-amd64'}
+        self.assertEqual(self.reopen().overview()['devices'][0]['update_hashes'], [])
+
+    def test_notice_respects_bridge_prerequisites_and_legacy_scratch_suppression(self):
+        from test_app_migration import BRIDGE, native_report
+        bridge = self.release(component='updater', version=BRIDGE)
+        scratch = self.release(component='scratch', version='16.0')
+        self.service.poll('pc1', native_report(core='2.0.0~20261114.1', updater='1.0', scratch=True))
+        self.assertCountEqual(self.service.overview()['devices'][0]['update_hashes'], [self.hash, scratch])
+        self.service.poll('pc1', native_report(core='2.1.0', updater='1.0', scratch=True))
+        self.assertEqual(self.service.overview()['devices'][0]['update_hashes'], [bridge])
+
+    def test_notice_checks_migration_without_starting_or_reordering_it(self):
+        from test_app_migration import AppAdmin, app_catalog, native_report, publish_catalog
+        self.service.app_admin = AppAdmin(self.service, verifier=app_catalog.verify_catalog)
+        target = self.release(version='3.0', sequence=3)
+        self.service.poll('pc1', native_report(core='2.1.0', updater='1.0'))
+        self.assertEqual(self.service.overview()['devices'][0]['update_hashes'], [])
+        self.service.poll('pc1', native_report(core='2.1.0'))
+        self.assertEqual(self.service.overview()['devices'][0]['update_hashes'], [target])
+        self.service.poll('pc1', native_report())
+        self.assertEqual(self.service.overview()['devices'][0]['update_hashes'], [])
+        with patch.object(app_catalog.simple_release, '_minisign'):
+            publish_catalog(self)
+            overview = self.service.overview()
+            device = overview['devices'][0]
+            self.assertEqual(device['update_hashes'], [target])
+            self.assertIsNone(device['migration'])
+            self.assertEqual(device['desired'], [])
+            self.assertEqual(self.service.overview(), overview)
+            with patch.object(self.registry, 'identitet', return_value=None):
+                self.assertEqual(self.service.overview()['devices'][0]['update_hashes'], [])
+            package = next((self.root / 'public-apt-cache/pool').iterdir())
+            original = package.read_bytes()
+            package.write_bytes(b'damaged')
+            self.assertEqual(self.service.overview()['devices'][0]['update_hashes'], [])
+            package.write_bytes(original)
+            self.service.order(self.order(target, revision=overview['revision']))
+            self.assertEqual(self.service.overview()['devices'][0]['update_hashes'], [])
+
     def test_command_revision_idempotence_and_restart(self):
         body = self.order()
         receipt = self.service.order(body)

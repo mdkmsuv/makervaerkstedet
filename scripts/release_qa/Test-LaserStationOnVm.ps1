@@ -146,7 +146,7 @@ function Invoke-GuestWorker {
             if (-not (Test-Path -LiteralPath (Join-Path $version $required) -PathType Leaf)) { throw ('Missing station file: ' + $required) }
         }
         $navigation = Get-Content -LiteralPath $info.config.navigation_config -Raw | ConvertFrom-Json
-        if ($navigation.print_url -ne ($cfg.server + '/makerspace') -or $navigation.admin_url -ne ($cfg.server + '/kontrolpanel')) { throw 'Station navigation does not reference the synthetic server.' }
+        if ($null -ne $navigation.PSObject.Properties['print_url'] -or $navigation.admin_url -ne ($cfg.server.TrimEnd('/') + '/')) { throw 'Station navigation does not reference the synthetic server.' }
         $deadline = (Get-Date).AddSeconds(45)
         $health = $null
         do {

@@ -263,12 +263,15 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request('/api/settings',headers={'Authorization':'Bearer '+self.server.app.token})[0],200)
 
     def test_teacher_code_is_not_exposed_to_browser_assets(self):
-        for path in ('/', '/laerer', '/app.js', '/api/state', '/api/health'):
+        for path in ('/', '/app.js', '/api/state', '/api/health'):
             with self.subTest(path=path):
                 status,body=self.request(path)
                 self.assertEqual(status,200)
                 self.assertNotIn(self.server.app.token.encode(),body)
         self.assertEqual(self.request('/app/server.py')[0],404)
+        self.assertEqual(self.request('/laerer')[0],410)
+        self.assertNotIn(b'teacher-view', self.request('/')[1])
+        self.assertNotIn(b'/laerer', self.request('/')[1])
 
     def test_path_traversal_and_cross_site_requests_rejected(self):
         self.assertEqual(self.request('/../data/settings.json')[0],404)

@@ -6,6 +6,7 @@ self-reports, never proof of a successful install or permission to run a URL.
 from contextlib import contextmanager
 from collections.abc import Mapping
 from datetime import datetime, timezone
+from functools import cache
 import importlib.util
 import hashlib
 import json
@@ -278,12 +279,19 @@ class SimpleUpdates:
             admin._initialize(db)
         return admin
 
-    def _at_least(self,version,minimum):
-        if not isinstance(version,str):return False
+    def _compare_versions(self, version, other):
+        if not isinstance(version, str) or not isinstance(other, str):
+            return None
         from app_admin import contract
         if not hasattr(self,'_migration_contract'):self._migration_contract=contract()
-        try:return self._migration_contract.compare_versions(version,minimum)>=0
-        except ValueError:return False
+        try:
+            return self._migration_contract.compare_versions(version, other)
+        except ValueError:
+            return None
+
+    def _at_least(self, version, minimum):
+        comparison = self._compare_versions(version, minimum)
+        return comparison is not None and comparison >= 0
 
     def _observed(self,db,device):
         report=db.execute('SELECT installed FROM reports WHERE device=?',(device,)).fetchone()
@@ -292,8 +300,8 @@ class SimpleUpdates:
     def migration_active(self,db,device):
         return db.execute('SELECT 1 FROM migrations WHERE device=? AND completed=0',(device,)).fetchone() is not None
 
-    def _prerequisite(self,db,device,item,*,row=None):
-        observed=self._observed(db,device)
+    def _prerequisite(self,db,device,item,*,row=None,observed=None):
+        if observed is None:observed=self._observed(db,device)
         core=observed.get('studentcore')
         if item['component']=='scratch' and (self.migration_active(db,device) or self._at_least(core,'2.1.0~')):
             return 'legacy_scratch_suppressed'
@@ -310,8 +318,7 @@ class SimpleUpdates:
                 elif not self._at_least(core,'2.1.0~'):return 'migration_binding_required'
         return None
 
-    def _bind_migration(self,db,device,item,digest,revision,admin,catalog):
-        if self.migration_active(db,device):raise UpdateError('migration_in_progress',409)
+    def _migration_apps(self,item,admin,catalog):
         if not catalog:raise UpdateError('migration_catalog_required',409)
         entries={entry['descriptor']['id']:entry['descriptor'] for entry in catalog['apps']}
         builtin={'laser','folie','3dprint','microbit','scratch'}
@@ -319,11 +326,20 @@ class SimpleUpdates:
         if not all(admin.contract.compatibility(entries[name],core_version=item['version'])['compatible'] for name in builtin):
             raise UpdateError('migration_catalog_incompatible',409)
         admin._artifacts(catalog)
+        return builtin
+
+    def _migration_identity(self,db,device):
         if db.execute("SELECT 1 FROM apps_jobs WHERE device=? AND state='queued'",(device,)).fetchone():
             raise UpdateError('migration_pending_apps',409)
-        selected=builtin if 'scratch' in self._observed(db,device) else builtin-{'scratch'}
         identity=self.registry.identitet(device)
         if not isinstance(identity,str) or not re.fullmatch('[a-f0-9]{64}',identity):raise UpdateError('unknown_update_device',403)
+        return identity
+
+    def _bind_migration(self,db,device,item,digest,revision,admin,catalog):
+        if self.migration_active(db,device):raise UpdateError('migration_in_progress',409)
+        builtin = self._migration_apps(item,admin,catalog)
+        identity = self._migration_identity(db,device)
+        selected=builtin if 'scratch' in self._observed(db,device) else builtin-{'scratch'}
         db.execute('INSERT INTO migrations(device,core_hash,revision,identity,catalog_hash,core_version,apps) VALUES(?,?,?,?,?,?,?)',
             (device,digest,revision,identity,catalog['_manifest_sha256'],item['version'],canonical(sorted(selected))))
         db.execute('INSERT OR REPLACE INTO apps_enrolled VALUES(?,1)',(device,))
@@ -378,22 +394,63 @@ class SimpleUpdates:
                 'signature_path': '/apt/manifests/' + row['hash'] + '.minisig',
                 'packages': item['artifacts']}
 
+    def _update_hashes(self, db, device, catalog, migration_ready):
+        """Report actionable upgrades only. A notice never creates or replaces an order."""
+        if device['role'] != 'student' or device['platform'] != 'debian-amd64' or device['migration']:
+            return []
+        observed = {item['component']: item['version'] for item in device['installed']}
+        pending = {row['component'] for row in device['desired']}
+        hashes = []
+        for digest, item in catalog.items():
+            component = item['component']
+            if not item['orderable'] or item['rollback_required'] or component in pending:
+                continue
+            comparison = self._compare_versions(item['version'], observed.get(component))
+            if comparison is None or comparison <= 0 or not self.eligible(device['device'], item, db):
+                continue
+            if self._prerequisite(db, device['device'], item, observed=observed):
+                continue
+            if (component == 'studentcore' and self._at_least(item['version'], '2.1.0~')
+                    and not self._at_least(observed[component], '2.1.0~')):
+                if not migration_ready(digest):
+                    continue
+                try:
+                    self._migration_identity(db, device['device'])
+                except UpdateError:
+                    continue
+            hashes.append(digest)
+        return hashes
+
     def overview(self):
         with self.transaction() as db:
             catalog, errors = self.catalog(db)
+            admin = app_catalog = None
             if any(item['component']=='studentcore' and self._at_least(item['version'],'2.1.0~') for item in catalog.values()):
-                self._apps(db).catalog(db)
+                admin = self._apps(db)
+                app_catalog, _ = admin.catalog(db)
+
+            @cache
+            def migration_ready(digest):
+                # Check shared packages once per target and overview, only for legacy devices.
+                try:
+                    self._migration_apps(catalog[digest], admin, app_catalog)
+                    return True
+                except (ValueError, OSError):
+                    return False
+
             devices = []
             for device in sorted(self.devices(db)):
                 report = db.execute('SELECT * FROM reports WHERE device=?', (device,)).fetchone()
                 desired = [dict(row, available=self.offer(row, catalog, db) is not None)
                            for row in db.execute('SELECT * FROM desired WHERE device=?', (device,))]
                 migration=db.execute('SELECT core_hash AS core_manifest_sha256,revision FROM migrations WHERE device=? AND completed=0',(device,)).fetchone()
-                devices.append({'device': device, **self.binding(device, db), 'desired': desired,
+                entry = {'device': device, **self.binding(device, db), 'desired': desired,
                     'migration':dict(migration) if migration is not None else None,
                     'installed': json.loads(report['installed']) if report else [],
                     'result': json.loads(report['result']) if report and report['result'] else None,
-                    'last_seen': report['seen'] if report else None, 'installation_evidence': 'device_report' if report else 'unknown'})
+                    'last_seen': report['seen'] if report else None, 'installation_evidence': 'device_report' if report else 'unknown'}
+                entry['update_hashes'] = self._update_hashes(db, entry, catalog, migration_ready)
+                devices.append(entry)
             return {'schema': 1, 'revision': db.execute('SELECT revision FROM meta').fetchone()[0],
                     'catalog': [{k: v for k, v in item.items() if not k.startswith('_')} | {'manifest_sha256': digest}
                                 for digest, item in catalog.items()], 'catalog_errors': errors, 'devices': devices,

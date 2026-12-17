@@ -156,11 +156,13 @@ class BatteriLayoutX11Test(unittest.TestCase):
                                                 'brand':accent, 'brand_dark':'#542033', 'style':{}}))
                 bar.tjek_tema()
                 self.assertEqual(bar.ramme.cget('bg'), accent)
+                self.assertEqual(bar.workshop_launcher.colours, {'theme': 'red', 'brand': accent, 'brand_dark': '#542033'})
                 self.assertEqual(bar.batteri_status.cget('fg'), ink)
                 self.assertEqual(bar.power.accent, accent)
             manifest.write_text('{')
             bar.tjek_tema()
             self.assertEqual(bar.ramme.cget('bg'), '#fff3a1')
+            self.assertEqual(bar.workshop_launcher.colours['brand'], '#fff3a1')
 
             with patch.object(ELEVBAELKE, 'usb_noegler', return_value=[('/dev/test','/media/elev/Min-projektmappe')]), \
                  patch.object(ELEVBAELKE, 'batteri_status', return_value=ELEVBAELKE.BatteriStatus(4, False, False, True)), \

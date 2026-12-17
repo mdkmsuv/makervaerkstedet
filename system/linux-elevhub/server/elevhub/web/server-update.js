@@ -77,6 +77,24 @@
     return canInstall() && confirmation?.manifest_sha256 === data.candidate.manifest_sha256
       && confirmation.version === data.candidate.version && confirmation.installed_version === data.installed_version;
   }
+  function publishedHint() {
+    // The catalog can announce a release. Only the server worker's own
+    // completed check can make that release installable.
+    return active && !stale && !busy && !pending && data?.available && !authLost && data.queues_paused!==true &&
+      ['idle','current','succeeded'].includes(data.state) && (data.state!=='succeeded' || success()) &&
+      version(data.published_version) && /^\d+\.\d+\.\d+-\d{8}\.\d+$/.test(data.published_version) &&
+      data.published_version!==data.installed_version
+      ? data.published_version : null;
+  }
+  function showAvailability() {
+    const hint=publishedHint();
+    const message=$('server-update-published');
+    message.hidden=!hint;
+    $('update-notice-check').hidden=!hint;
+    message.textContent=hint ? 'Version '+hint+' er udgivet. Vælg Søg efter opdatering for at kontrollere serverpakken.' : '';
+    const next=canInstall() ? data.candidate.version : hint;
+    window.UpdateNotice?.set('server',next ? [next] : []);
+  }
   function sync() {
     const installable=canInstall();
     $('server-update-next').hidden=!installable;
@@ -114,7 +132,8 @@
     let status='Søg for at se, om der er en ny serverpakke.';
     if (data) status=({idle:status,checking:'Søger efter en ny serverpakke …',
       available:data.candidate?.version===data.installed_version ? 'Den fundne version er allerede installeret.' : 'En opdatering er klar.',
-      current:data.installed_version ? 'Serveren har den seneste kontrollerede version ('+data.installed_version+').' : 'Den installerede version er ukendt. Hent status igen.',
+      current:data.installed_version ? (publishedHint() ? 'Serveren kører version '+data.installed_version+'.' :
+        'Serveren har den seneste kontrollerede version ('+data.installed_version+').') : 'Den installerede version er ukendt. Hent status igen.',
       downloading:'Henter serverpakken …',verifying:'Kontrollerer serverpakken …',
       installing:'Installerer serverpakken. Forbindelsen til lærerpanelet kan kortvarigt forsvinde.',
       succeeded:success()?'Hovedserveren er opdateret til '+targetVersion()+'.':'Resultatet er ikke afklaret: den installerede version matcher ikke opdateringen.',
@@ -164,6 +183,7 @@
     const overviewStatus=$('server-update-summary');
     if (overviewStatus.textContent !== summary) overviewStatus.textContent=summary;
     overview.hidden=!summary;
+    showAvailability();
     const progress=!stale && data?.state === 'downloading' && data.total_bytes > 0 && data.downloaded_bytes <= data.total_bytes;
     $('server-update-download').hidden=!progress;
     if (progress) {
@@ -180,11 +200,11 @@
     clearTimeout(timer);
     if (active) timer=setTimeout(()=>void refresh(),pending || running.has(data?.state) || disconnected ? 2000 : 15000);
   }
-  function unauthorized() {
+  function unauthorized(reason='update') {
     authLost=true;stale=true;
     if ($('server-update-confirm').open) $('server-update-confirm').close();
     render();
-    if (authFailure) authFailure();
+    if (authFailure) authFailure(reason);
   }
   async function refresh(preserveError=false) {
     if (!active || reading) return;
@@ -256,16 +276,6 @@
   };
   $('server-update-confirm-cancel').onclick=closeConfirmation;
   $('server-update-confirm').addEventListener('cancel',event=>{event.preventDefault();closeConfirmation();});
-  const legacyOverviewLink=document.querySelector('#server-update-overview a[href="#server-update-title"]');
-  if (legacyOverviewLink) {
-    let sourceHash=null;
-    legacyOverviewLink.addEventListener('click',()=>{sourceHash=location.hash;});
-    window.addEventListener('hashchange',event=>{
-      if (new URL(event.oldURL).hash !== legacyOverviewLink.hash) return;
-      if (location.hash === sourceHash && legacyOverviewLink.getClientRects().length) legacyOverviewLink.focus();
-      sourceHash=null;
-    });
-  }
   window.addEventListener('hashchange',()=>queueMicrotask(()=>{
     if ($('server-update-confirm').open && !$('server-update-card').getClientRects().length) closeConfirmation();
   }));
@@ -275,10 +285,82 @@
     const command={path:endpoint+'/install',body:{command_id:crypto.randomUUID(),manifest_sha256:confirmation.manifest_sha256,confirmation:'OPDATER SERVER'},target_version:confirmation.version};
     closeConfirmation();focusStatus();void send(command);
   };
+  const restartTools=$('restart-tools');
+  const restartDialog=$('restart-confirm');
+  const restartOpen=$('restart-open');
+  const restartRecheck=$('restart-recheck');
+  const restartState=$('restart-state');
+  const restartInput=$('restart-confirmation');
+  const restartButton=$('restart-submit');
+  const restartWord='GENSTART HELE SERVEREN';
+  const restartPath='/api/laerer/server-restart';
+  let restartSent=false, restartReading=false;
+  async function checkRestart(){
+    if(!active||!restartTools.open||restartSent||restartReading)return;
+    restartReading=true;
+    const run=epoch;
+    restartRecheck.hidden=true;
+    restartOpen.disabled=true;
+    restartState.textContent='Kontrollerer, om genstart er tilgængelig …';
+    try{
+      const {value}=await request(restartPath);
+      if(!active||run!==epoch)return;
+      restartOpen.disabled=value.available!==true;
+      restartState.textContent=value.available===true?'':'Genstart fra panelet er ikke tilgængelig. Brug genstartsgenvejen på hovedserveren.';
+    }catch(error){
+      if(active&&run===epoch) {
+        if(error.status===401)return unauthorized('restart');
+        restartRecheck.hidden=false;
+        restartState.textContent='Status kunne ikke hentes. Prøv igen.';
+      }
+    }finally{if(run===epoch)restartReading=false;}
+  }
+  if(restartTools){
+    restartTools.addEventListener('toggle',()=>void checkRestart());
+    restartRecheck.onclick=()=>{restartState.focus();void checkRestart();};
+    restartOpen.onclick=()=>{
+      restartInput.value='';restartButton.disabled=true;
+      restartDialog.showModal();
+    };
+    $('restart-cancel').onclick=()=>restartDialog.close();
+    restartDialog.addEventListener('close',()=>{restartInput.value='';restartButton.disabled=true;});
+    restartInput.addEventListener('input',()=>{restartButton.disabled=restartInput.value!==restartWord;});
+    $('restart-form').onsubmit=async event=>{
+      event.preventDefault();
+      if(!active||restartSent||restartOpen.disabled||!restartDialog.open||restartInput.value!==restartWord)return;
+      const run=epoch;
+      restartSent=true;restartOpen.disabled=true;
+      restartDialog.close();
+      restartState.textContent='Sender bestillingen …';restartState.focus();
+      try{
+        const response=await fetch(restartPath,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmation:restartWord}),signal:AbortSignal.timeout(10000)});
+        if(!active||run!==epoch)return;
+        if(response.status===401)return unauthorized('restart');
+        const value=await response.json();
+        if(!active||run!==epoch)return;
+        if(response.status===503&&value.accepted===false){
+          restartSent=false;restartRecheck.hidden=false;
+          restartState.textContent='Serveren afviste bestillingen. Kontrollér, om genstart er tilgængelig, før du prøver igen.';
+          return;
+        }
+        if(response.status!==202||value.accepted!==true)throw Error('restart_unconfirmed');
+        restartState.textContent='Bestillingen er modtaget. Vent på, at Windows-serveren kommer tilbage.';
+      }catch(error){
+        if(active&&run===epoch)restartState.textContent='Serveren bekræftede ikke, om genstarten blev bestilt. Kontrollér serveren, før du prøver igen.';
+      }
+    };
+  }
   window.ServerUpdate={
     reconnectMessage(error){return waitingForUpdate() && unavailable(error) ? waitingForServer : '';},
     start(){if (active) return;active=true;epoch++;authLost=false;render();void refresh();},
-    stop(){active=false;epoch++;clearTimeout(timer);readController?.abort();if ($('server-update-confirm').open) closeConfirmation();sync();},
+    stop(){
+      active=false;stale=true;epoch++;clearTimeout(timer);readController?.abort();
+      showAvailability();
+      if ($('server-update-confirm').open) closeConfirmation();
+      if(restartTools){restartDialog.close();restartInput.value='';restartButton.disabled=true;restartTools.open=false;restartOpen.disabled=true;restartRecheck.hidden=true;restartSent=false;restartReading=false;restartState.textContent='';}
+      sync();
+    },
     onAuthFailure(callback){authFailure=callback;}
   };
   render();

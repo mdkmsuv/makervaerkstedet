@@ -10,7 +10,8 @@ faste IPv4-adresse, elevsubnet og lokale nøgler vælges under opsætningen.
   DHCP-reservation.
 - Udpak hele pakken til førstegangsopsætning; en eksisterende installation
   overskrives ikke automatisk. Den installerede vedligeholdelseswrapper
-  gælder kun `generation-v1`. Den flade installation bruger GitHub-controllerens serveradapter eller `Invoke-SchoolUpdate.ps1`; se
+  gælder kun `generation-v1`. En flad installation (`school-flat-v1`) opdateres
+  fra lærerpanelet eller af IT med `Invoke-SchoolUpdate.ps1`. Se
   [de fire særskilte produktveje](../../docs/KOM-GODT-IGANG.md#vælg-først-ren-installation-eller-opdatering).
 - Kør fra den udpakkede pakkes rod:
   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deployment\school-setup\Setup-School.ps1 -CheckOnly`
@@ -78,19 +79,32 @@ Det fortsætter kun det oprindelige installationsforsøg med samme pakke;
 det er ikke en versionsopdatering. En Windows-server i VM bruger samme
 installations- og opdateringsveje som en fysisk Windows-server.
 
-Brug `Manage-School.cmd` til:
+## Genveje på hovedserverens skrivebord
+
+**Makerværkstedet** åbner lærerpanelet direkte. Ved en
+[serveropdatering](../../docs/MAKERSPACE-OPDATERING.md)
+vælger du **Opdateringer og indstillinger → Opdatér server og køer → Søg efter opdatering**.
+Luk **Elevhub skoleadmin**, før du starter opdateringen. Lad lærerpanelet stå åbent.
+
+**Elevhub skoleadmin** åbner skolemenuen (`Manage-School.cmd`).
 
 1. engangskode til elevcomputer;
 2. SSH til en registreret computer;
 3. opsætningskontrol;
 4. kopi af offentlig `school-connection*.json` til en valgt USB-mappe;
 5. status for skolens fælles lærerkode;
-6. åbning af lokale lærerpaneler;
-7. afmelding af en elevcomputer før geninstallation;
-8. åbning af serverens kontrolpanel;
+6. **Åbn lærerpanelet** i én browserfane.
+7. afmelding af en elevcomputer før geninstallation.
+
+Ældre vejledninger henviser til punkt **8**. Det vises ikke længere i menuen,
+men du kan stadig taste **8** for at åbne samme lærerpanel som med **6**.
+
+**Backup og serverdrift**
+
 9. oprettelse og kontrol af en samlet offline backup;
 10. kontrol af en eksisterende backup;
-11. gendannelse til en ny, isoleret prøvemappe.
+11. **Gendan backup til en isoleret prøve** i en ny mappe. Den aktive
+    installation og dens data forbliver uændrede.
 
 Menupunkt 7 afmelder kun elevcomputerens registrering. Det er ikke en
 programafinstallation og sletter ikke elevprojekter eller køhistorik.

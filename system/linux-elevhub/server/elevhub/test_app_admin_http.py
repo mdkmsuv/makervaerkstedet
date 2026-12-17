@@ -1,9 +1,74 @@
-"""Real HTTPS auth, bounded profile uploads and observed app channel."""
+"""Real HTTPS auth for teacher administration and the native app channel."""
+import base64
+from contextlib import ExitStack, closing, contextmanager
+import hashlib
+import http.client
+import importlib.util
 import json
+import sqlite3
+import ssl
+import threading
 import unittest
 import uuid
+import elevhub
 import test_app_admin as domain
 import test_simple_updates as existing
+
+
+def enrollment_key(byte):
+    raw = b'\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20' + bytes([byte]) * 32
+    return 'ssh-ed25519 ' + base64.b64encode(raw).decode('ascii')
+
+
+def enrollment_school(root):
+    security = root / 'security'
+    security.mkdir()
+    register = security / 'enheder.json'
+    register.write_bytes((root / 'registry.json').read_bytes())
+    (root / 'school.json').write_text(json.dumps({
+        'schemaVersion': 1, 'school_name': 'Testskolen', 'server': '192.0.2.10',
+        'student_subnet': '192.0.2.0/24', 'role': 'vm', 'theme': 'green',
+        'admin_public_key': enrollment_key(1),
+    }), encoding='utf-8')
+
+
+@contextmanager
+def enrollment_panel(root, tls_fixture=None):
+    enrollment_school(root)
+    spec = importlib.util.spec_from_file_location('test_enrollment_redeemer',
+        elevhub.PROGRAM_ROOT.parent / 'deployment/school-setup/enrollment.py')
+    enrollment = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(enrollment)
+    enrollment.write_service_protocol(root)
+    with ExitStack() as cleanup:
+        security = root / 'security'
+        if tls_fixture is None and importlib.util.find_spec('cryptography') is not None:
+            spec = importlib.util.spec_from_file_location('test_enrollment_provision',
+                elevhub.PROGRAM_ROOT / 'windows-elevhub/server/provision.py')
+            provision = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(provision)
+            pem = provision._tls_material('192.0.2.10')
+            for name in ('ca.crt', 'server.crt', 'server.key'):
+                (security / name).write_text(pem[name], encoding='ascii')
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.load_cert_chain(security / 'server.crt', security / 'server.key')
+        else:
+            if tls_fixture is None:
+                if not existing.tls_fixture.OPENSSL:
+                    raise RuntimeError('Enrollment browser fixture requires cryptography or OpenSSL.')
+                tls_fixture = existing.tls_fixture.SikkerIntegration
+                tls_fixture.setUpClass()
+                cleanup.callback(tls_fixture.tearDownClass)
+            (security / 'ca.crt').write_bytes(tls_fixture.cert.read_bytes())
+            tls = tls_fixture.tls
+        server = cleanup.enter_context(enrollment.PanelEnrollmentServer(root, tls))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield enrollment, server.server_port
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 class AppHTTPTests(existing.Fixture, unittest.TestCase):
@@ -28,6 +93,128 @@ class AppHTTPTests(existing.Fixture, unittest.TestCase):
         self.catalog_hash = self.publish()
         self.origin = 'https://localhost:' + str(self.teacher.server_port)
         self.auth = {'Cookie': self.cookie, 'Origin': self.origin}
+
+    def test_enrollment_code_requires_teacher_origin_and_redeems_in_existing_service(self):
+        route = '/api/admin/enrollment/code'
+        body = {'computer': 'ny-pc-01'}
+        self.teacher.school_enrollment_root = self.root
+        enrollment, port = self.enterContext(enrollment_panel(self.root, existing.tls_fixture.SikkerIntegration))
+        register = self.root / 'security/enheder.json'
+        before = register.read_bytes()
+        self.assertEqual(self.request(1, route, body, {'Origin': self.origin})[0], 401)
+        self.assertEqual(self.request(1, route, body, {'Cookie': self.cookie})[0], 403)
+        self.assertEqual(self.request(1, route, body, self.auth | {'Origin': 'https://foreign.invalid'})[0], 403)
+        self.assertEqual(self.request(0, route, body, {'Cookie': self.cookie})[0], 404)
+        self.assertEqual(self.request(1, route, headers=self.auth)[0], 405)
+        broker = http.client.HTTPSConnection('127.0.0.1', port, context=existing.tls_fixture.SikkerIntegration.client_tls)
+        try:
+            broker.request('POST', '/code', json.dumps(body), {'Content-Type': 'application/json'})
+            self.assertEqual(broker.getresponse().status, 403)
+        finally:
+            broker.close()
+        tickets = self.root / 'security/enrollment.json'
+        self.assertFalse(tickets.exists())
+
+        status, raw, headers = self.request(1, route, body, self.auth)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        result = json.loads(raw)
+        self.assertEqual(set(result), {'computer', 'code', 'expires_in'})
+        self.assertEqual((result['computer'], result['expires_in']), ('ny-pc-01', 1800))
+        self.assertRegex(result['code'], r'^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){2}$')
+        self.assertEqual(register.read_bytes(), before)
+        normalized = result['code'].replace('-', '').encode('ascii')
+        initial = tickets.read_bytes()
+        self.assertNotIn(normalized, initial)
+        self.assertIn(hashlib.sha256(normalized).hexdigest().encode('ascii'), initial)
+
+        client = body | {'code': result['code'], 'installation_id': 'a' * 64,
+                         'ssh_host_key': enrollment_key(2)}
+        with self.assertRaises(ValueError):
+            enrollment.redeem(self.root, client | {'computer': 'anden-pc'}, '192.0.2.20')
+        received = enrollment.redeem(self.root, client, '192.0.2.20')
+        self.assertEqual(received['settings']['computer'], 'ny-pc-01')
+        self.assertEqual(json.loads(register.read_bytes())['enheder']['pc1'],
+                         json.loads(before)['enheder']['pc1'])
+
+    def test_enrollment_code_reports_existing_name_and_missing_school_setup(self):
+        route = '/api/admin/enrollment/code'
+        body = {'computer': 'ny-pc-01'}
+        status, raw, _ = self.request(1, route, body, self.auth)
+        self.assertEqual((status, json.loads(raw)), (503, {'error': 'enrollment_unavailable'}))
+        self.teacher.school_enrollment_root = self.root
+        self.enterContext(enrollment_panel(self.root, existing.tls_fixture.SikkerIntegration))
+        for computer, expected in (('Forkert navn', (400, 'invalid_computer_name')),
+                                   ('pc1', (409, 'computer_already_enrolled'))):
+            with self.subTest(computer=computer):
+                status, raw, _ = self.request(1, route, {'computer': computer}, self.auth)
+                self.assertEqual((status, json.loads(raw)['error']), expected)
+        self.assertFalse((self.root / 'security/enrollment.json').exists())
+        register = {'enheder': {f'{i:032d}': {'token_sha256': f'{i:064x}'} for i in range(256)}}
+        (self.root / 'security/enheder.json').write_text(json.dumps(register), encoding='utf-8')
+        status, raw, _ = self.request(1, '/api/admin/enrollment/devices', headers=self.auth)
+        self.assertEqual((status, len(json.loads(raw)['devices'])), (200, 256))
+        status, raw, _ = self.request(1, route, body, self.auth)
+        self.assertEqual((status, json.loads(raw)), (409, {'error': 'enrollment_register_full'}))
+
+    def test_panel_exports_public_connection_and_revokes_offline_computer(self):
+        prefix = '/api/admin/enrollment/'
+        self.teacher.school_enrollment_root = self.root
+        self.enterContext(enrollment_panel(self.root, existing.tls_fixture.SikkerIntegration))
+        register = self.root / 'security/enheder.json'
+        self.assertEqual(self.request(1, prefix + 'connection')[0], 401)
+        status, raw, headers = self.request(1, prefix + 'connection', headers=self.auth)
+        self.assertEqual((status, headers['Content-Disposition']), (200, 'attachment; filename="school-connection.json"'))
+        self.assertEqual(set(json.loads(raw)), {'schemaVersion', 'kind', 'school_name', 'theme', 'server',
+                                              'enrollment_port', 'caCertificatePem', 'admin_public_key'})
+        self.assertEqual(json.loads(self.request(1, prefix + 'check', headers=self.auth)[1]), {'ready': True})
+        version = json.loads(self.request(1, prefix + 'devices', headers=self.auth)[1])['devices'][0]['version']
+        revoke = {'computer': 'pc1', 'confirmation': 'pc1', 'version': version}
+        (self.root / 'konfiguration.json').write_text('{"simple_updates":{}}', encoding='utf-8')
+        (self.root / 'installation-owner.json').write_text(json.dumps({
+            'product': 'ElevhubServer', 'state': 'installed', 'dataRoot': str(self.root),
+        }), encoding='utf-8')
+        self.assertEqual(self.request(1, prefix + 'revoke', revoke | {'confirmation': 'pc2'}, self.auth)[0], 400)
+        self.assertEqual(self.request(1, prefix + 'revoke', revoke, {'Cookie': self.cookie})[0], 403)
+        original = json.loads(register.read_bytes())
+        self.assertIn('pc1', original['enheder'])
+        self.assertNotEqual(version, original['enheder']['pc1']['token_sha256'])
+        self.assertEqual(self.request(1, prefix + 'revoke', revoke, self.auth)[0], 200)
+        self.assertNotIn('pc1', json.loads(register.read_bytes())['enheder'])
+        with closing(sqlite3.connect(self.root / 'hub/simple-updates.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT device, token_sha256 FROM revoked_devices').fetchall(),
+                             [('pc1', original['enheder']['pc1']['token_sha256'])])
+        register.write_text(json.dumps({'enheder': {'pc1': {'token_sha256': 'e'*64, 'ui_token_sha256': 'd'*64},
+                                                    'legacy-': {'token_sha256': 'a'*64, 'ui_token_sha256': 'b'*64}}}),
+                            encoding='utf-8')
+        self.assertEqual(self.request(1, prefix + 'revoke', revoke, self.auth)[0], 409)
+        self.assertEqual(json.loads(register.read_bytes())['enheder']['pc1']['token_sha256'], 'e'*64)
+        devices = json.loads(self.request(1, prefix + 'devices', headers=self.auth)[1])['devices']
+        legacy = next(device for device in devices if device['computer'] == 'legacy-')
+        self.assertEqual(self.request(1, prefix + 'revoke', legacy | {'confirmation': 'legacy-'}, self.auth)[0], 200)
+        self.assertNotIn('legacy-', json.loads(register.read_bytes())['enheder'])
+
+    def test_local_laser_link_omits_retired_backend_ports(self):
+        enrollment_school(self.root)
+        self.teacher.school_enrollment_root = self.root
+        (self.root / 'konfiguration.json').write_text(json.dumps({
+            'laerer_adresse': '127.0.0.1', 'elev_adresse': '192.0.2.10',
+            'laerer_port': self.teacher.server_port, 'backend_ports': {'teacher': 28767},
+        }), encoding='utf-8')
+        path = '/api/laerer/lokale-paneler'
+        self.assertEqual(self.request(1, path)[0], 401)
+        status, raw, _ = self.request(1, path, headers=self.auth)
+        self.assertEqual((status, json.loads(raw)), (200, {'laser': None}))
+
+    def test_panel_ssh_needs_teacher_origin_and_a_recent_pinned_device(self):
+        path = '/api/admin/enrollment/ssh/open'
+        self.teacher.school_enrollment_root = self.root
+        self.enterContext(enrollment_panel(self.root, existing.tls_fixture.SikkerIntegration))
+        body = {'computer': 'pc1'}
+        self.assertEqual(self.request(1, path, body, {'Origin': self.origin})[0], 401)
+        self.assertEqual(self.request(1, path, body, {'Cookie': self.cookie})[0], 403)
+        status, raw, _ = self.request(1, path, body, self.auth)
+        self.assertEqual((status, json.loads(raw)), (409, {'error': 'shell_device_unavailable'}))
 
     def test_teacher_login_origin_and_native_root_are_required(self):
         self.assertEqual(self.request(1, '/api/admin/apps')[0], 401)

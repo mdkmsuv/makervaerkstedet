@@ -15,6 +15,16 @@ Laserlærerens inbox bruger SVG'en inline i sin kødatabase og har derfor ingen 
 
 Laser-serveren har kun sin kødatabase og midlertidige kødata i den mappe, den startes med. Den opretter ikke et generelt elevprojektlager. Laserstationens gemte plader er særskilte lærer-/produktionsartefakter uden for køoprydningen og slettes ikke automatisk.
 
+## Printfotos
+
+[A1 mini-fotos](PRINTERFRIGIVELSE.md#gemte-billeder-fra-a1-mini) ligger i
+`school/cameras/<printer-id>/print-photos/` under serverens datamappe.
+De er private driftsdata og indgår i datamappens backup. Filnavne udelader
+elevnavn og projekttitel. Kopiér ønskede billeder ud til redigering.
+Printkøen sletter ingen billeder automatisk. Ved mindre end 256 MiB ledig
+plads springer serveren lagringen over og skriver en advarsel i loggen.
+Hold øje med forbruget ved løbende drift.
+
 ## Tidligere kameraarkiver
 
 Eksisterende `training-samples/` og andre kameraarkiver bliver ikke rørt af

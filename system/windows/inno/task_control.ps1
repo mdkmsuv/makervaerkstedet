@@ -180,15 +180,16 @@ if($Action -eq 'PreflightUpdate'){
   if(-not $hasSchoolConnection -or ($remoteLaser -and -not $hasLaserConnection)){throw "Skoleopsætningen mangler en offentlig forbindelsesfil, der matcher skolens CA og adresse. $resumeHint"}
   try{
    $shell=New-Object -ComObject WScript.Shell
-   function Assert-SchoolShortcut([string]$Path,[string]$Target,[string]$Arguments){
+   function Assert-SchoolShortcut([string]$Path,[string]$Target,[string]$Arguments,[string[]]$WorkingDirectories=@($expected)){
     if(-not(Test-Path -LiteralPath $Path -PathType Leaf)){throw "Genvejen mangler: $Path"}
     $link=$shell.CreateShortcut($Path)
-    if([string]$link.TargetPath -ine $Target -or [string]$link.Arguments -cne $Arguments -or [string]$link.WorkingDirectory -ine $expected){throw "Genvejen matcher ikke skoleopsætningen: $Path"}
+    if([string]$link.TargetPath -ine $Target -or [string]$link.Arguments -cne $Arguments -or [string]$link.WorkingDirectory -notin $WorkingDirectories){throw "Genvejen matcher ikke skoleopsætningen: $Path"}
    }
    $desktop=Join-Path $env:Public 'Desktop'
-   Assert-SchoolShortcut (Join-Path $desktop 'Elevhub skoleopsætning.lnk') (Join-Path $expected 'deployment\school-setup\Start.cmd') ''
-   Assert-SchoolShortcut (Join-Path $desktop 'Elevhub skoleadmin.lnk') (Join-Path $expected 'deployment\school-setup\Manage-School.cmd') ''
-   Assert-SchoolShortcut (Join-Path $desktop 'Makerværkstedet.lnk') (Join-Path $expected 'deployment\school-setup\Open-ControlPanel.cmd') ('-Port {0} -Address {1}' -f $config.laerer_port,$config.laerer_adresse)
+   $schoolStartDirectories=@($expected,[Environment]::SystemDirectory)
+   Assert-SchoolShortcut (Join-Path $desktop 'Elevhub skoleopsætning.lnk') (Join-Path $expected 'deployment\school-setup\Start.cmd') '' $schoolStartDirectories
+   Assert-SchoolShortcut (Join-Path $desktop 'Elevhub skoleadmin.lnk') (Join-Path $expected 'deployment\school-setup\Manage-School.cmd') '' $schoolStartDirectories
+   Assert-SchoolShortcut (Join-Path $desktop 'Makerværkstedet.lnk') (Join-Path $expected 'deployment\school-setup\Open-ControlPanel.cmd') ('-Port {0} -Address {1}' -f $config.laerer_port,$config.laerer_adresse) $schoolStartDirectories
    if($school.role -eq 'makerspace'){
     $localConfig=Join-Path $env:ProgramData 'ElevhubServer\laserstation\laser-installation.json'
     $station=Get-Content -LiteralPath $localConfig -Raw -Encoding UTF8|ConvertFrom-Json

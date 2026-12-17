@@ -18,7 +18,7 @@ SETUP_FILES = ('Setup-School.ps1', 'Choose-Setup.ps1', 'school-layout.ps1', 'Sta
                'Stop-LaserStation.ps1', 'Stop-LaserStation.cmd',
                'Manage-School.ps1', 'Manage-School.cmd', 'Open-ControlPanel.cmd', 'Open-ControlPanel.ps1',
                'Remove-School.cmd', 'Remove-School.ps1', 'Maintain-School.cmd', 'Maintain-School.ps1',
-               'Join-Release.ps1', 'README.md', 'enrollment.py')
+               'Join-Release.ps1', 'README.md', 'enrollment.py', 'enrollment_ssh.py')
 
 
 def copy_setup_entrypoints(output: Path):

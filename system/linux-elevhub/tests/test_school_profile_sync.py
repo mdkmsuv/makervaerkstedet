@@ -82,6 +82,20 @@ class SchoolProfileSync(unittest.TestCase):
         self.assertEqual(self.activations, [self.root])
         self.assertEqual(client.calls, [(M.API, M.MAX_METADATA)])
 
+    def test_profile_stays_readable_for_the_pupil_under_the_updater_umask(self):
+        old = os.umask(0o077)
+        try:
+            client = self.install()
+            self.assertEqual(self.base.stat().st_mode & 0o777, 0o755)
+            for item in [*client.offer['assets'], {'name': 'manifest.json'}]:
+                self.assertEqual((self.base / item['name']).stat().st_mode & 0o777, 0o644)
+            # An earlier updater left the folder root-only; an unchanged tick repairs it.
+            self.base.chmod(0o700)
+            self.assertEqual(self.sync(client)['changed'], False)
+            self.assertEqual(self.base.stat().st_mode & 0o777, 0o755)
+        finally:
+            os.umask(old)
+
     def test_disabled_keeps_local_profile_and_highwater(self):
         self.install()
         before = self.manifest.read_bytes()

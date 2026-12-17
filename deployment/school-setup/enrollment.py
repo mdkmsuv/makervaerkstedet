@@ -9,6 +9,7 @@ import argparse
 import base64
 from contextlib import contextmanager
 import hashlib
+import hmac
 import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -18,21 +19,27 @@ from pathlib import Path
 import re
 import secrets
 import socket
+import sqlite3
 import ssl
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 
 NAME = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?')
+REGISTERED_NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,31}')
 CODE = re.compile(r'[A-Z2-7]{12}')
 NONCE = re.compile(r'[0-9a-f]{64}')
 TTL = 30 * 60
 SERVICE_LOCK = 'security/enrollment/instance.lock'
 OPERATIONS_LOCK = 'security/enrollment/operations/instance.lock'
 SERVICE_PROTOCOL = 'security/enrollment/backup-protocol.json'
+ADMIN_SESSION = 'security/enrollment/panel-session.json'
+SHELL_FIELDS = {'/ssh/open': {'computer', 'owner'}, '/ssh/poll': {'session', 'owner', 'offset'},
+                '/ssh/write': {'session', 'owner', 'data'}, '/ssh/close': {'session', 'owner'}}
 HOLD_FILE = '.restore-hold.json'
 REQUEST_SECONDS = 10
 REVOKE_JOURNAL = 'security/enrollment/revoke-device.json'
@@ -50,6 +57,12 @@ class RevokeIntentSuperseded(RuntimeError):
     """Abort this operation after discarding only an obsolete validated intent."""
 
 
+class TicketError(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
 def plain_path(path):
     path = Path(path).absolute()
     for part in (path, *path.parents):
@@ -65,6 +78,12 @@ def plain_path(path):
 def name(value):
     if not isinstance(value, str) or not NAME.fullmatch(value):
         raise ValueError('Brug 1–32 små bogstaver, tal eller bindestreger til computernavnet.')
+    return value
+
+
+def registered_name(value):
+    if not isinstance(value, str) or not REGISTERED_NAME.fullmatch(value):
+        raise TicketError('invalid_computer_name', 'Ugyldigt registreret computernavn.')
     return value
 
 
@@ -137,7 +156,7 @@ def _validate_revoke_journal(journal):
             or journal.get('operation') != 'revoke-device'
             or not isinstance(journal.get('computer'), str)):
         raise ValueError('Ugyldig tilbagekaldelsesjournal.')
-    computer = name(journal['computer'])
+    computer = registered_name(journal['computer'])
     previous = journal.get('revoked_token_sha256')
     if previous is not None and (not isinstance(previous,str) or re.fullmatch('[a-f0-9]{64}',previous) is None):
         raise ValueError('Ugyldig tilbagekaldelsesidentitet.')
@@ -166,9 +185,10 @@ def _revoke_simple_updates_locked(root,computer,token_hash):
         raise ValueError('Skoleadministrationen kan ikke genkende opdateringernes datamappe.')
     package=plain_path(Path(__file__).absolute().parents[2])
     installed=plain_path(package/'hub/simple_updates.py')
-    source=plain_path(package/'linux-elevhub/server/elevhub/simple_updates.py')
-    module_path=installed if installed.is_file() else source
-    if not module_path.is_file():raise ValueError('Den installerede opdateringsadministration mangler. Afmeldingen er ikke færdig.')
+    source=plain_path(package/'system/linux-elevhub/server/elevhub/simple_updates.py')
+    legacy_source=plain_path(package/'linux-elevhub/server/elevhub/simple_updates.py')
+    module_path=next((path for path in (installed, source, legacy_source) if path.is_file()), None)
+    if module_path is None:raise ValueError('Den installerede opdateringsadministration mangler. Afmeldingen er ikke færdig.')
     spec=importlib.util.spec_from_file_location('_school_local_update_revoke',module_path)
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     helper=getattr(module,'revoke_device_updates',None)
@@ -403,22 +423,26 @@ def connection(root):
 
 
 def issue_ticket(root, computer, now=None):
-    name(computer)
+    try:
+        name(computer)
+    except ValueError as error:
+        raise TicketError('invalid_computer_name', str(error)) from None
     school(root)
     now = time.time() if now is None else now
     with lock_registry(root):
         registry = read_json(root / 'security/enheder.json')
         if computer in registry['enheder']:
-            raise ValueError('Computeren er allerede tilmeldt. Fjern den gamle tilmelding lokalt før geninstallation.')
+            raise TicketError('computer_already_enrolled',
+                              'Computeren er allerede tilmeldt. Fjern den gamle tilmelding før geninstallation.')
         if len(registry['enheder']) >= 256:
-            raise ValueError('Skolen har allerede 256 enheder.')
+            raise TicketError('enrollment_register_full', 'Skolen har allerede 256 enheder.')
         state_path = root / 'security/enrollment.json'
         state = read_json(state_path, {'tickets': {}})
         # A fresh ticket revokes previous unclaimed codes for this name.
         state['tickets'] = {key: value for key, value in state['tickets'].items()
                             if value['expires'] > now and value['computer'] != computer}
         if len(state['tickets']) >= 256:
-            raise ValueError('For mange aktive tilmeldingskoder.')
+            raise TicketError('enrollment_codes_full', 'For mange aktive tilmeldingskoder.')
         code = base64.b32encode(secrets.token_bytes(8)).decode('ascii')[:12]
         digest = hashlib.sha256(code.encode('ascii')).hexdigest()
         state['tickets'][digest] = {'computer': computer, 'expires': now + TTL}
@@ -480,9 +504,9 @@ def redeem(root, request, source, now=None):
                 'admin_public_key': host_key(cfg['admin_public_key'])}
 
 
-def revoke_device(root, computer):
+def revoke_device(root, computer, *, expected_identity=None):
     """Explicit local admin action; never deletes the pupil's projects or queues."""
-    name(computer)
+    registered_name(computer)
     school(root)
     with lock_registry(root):
         # Commit the intended end state before touching any of the three files.
@@ -490,8 +514,11 @@ def revoke_device(root, computer):
         # locked operation repeats the journal idempotently.
         # Validate all current source files before publishing the minimal intent.
         _state,registry,_pins=_revoke_sources(root)
+        identity = _registry_token_hash(registry, computer)
+        if expected_identity is not None and expected_identity != identity:
+            raise TicketError('enrollment_changed', 'Tilmeldingen er ændret.')
         journal = {'schemaVersion': 1, 'operation': 'revoke-device', 'computer': computer,
-                   'revoked_token_sha256':_registry_token_hash(registry,computer)}
+                   'revoked_token_sha256':identity}
         if len((json.dumps(journal, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8')) > MAX_REVOKE_INTENT_BYTES:
             raise ValueError('Tilbagekaldelsesjournalen er for stor.')
         journal_path = plain_path(root / REVOKE_JOURNAL)
@@ -501,12 +528,14 @@ def revoke_device(root, computer):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = 'ElevhubEnrollment'
+    request_seconds = None
 
     def log_message(self, *args):
         pass  # Never log a ticket, token, pupil address or request body.
 
     def setup(self):
-        self.request.settimeout(REQUEST_SECONDS)
+        seconds = REQUEST_SECONDS if self.request_seconds is None else self.request_seconds
+        self.request.settimeout(seconds)
         super().setup()
         # A socket inactivity timeout alone lets a trickle of header/body
         # bytes keep a handler alive indefinitely, blocking offline shutdown.
@@ -515,7 +544,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.request.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
-        self.deadline = threading.Timer(REQUEST_SECONDS, expire)
+        self.deadline = threading.Timer(seconds, expire)
         self.deadline.daemon = True
         self.deadline.start()
 
@@ -610,6 +639,156 @@ class EnrollmentServer(ThreadingHTTPServer):
             return True
 
 
+class PanelEnrollmentHandler(Handler):
+    request_seconds = 22
+
+    def do_POST(self):
+        if self.path not in ('/code', '/revoke', '/connection', '/check', '/devices') and self.path not in SHELL_FIELDS:
+            return self.respond(404, {'error': 'unknown_enrollment_action'})
+        auth = self.headers.get_all('Authorization', [])
+        expected = b'Bearer ' + self.server.token.encode('ascii')
+        if len(auth) != 1 or not hmac.compare_digest(auth[0].encode('latin-1'), expected):
+            return self.respond(403, {'error': 'enrollment_unavailable'})
+        sizes = self.headers.get_all('Content-Length', [])
+        limit = 6144 if self.path in SHELL_FIELDS else 256
+        if (len(sizes) != 1 or re.fullmatch(r'[1-9][0-9]{0,3}', sizes[0]) is None
+                or int(sizes[0]) > limit or self.headers.get('Transfer-Encoding') is not None
+                or self.headers.get_content_type() != 'application/json'):
+            return self.respond(400, {'error': 'invalid_enrollment_request'})
+        try:
+            request = json.loads(self.rfile.read(int(sizes[0])))
+        except (ValueError, RecursionError):
+            return self.respond(400, {'error': 'invalid_enrollment_request'})
+        fields = SHELL_FIELDS.get(self.path, {'/code': {'computer'},
+                    '/revoke': {'computer', 'confirmation', 'version'}}.get(self.path, set()))
+        if not isinstance(request, dict) or set(request) != fields:
+            return self.respond(400, {'error': 'invalid_enrollment_request'})
+        if self.path in SHELL_FIELDS:
+            return self.shell_action(request)
+        mutation = self.path in ('/code', '/revoke')
+        if mutation and not self.server.mutation.acquire(blocking=False):
+            return self.respond(409, {'error': 'enrollment_busy'})
+        try:
+            value = self.action(request)
+        except TicketError as error:
+            invalid = error.code in ('invalid_computer_name', 'enrollment_confirmation_mismatch')
+            return self.respond(400 if invalid else 409, {'error': error.code})
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError, sqlite3.Error):
+            return self.respond(503, {'error': 'enrollment_unavailable'})
+        finally:
+            if mutation:
+                self.server.mutation.release()
+        self.respond(200, value)
+
+    def action(self, request):
+        root = self.server.data_root
+        if self.path == '/connection':
+            return connection(root)
+        if self.path == '/check':
+            check_school(root)
+            return {'ready': True}
+        if self.path == '/devices':
+            registry = read_json(root / 'security/enheder.json')
+            devices = sorted(registry['enheder'])
+            return {'devices': [{'computer': registered_name(computer),
+                                 'version': self.version(computer, _registry_token_hash(registry, computer))}
+                                for computer in devices]}
+        computer = request['computer']
+        if self.path == '/code':
+            return {'computer': computer, 'code': issue_ticket(root, computer), 'expires_in': TTL}
+        registered_name(computer)
+        if request['confirmation'] != computer:
+            raise TicketError('enrollment_confirmation_mismatch', 'Bekræft det præcise computernavn.')
+        provided = request['version']
+        registry = read_json(root / 'security/enheder.json')
+        identity = _registry_token_hash(registry, computer)
+        if (identity is None or not isinstance(provided, str) or re.fullmatch(r'[0-9a-f]{64}', provided) is None
+                or not hmac.compare_digest(self.version(computer, identity), provided)):
+            raise TicketError('enrollment_changed', 'Tilmeldingen er ændret.')
+        revoke_device(root, computer, expected_identity=identity)
+        return {'computer': computer}
+
+    def version(self, computer, identity):
+        return hmac.digest(self.server.token.encode('ascii'), f'{computer}:{identity}'.encode('ascii'), 'sha256').hex()
+
+    def shell_action(self, request):
+        owner = request['owner']
+        if self.path == '/ssh/open':
+            try:
+                command = ssh_command(self.server.data_root, request['computer'])
+            except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+                return self.respond(409, {'error': 'shell_device_unavailable'})
+        try:
+            module, shells = self.server.open_shells()
+        except (OSError, RuntimeError, ImportError):
+            return self.respond(503, {'error': 'shell_unavailable'})
+        try:
+            if self.path == '/ssh/open':
+                return self.respond(200, {'session': shells.open(owner, command)})
+            session = request['session']
+            if self.path == '/ssh/poll':
+                return self.respond(200, shells.poll(owner, session, request['offset']))
+            if self.path == '/ssh/write':
+                shells.write(owner, session, base64.b64decode(request['data'], validate=True))
+            else:
+                shells.close(owner, session)
+            return self.respond(200, {'ok': True})
+        except module.ShellSessionError as error:
+            return self.respond(error.status, {'error': error.code})
+        except (ValueError, TypeError):
+            return self.respond(400, {'error': 'shell_invalid_request'})
+
+
+class PanelEnrollmentServer(ThreadingHTTPServer):
+    """Loopback broker for the teacher process, owned by the enrollment task."""
+    daemon_threads = False
+    block_on_close = True
+
+    def __init__(self, root, context):
+        self.data_root = plain_path(root)
+        self.token = secrets.token_urlsafe(32)
+        self.mutation = threading.Lock()
+        self.shell_lock = threading.Lock()
+        self.shells = None
+        self.session = self.data_root / ADMIN_SESSION
+        self.context = context
+        self.published = False
+        super().__init__(('127.0.0.1', 0), PanelEnrollmentHandler)
+        try:
+            write_json(self.session, {'port': self.server_port, 'token': self.token})
+            self.published = True
+        except BaseException:
+            self.server_close()
+            raise
+
+    def get_request(self):
+        sock, address = super().get_request()
+        sock.settimeout(3)
+        try:
+            return self.context.wrap_socket(sock, server_side=True), address
+        except OSError:
+            sock.close()
+            raise
+
+    def server_close(self):
+        super().server_close()
+        if self.shells is not None:
+            self.shells[1].close_all()
+        if self.published:
+            self.session.unlink(missing_ok=True)
+            self.published = False
+
+    def open_shells(self):
+        with self.shell_lock:
+            if self.shells is None:
+                path = Path(__file__).with_name('enrollment_ssh.py')
+                spec = importlib.util.spec_from_file_location('_elevhub_enrollment_ssh', path)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                self.shells = module, module.ShellSessions()
+            return self.shells
+
+
 def ssh_command(root, computer, now=None):
     with lock_registry(root):
         return _ssh_command_locked(root, computer, now)
@@ -617,7 +796,7 @@ def ssh_command(root, computer, now=None):
 
 def _ssh_command_locked(root, computer, now):
     assert_not_restored(root)
-    name(computer)
+    registered_name(computer)
     cfg = school(root)
     registered = read_json(root / 'security/enheder.json')['enheder'].get(computer)
     if not registered:
@@ -655,6 +834,11 @@ def _ssh_command_locked(root, computer, now):
             '-o', 'HostKeyAlias=' + computer, '-o', 'ConnectTimeout=10', 'elevhub@' + str(address)]
 
 
+def check_school(root):
+    school(root)
+    ssl.create_default_context(cafile=str(root / 'security/ca.crt'))
+
+
 def main():
     parser = argparse.ArgumentParser(description='Skolens tilmelding og SSH-administration')
     parser.add_argument('action', choices=('serve', 'ticket', 'connection', 'ssh', 'check', 'revoke', 'colours'))
@@ -671,7 +855,20 @@ def main():
     school(root)
     if args.action == 'serve':
         with EnrollmentServer(root) as server:
-            server.serve_forever()
+            try:
+                panel = PanelEnrollmentServer(root, server.context)
+            except (OSError, ValueError):
+                print('Tilmelding kører. Administration fra lærerpanelet kunne ikke startes.', file=sys.stderr)
+                server.serve_forever()
+                return 0
+            with panel:
+                thread = threading.Thread(target=panel.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    server.serve_forever()
+                finally:
+                    panel.shutdown()
+                    thread.join()
     elif args.action == 'ticket':
         print('Computernavn: ' + name(args.name))
         print('Engangskode (30 minutter): ' + issue_ticket(root, args.name))
@@ -707,7 +904,7 @@ def main():
         print('Serverens sider bruger farverne ved næste indlæsning. Elevcomputere, som allerede er '
               'tilmeldt, beholder deres farver, til de tilmeldes igen.')
     elif args.action == 'check':
-        ssl.create_default_context(cafile=str(root / 'security/ca.crt'))
+        check_school(root)
         print('Skoleopsætning og CA kan læses.')
     return 0
 

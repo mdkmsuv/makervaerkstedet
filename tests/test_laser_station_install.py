@@ -109,6 +109,23 @@ class LaserStationInstallTests(unittest.TestCase):
     def update(self, **kwargs):
         return station.install(self.package, self.install_root, action='Update', **kwargs)
 
+    def test_navigation_only_migrates_generated_defaults_once(self):
+        self.fresh()
+        path = self.install_root / 'data' / 'makervaerkstedet.json'
+        origin = self.connection_value['server_url']
+        station.finish_navigation(self.install_root)
+        self.assertEqual(json.loads(path.read_text(encoding='utf-8-sig')), {'admin_url': origin + '/'})
+        path.write_text(json.dumps({'admin_url': origin + '/kontrolpanel', 'print_url': origin + '/makerspace',
+                                    'local_option': 'keep'}), encoding='utf-8')
+        self.assertTrue(station.finish_navigation(self.install_root)['changed'])
+        self.assertEqual(json.loads(path.read_text(encoding='utf-8-sig')),
+                         {'admin_url': origin + '/', 'local_option': 'keep'})
+        self.assertFalse(station.finish_navigation(self.install_root)['changed'])
+        custom = json.dumps({'admin_url': origin + '/custom', 'print_url': origin + '/other'})
+        path.write_text(custom, encoding='utf-8')
+        self.assertFalse(station.finish_navigation(self.install_root)['changed'])
+        self.assertEqual(path.read_text(encoding='utf-8'), custom)
+
     def legacy_plan(self):
         legacy = self.root / 'Local/Laserstation'
         legacy.mkdir(parents=True)
@@ -129,6 +146,7 @@ class LaserStationInstallTests(unittest.TestCase):
         result = self.fresh()
         active, version, config, connection = station.active_installation(self.install_root)
         self.assertEqual(result['release'], 'test-release')
+        self.assertTrue((version / 'program/app/school_appearance.py').is_file())
         self.assertEqual(config['server'], 'https://192.0.2.50:8780')
         self.assertEqual(config['station_id'], 'laser-fbb2')
         self.assertEqual(connection, self.connection_value)
@@ -851,9 +869,9 @@ laser_station_install.run_station(Path(sys.argv[2]))
 '''
         env = os.environ.copy()
         env['LOCALAPPDATA'] = str(self.root / 'isolated-localappdata')
-        child = subprocess.Popen([sys.executable, '-I', '-B', '-c', code, str(version / 'program'), str(self.install_root),
+        child = subprocess.Popen([sys.executable, '-I', '-B', '-X', 'utf8', '-c', code, str(version / 'program'), str(self.install_root),
                                   'hold' if hold_request else 'normal', str(entered), str(release)],
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8', env=env)
         def cleanup():
             if child.poll() is None:
                 release.write_bytes(b'release held test request')

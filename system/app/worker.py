@@ -9,6 +9,7 @@ import ssl
 from pathlib import Path
 
 from .job_diagnostics import save_diagnostic
+from .print_photos import PrintPhotos
 from .core import TRANSFER_ATTEMPT_LIMIT
 from .slicer import SliceCancelled, SliceExitTimeout
 
@@ -16,9 +17,10 @@ log = logging.getLogger(__name__)
 
 
 class Worker:
-    def __init__(self, queue, slicer, drivers):
+    def __init__(self, queue, slicer, drivers, *, cameras=None):
         self.queue, self.slicer, self.drivers = queue, slicer, drivers
         self.stop_event = threading.Event()
+        self.photos = PrintPhotos(queue, cameras, self.stop_event)
         self.threads = []
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.slice_lock = threading.Lock()
@@ -68,6 +70,7 @@ class Worker:
         self.thread.join()
         for thread in self.threads:
             thread.join()
+        self.photos.join()
 
     def run(self):
         while not self.stop_event.wait(1):
@@ -79,6 +82,7 @@ class Worker:
                     except Exception:
                         self.queue.offline(driver.config['id'])
                         log.exception('Printer refresh failed; will retry')
+                self.photos.tick()
                 self.threads = [t for t in self.threads if t.is_alive()]
                 if len(self.threads) < max(1, len(self.drivers)):
                     job = self.queue.reserve()
@@ -118,7 +122,8 @@ class Worker:
             else:
                 time.sleep(2)
             stage = 'plate_check'
-            # Re-check live colour, spool, state and cleared bed after the potentially slow upload.
+            frame = self.photos.before_start(job)
+            # Re-check live colour, spool, state and cleared bed AFTER camera I/O.
             if self.stop_event.is_set() or not self.queue.begin_dispatch(job['id']):
                 return
             uncertain = True
@@ -137,7 +142,7 @@ class Worker:
             if stage == 'slicing' and isinstance(error, SliceExitTimeout):
                 message = 'Bambu Studio hang under klargøringen. Printet blev stoppet før afsendelse.'
             elif stage == 'slicing' and isinstance(error, subprocess.TimeoutExpired):
-                message = 'Bambu Studio kunne ikke klargøre modellen inden for 10 minutter. Se fejlrapporten på lærersiden.'
+                message = 'Bambu Studio kunne ikke klargøre modellen inden for 10 minutter. Vælg »Se detaljer« under Print med fejl i lærerpanelet.'
             if stage == 'transfer' and isinstance(error, (OSError, EOFError, ftplib.Error)):
                 # FTPS and MQTT are separate connections. Only telemetry may
                 # invalidate online/bed state; an upload never started motion.
@@ -151,9 +156,13 @@ class Worker:
                     reason = 'printerens filoverførsel meldte en midlertidig fejl'
                 else:
                     reason = 'forbindelsen til filoverførslen blev afbrudt'
-                self.queue.retry_preparation(job['id'], f'Overførslen til printeren fejlede: {reason}. Se fejlrapporten på lærersiden.')
+                self.queue.retry_preparation(job['id'], f'Overførslen til printeren fejlede: {reason}.')
             else:
                 self.queue.fail(job['id'], message, uncertain=uncertain)
+        finally:
+            # Commit the send result before encoding or writing any photo.
+            if uncertain:
+                self.photos.save(frame)
 
 
 class DemoPrinter:

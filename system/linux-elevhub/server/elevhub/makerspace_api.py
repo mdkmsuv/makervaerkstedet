@@ -15,7 +15,7 @@ from makerspace_laser_admin import LaserAdministration
 from makerspace_laser import LaserSnapshots
 from makerspace_store import ACTIONS, Conflict, MakerspaceStore, fields
 from makerspace_workflows import WorkflowValidationError, templates, validate_definition
-from print_plates import plate_config
+from teacher_tools import handle as teacher_tool
 
 SCOPES = ['makerspace:read', 'machines:write', 'workflows:write', 'jobs:write', 'queues:write', 'audit:read']
 CREDIT = 'Kreditering: Klostermarksskolen.'
@@ -45,9 +45,11 @@ PARAMETERS = {
 
 
 class MakerspaceService:
-    def __init__(self, path, overview=None, printer_administration=None, laser_stations=None, laser_administration=None):
+    def __init__(self, path, overview=None, printer_administration=None, laser_stations=None,
+                 laser_administration=None, printer_observations=None):
         self.store = MakerspaceStore(path)
         self.overview = overview or (lambda: {})
+        self.printer_observations = printer_observations or (lambda: self.overview().get('printers', {}))
         self.printers = printer_administration or PrinterAdministration()
         self.lasers = laser_stations or LaserSnapshots([])
         self.laser_admin = laser_administration or LaserAdministration()
@@ -65,6 +67,13 @@ class MakerspaceService:
             raise PermissionError('Kun lærerens kontrolpanelsession må bruge Makerværkstedet.')
         if scope not in actor['scopes']:
             raise PermissionError('Adgangen omfatter ikke denne funktion.')
+
+    def printer_status(self, actor):
+        """Read only the printer observations needed for the home panel."""
+        self.require(actor, 'makerspace:read')
+        snapshot = self.printer_observations()
+        return {'sources': {'printers': snapshot.get('status', 'unknown')},
+                'inventory': printer_machines(snapshot)}
 
     def snapshot(self, actor):
         self.require(actor, 'makerspace:read')
@@ -150,6 +159,8 @@ def handle(handler, path, body=None):
         if actor is None:
             handler.svar(401, {'error': 'Log ind på kontrolpanelet.'})
             return True
+        if teacher_tool(handler, service, actor, path, body):
+            return True
         if path == '/api/makerspace/print-queue':
             reading = handler.command in ('GET', 'HEAD')
             service.require(actor, 'makerspace:read' if reading else 'jobs:write')
@@ -182,11 +193,8 @@ def handle(handler, path, body=None):
         if handler.command in ('GET', 'HEAD'):
             if path == '/api/makerspace/state':
                 result = service.snapshot(actor)
-                folder = getattr(getattr(handler.server, 'tilstand', None), 'mappe', None)
-                if folder is not None:
-                    _, review_url = plate_config(folder)
-                    if review_url:
-                        result['print_review_url'] = review_url
+            elif path == '/api/makerspace/printer-status':
+                result = service.printer_status(actor)
             elif path == '/api/makerspace/actions':
                 result = service.actions(actor)
             elif path == '/api/makerspace/audit':

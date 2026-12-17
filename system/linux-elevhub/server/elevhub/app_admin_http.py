@@ -1,4 +1,7 @@
-"""Bounded app/profile routes on the existing teacher and root listeners."""
+"""Bounded teacher administration and native app/profile routes."""
+import hashlib
+import http.client
+import json
 import os
 import re
 import sqlite3
@@ -12,10 +15,18 @@ from simple_updates import UpdateError
 PROFILE_LIMIT = 3 * 1024**2
 APP_LIMIT = 128 * 1024
 PROFILE = '/api/admin/school-profile'
+ENROLLMENT = '/api/admin/enrollment/'
+ENROLLMENT_METHODS = {'code': 'POST', 'revoke': 'POST', 'connection': 'GET', 'check': 'GET', 'devices': 'GET'}
+SHELL_ACTIONS = ('ssh/open', 'ssh/poll', 'ssh/write', 'ssh/close')
+SHELL_ERRORS = {400: ('shell_invalid_request',), 404: ('shell_not_found',),
+                409: ('shell_device_unavailable', 'shell_already_open', 'shell_closed'),
+                429: ('shell_limit_reached', 'shell_input_busy'), 503: ('shell_unavailable',)}
 TEACHER = frozenset(('/api/admin/apps', '/api/admin/apps/order', '/api/admin/apps/defaults', PROFILE))
 
 
 def handle(handler, path, length=0):
+    if path.startswith(ENROLLMENT) and hasattr(handler, 'logget_ind'):
+        return _school_enrollment(handler, path[len(ENROLLMENT):], length)
     raw = urlsplit(handler.path).path
     catalog = re.fullmatch(r'/apt/apps/catalog/([a-f0-9]{64})\.(json|minisig)', raw)
     migration = raw.startswith('/api/device/migration')
@@ -84,10 +95,7 @@ def handle(handler, path, length=0):
                     raise UpdateError('method_not_allowed', 405)
                 response = admin.overview()
             elif handler.command == 'POST':
-                origins, hosts = handler.headers.get_all('Origin', []), handler.headers.get_all('Host', [])
-                scheme = 'https://' if isinstance(handler.connection, ssl.SSLSocket) else 'http://'
-                if len(origins) != 1 or len(hosts) != 1 or origins[0] != scheme + hosts[0]:
-                    raise UpdateError('teacher_origin_required', 403)
+                _teacher_origin(handler)
                 if path == '/api/admin/apps':
                     raise UpdateError('method_not_allowed', 405)
                 body = _body(handler, length, PROFILE_LIMIT if profile else APP_LIMIT)
@@ -114,6 +122,82 @@ def handle(handler, path, length=0):
         handler.close_connection = True
         handler.svar(503, {'error': 'app_administration_unavailable'})
     return True
+
+
+def _teacher_origin(handler):
+    origins, hosts = handler.headers.get_all('Origin', []), handler.headers.get_all('Host', [])
+    scheme = 'https://' if isinstance(handler.connection, ssl.SSLSocket) else 'http://'
+    if len(origins) != 1 or len(hosts) != 1 or origins[0] != scheme + hosts[0]:
+        raise UpdateError('teacher_origin_required', 403)
+
+
+def _school_enrollment(handler, action, length):
+    try:
+        if not handler.logget_ind():
+            raise UpdateError('teacher_login_required', 401)
+        method = 'POST' if action in SHELL_ACTIONS else ENROLLMENT_METHODS.get(action)
+        if method is None:
+            raise UpdateError('unknown_enrollment_action', 404)
+        if handler.command != method and (handler.command, method) != ('HEAD', 'GET'):
+            raise UpdateError('method_not_allowed', 405)
+        body = {}
+        if method == 'POST':
+            _teacher_origin(handler)
+            body = _body(handler, length, 6000 if action in SHELL_ACTIONS else 256)
+            if action in SHELL_ACTIONS:
+                if 'owner' in body:
+                    raise UpdateError('shell_invalid_request')
+                body['owner'] = hashlib.sha256(handler.token().encode('ascii')).hexdigest()
+        root = getattr(handler.server, 'school_enrollment_root', None)
+        if root is None:
+            raise UpdateError('enrollment_unavailable', 503)
+        status, response = _enrollment_request(root, action, body)
+        headers = {'Content-Disposition': 'attachment; filename="school-connection.json"'} if status == 200 and action == 'connection' else None
+        handler.svar(status, response, ekstra=headers)
+    except UpdateError as error:
+        handler.close_connection = True
+        handler.svar(error.status, {'error': error.code})
+    except (OSError, ValueError, RecursionError, http.client.HTTPException):
+        handler.close_connection = True
+        handler.svar(503, {'error': 'enrollment_unavailable'})
+    return True
+
+
+def _enrollment_request(root, action, body):
+    security = root / 'security'
+    with (security / 'enrollment/panel-session.json').open('rb') as stream:
+        session = json.loads(stream.read(257))
+    if not isinstance(session, dict):
+        raise ValueError('invalid enrollment session')
+    port, token = session.get('port'), session.get('token')
+    if (type(port) is not int or not 1 <= port <= 65535 or not isinstance(token, str)
+            or re.fullmatch(r'[a-zA-Z0-9_-]{43}', token) is None):
+        raise ValueError('invalid enrollment session')
+    tls = ssl.create_default_context(cafile=str(security / 'ca.crt'))
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    timeout = 20 if action in ('code', 'revoke') else 5
+    con = http.client.HTTPSConnection('127.0.0.1', port, context=tls, timeout=timeout)
+    try:
+        con.request('POST', '/' + action, json.dumps(body), {
+            'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+        response = con.getresponse()
+        raw = response.read(40 * 1024 + 1)
+        if len(raw) > 40 * 1024:
+            raise ValueError('invalid enrollment response')
+        value = json.loads(raw)
+    finally:
+        con.close()
+    if isinstance(value, dict):
+        if response.status == 200:
+            return 200, value
+        if action in SHELL_ACTIONS and set(value) == {'error'} and value['error'] in SHELL_ERRORS.get(response.status, ()):
+            return response.status, value
+        errors = {400: ('invalid_computer_name', 'enrollment_confirmation_mismatch', 'invalid_enrollment_request'),
+                  409: ('computer_already_enrolled', 'enrollment_register_full', 'enrollment_codes_full',
+                        'enrollment_changed', 'enrollment_busy')}
+        if set(value) == {'error'} and value['error'] in errors.get(response.status, ()):
+            return response.status, value
+    raise UpdateError('enrollment_unavailable', 503)
 
 
 def _body(handler, length, limit):

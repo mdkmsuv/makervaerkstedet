@@ -145,7 +145,7 @@ class WorkerCancellationTests(unittest.TestCase):
         self.q.printers['one']['message'] = ''
         state = self.q.snapshot()
         self.assertFalse(state['printers'][0]['can_release'])
-        self.assertIn('workflowoversigt', state['printers'][0]['message'])
+        self.assertIn('Printopgaver i lærerpanelet', state['printers'][0]['message'])
 
     def test_cancellation_preserves_authorized_workflow_and_bed_gate(self):
         job = self.q.reserve()

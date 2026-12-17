@@ -1,5 +1,34 @@
 (() => {
   const dialog = document.getElementById('maker-challenge');
+  const print = document.getElementById('lav-print');
+  const inspire = document.getElementById('ideer');
+  const queue = document.getElementById('queue-dialog');
+  function changeView(moveFocus = false) {
+    const ideas = location.hash === '#ideer';
+    print.hidden = ideas;
+    inspire.hidden = !ideas;
+    for (const link of document.querySelectorAll('.topbar .nav-link')) {
+      const current = link.hash === (ideas ? '#ideer' : '#lav-print');
+      link.classList.toggle('current',current);
+      if (current) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    if (location.hash === '#queue-heading') {
+      if (!queue.open) queue.showModal();
+      return;
+    }
+    if (moveFocus) {
+      document.getElementById(ideas?'maker-ideas-title':'maker-title').focus({preventScroll:true});
+      window.scrollTo({top:0,behavior:'instant'});
+    }
+  }
+  window.addEventListener('hashchange',()=>changeView(true));
+  document.getElementById('open-queue').addEventListener('click',()=>queue.showModal());
+  queue.addEventListener('close',()=>{
+    if(location.hash==='#queue-heading') history.replaceState(null,'','#lav-print');
+    if(document.getElementById('open-queue').hidden) document.getElementById('mini-queue-heading').focus();
+  });
+  changeView();
   const ideas = {
     pawn: {
       tag:'01 / LEG MED FORMER', title:'En spillefigur', image:'maker-game-piece-v1.webp',
@@ -37,8 +66,6 @@
   document.getElementById('maker-challenge-close').addEventListener('click', () => dialog.close());
   document.getElementById('maker-challenge-print').addEventListener('click', () => {
     dialog.close();
-    document.getElementById('lav-print').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
-    const upload = document.getElementById('dropzone');
-    (upload.hidden ? document.getElementById('lav-print') : upload).focus({preventScroll:true});
+    location.hash='lav-print';
   });
 })();

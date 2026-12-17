@@ -6,7 +6,6 @@
   "source_aliases": {
     "web/laservaerksted": "apps/laser/web/laservaerksted",
     "web/laser.html": "apps/folie/web/laser.html",
-    "web/laser.css": "apps/folie/web/laser.css",
     "web/desktop-studio.css": "apps/folie/web/desktop-studio.css",
     "web/laser-workshop.css": "apps/folie/web/laser-workshop.css",
     "web/vinyl-workshop.css": "apps/folie/web/vinyl-workshop.css",

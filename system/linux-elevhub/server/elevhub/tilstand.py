@@ -286,6 +286,11 @@ class Tilstand:
             self._udloeb_lukninger()
             return self._apps_til_elever_laast()
 
+    @staticmethod
+    def _bruger_lokal_status(app):
+        return app.get('type') == 'native' or (
+            app.get('type') == 'lokal' and app.get('lokal_service') is True)
+
     def _apps_til_elever_laast(self, computer=None):
         # Byg ét sammenhængende snapshot uden at udløbe flere frister midt i et svar.
         lokal = {}
@@ -304,11 +309,8 @@ class Tilstand:
               'type': a.get('type', 'vaerksted'), 'native_app': a.get('native_app'),
               'port': a.get('port'), 'start_url': a.get('start_url'),
              'domaener': a.get('domaener', []), 'kategori': a.get('kategori', 'Værksteder'),
-              'klar': (lokal.get(a['id'], False)
-                       if a.get('type') == 'native' and lokal_set
-                       else lokal.get(a['id'], False)
-                       if a.get('type') == 'lokal' and a.get('lokal_service') is True and lokal_set
-                      else a.get('klar', True)),
+              'klar': (lokal.get(a['id'], False) if lokal_set and self._bruger_lokal_status(a)
+                       else a.get('klar', True)),
              'aaben': self.aabne[a['id']],
              'lukket_indtil': self.lukket_indtil.get(a['id'])} for a in self.apps]}
 
@@ -337,6 +339,7 @@ class Tilstand:
             if (c.get('online_siden') is None or c.get('ip') != ip
                     or nu - c.get('sidst_set', 0) > ONLINE_SEKUNDER):
                 c['online_siden'] = nu
+                c['bjaelke_apps'] = None
                 c['version'] = 0
                 c['sidst_bekraeftet'] = None
             c.update(ip=ip, sidst_set=nu)
@@ -357,6 +360,9 @@ class Tilstand:
                                          else software_version)
                 # bool, fremtidige versioner og manglende data er ikke kvitteringer.
                 gyldig = type(version) is int and 0 < version <= self.version
+                # Browser navigation can update its own cards but is not a
+                # heartbeat. Only the current toolbar report counts in class.
+                c['bjaelke_apps'] = ready
                 c['version'] = version if gyldig else 0
                 c['sidst_bekraeftet'] = nu if gyldig else None
                 if opdater_usb:
@@ -375,7 +381,7 @@ class Tilstand:
         self.sidst_gemt_computere = nu
         self.antal_gemt = len(self.computere)
         skriv_json(self.mappe / 'computere.json',
-                   {k: {n: v for n, v in c.items() if n not in ('online_siden', 'sidst_bekraeftet', 'gaa_hjem_venter')}
+                   {k: {n: v for n, v in c.items() if n not in ('online_siden', 'sidst_bekraeftet', 'gaa_hjem_venter', 'bjaelke_apps')}
                    for k, c in self.computere.items()})
 
     def visning_fra_elev(self, computer, visning=None, usb=IKKE_ANGIVET, local_apps=None):
@@ -415,6 +421,24 @@ class Tilstand:
             svar['gaa_hjem'] = gaa_hjem
             return svar
 
+    def _lokal_status(self, app_id, computere):
+        result = {'online':0, 'klar':0, 'ikke_klar':[], 'ukendt':[], 'afventer':[]}
+        for pc in computere:
+            if not pc['online']:
+                continue
+            result['online'] += 1
+            name = pc['navn']
+            ready = self.computere[name].get('bjaelke_apps')
+            if ready is None:
+                result['ukendt'].append(name)
+            elif not pc['bekraeftet']:
+                result['afventer'].append(name)
+            elif ready.get(app_id) is True:
+                result['klar'] += 1
+            else:
+                result['ikke_klar'].append(name)
+        return result
+
     def oversigt(self):
         nu = self.ur()
         with self.laas:
@@ -436,8 +460,11 @@ class Tilstand:
                     and SOFTWARE_VERSION.fullmatch(c['software_version']) else None,
                 })
             apps = self._apps_til_elever_laast()['apps']
+            local = {a['id'] for a in self.apps if self._bruger_lokal_status(a)}
             for a in apps:
                 a['i_brug'] = sum(1 for c in computere if c['visning'] == a['id'])
+                if a['id'] in local:
+                    a['lokal_status'] = self._lokal_status(a['id'], computere)
             return {'version': self.version, 'tegnprint_mode': self.tegnprint_mode,
                     'apps': apps, 'computere': computere}
 

@@ -93,24 +93,20 @@ filer på en ny server.
 
 ## 2. Åbn lærerens panel og klargør tilmelding
 
-Åbn genvejen **Makerværkstedet.lnk**, eller vælg punkt 8 i `Manage-School.cmd`.
+Åbn genvejen **Makerværkstedet.lnk**.
 Første gang vælger læreren selv en lærerkode på mindst otte tegn i browseren;
 ved senere besøg bruges denne kode. Herfra kan læreren se elevcomputere, printere,
 maskiner, køer og versionsstatus. Der må gerne stå nul elevcomputere.
 
 Brug den samme lærerkode til skolens kontrolpanel, Printværkstedet og
-laserstationen. Punkt 5 i `Manage-School.cmd` viser, om lærerkoden er valgt.
-
-Åbn `Manage-School.cmd` som administrator ved behov. De vigtigste punkter er:
-
-1. udsted en engangskode og giv hver computer et unikt navn;
-2. kontrollér server- og firewallopsætning;
-3. kopier den offentlige `school-connection.json` til en ny, tom USB-mappe;
-4. afmeld en gammel elevcomputer før en geninstallation;
-5. opret og kontrollér backup eller gendan til en isoleret prøvemappe.
-
-Engangskoden gælder i 30 minutter. Del kun den aktuelle offentlige
-`school-connection.json`; den indeholder ikke serverens private nøgle.
+laserstationen. Åbn **Computere → Tilknyt enheder** og vælg **Opret
+tilkoblingskode** med et unikt navn til elevcomputeren. Koden gælder i
+30 minutter. Vælg **Hent skolens forbindelsesfil**, og kopiér
+`school-connection.json` til en almindelig fil-USB. På samme side kan du
+afmelde en tidligere registreret computer før geninstallation.
+Under **Åbn SSH til en elevcomputer** kan du åbne en terminal til en
+registreret computer, som har meldt sig på elevnetværket inden for 15 minutter
+med sin registrerede værtsnøgle.
 
 ## 3. Installér en Linux-elevcomputer
 
@@ -127,7 +123,7 @@ Engangskoden gælder i 30 minutter. Del kun den aktuelle offentlige
    Tryk Enter for en ny søgning efter filen. Vælg skolefilen, og indtast
    computerens unikke navn og engangskoden fra lærerens panel.
 5. Efter tilmelding tilknyttes computeren som **Elevcomputer** i lærerens
-   **Opdateringer → Elevcomputere → Tilknyt nye computere**.
+   **Computere → Tilknyt enheder** under **Giv tilmeldte enheder en rolle**.
    Opdatér om nødvendigt først opdateringstjenesten og derefter elevsystemet,
    så basis passer til appsene. Følg den præcise rækkefølge i
    [EXE-/ISO-vejledningens afsnit 3](INSTALLATION-FRA-EXE-OG-ISO.md#3-tilmeld-eleven-til-den-nye-server).

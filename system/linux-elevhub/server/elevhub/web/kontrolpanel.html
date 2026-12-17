@@ -1,5 +1,15 @@
 <!doctype html>
-<html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Makerværkstedets lærerpanel</title><link rel="stylesheet" href="/kontrolpanel.css"><link rel="stylesheet" href="/app-admin.css"><script src="/update-admin.js" defer></script><script src="/server-update.js" defer></script><script src="/app-admin.js" defer></script><script src="/school-profile.js" defer></script><script src="/makerspace-printers.js" defer></script><script src="/makerspace-print-workflows.js" defer></script><script src="/print-queue.js" defer></script><script src="/kontrolpanel.js" defer></script></head>
+<html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Makerværkstedets lærerpanel</title><link rel="stylesheet" href="/kontrolpanel.css"><link rel="stylesheet" href="/app-admin.css"><link rel="stylesheet" href="/terminal/xterm.css"><script src="/update-admin.js" defer></script><script src="/server-update.js" defer></script><script src="/app-admin.js" defer></script><script src="/school-profile.js" defer></script><script src="/school-shell.js" defer></script><script src="/makerspace-printers.js" defer></script><script src="/makerspace-print-workflows.js" defer></script><script src="/print-queue.js" defer></script>
+<link rel="stylesheet" href="/panel-tools.css">
+<link rel="stylesheet" href="/makerspace.css">
+<script src="/makerspace.js" defer></script>
+<script src="/makerspace-lasers.js" defer></script>
+<script src="/panel-tools.js" defer></script>
+<script src="/printer-control.js" defer></script>
+<script src="/printer-care.js" defer></script>
+<script src="/print-library.js" defer></script>
+<script src="/laser-inbox.js" defer></script>
+<script src="/kontrolpanel.js" defer></script></head>
 <body>
 <a class="skip" href="#main">Gå til indhold</a>
 <header class="top">
@@ -10,6 +20,7 @@
       <button id="help-toggle" class="btn sm" type="button" aria-expanded="false" aria-controls="help">Hjælp</button>
       <button id="logout" class="btn sm" type="button" hidden>Log ud</button>
     </div>
+    <a id="plade-retur" class="btn sm" href="/ryd-plade" hidden>← Til printplader</a>
     <a id="forside-retur" class="btn sm" hidden>← Til lasercomputerens startside</a>
   </div>
 </header>
@@ -24,17 +35,20 @@
   <a href="#apps" data-v="apps">Elevernes adgang</a>
   <a href="#computere" data-v="computere">Computere</a>
   <a href="#printopgaver" data-v="printere">3D-printere</a>
+  <a href="#laser" data-v="laser">Laser</a>
   <a href="#vedligehold" data-v="vedligehold">Opdateringer og indstillinger</a>
 </div>
 </nav>
 <main id="main" tabindex="-1">
 <p id="status" class="small muted" role="status" aria-live="polite">Kontrollerer login …</p><p id="error" class="error" role="alert"></p>
+<button id="session-retry" type="button" class="btn" hidden>Prøv at oprette forbindelse igen</button>
 <section id="help" class="help" hidden aria-labelledby="help-title">
   <h2 id="help-title" tabindex="-1">Hjælp til lærerpanelet</h2>
   <p id="help-login-tip">Brug værkstedets lærerkode. Spørg skolens IT-ansvarlige, hvis du mangler koden.</p>
   <ul id="help-tasks" hidden>
     <li><a href="#apps">Styr elevernes adgang</a><p>Åbn eller luk værksteder og internet. Sæt skærme på pause.</p></li>
     <li><a href="#printopgaver">Se printopgaver</a><p>Se ventende print og printere, der skal ses til.</p></li>
+    <li><a href="#laser">Se laserafleveringer</a><p>Vælg en klasse, tjek tegningen og hent filen til lasercomputeren.</p></li>
     <li><a href="#vedligehold">Find en opdatering</a><p>Vælg, om du vil opdatere computere, apps eller server og køer.</p></li>
   </ul>
 </section>
@@ -43,6 +57,12 @@
 <div id="panel" hidden>
 <div class="view" data-view="forside">
 <h1 class="home-title">Hvad vil du gøre?</h1>
+<button id="update-notice-open" class="btn" type="button" aria-haspopup="dialog" aria-controls="update-notice" hidden>
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+  </svg>
+  <span>Vis opdateringer</span>
+</button>
 <p id="server-update-overview" class="note" hidden><span id="server-update-summary" role="status" aria-atomic="true"></span> <a href="#serveropdatering">Se server- og køstatus</a></p>
 <p id="home-pause-notice" class="note" hidden>
   <span id="home-pause-summary" role="status" aria-atomic="true"></span>
@@ -65,7 +85,13 @@
     <svg class="task-icon" viewBox="0 0 32 32" width="46" height="46" aria-hidden="true">
       <path d="M5 5h22v22H5zM5 10h22m-5 12H10m3-4 3-4 3 4z"/>
     </svg>
-    <span><strong>3D-printere</strong><span>Se printopgaver, printerstatus og opsætning.</span></span>
+    <span><strong>3D-printere</strong><span>Følg printkøen og kontrollér printere.</span><span class="task-status" id="home-printer-status" hidden></span></span>
+  </a>
+  <a class="task-link" href="#laser">
+    <svg class="task-icon" viewBox="0 0 32 32" width="46" height="46" aria-hidden="true">
+      <path d="M5 6h22M11 6v5l3 4h4l3-4V6M16 15v5m-8 0 3 2m13-2-3 2M5 26h22"/>
+    </svg>
+    <span><strong>Laser</strong><span>Se afleveringer og gør tegninger klar.</span></span>
   </a>
   <a class="task-link task-maintenance" href="#vedligehold">
     <svg class="task-icon" viewBox="0 0 32 32" width="46" height="46" aria-hidden="true">
@@ -89,7 +115,7 @@
     <h2 id="maintenance-settings">Indstillinger</h2>
     <ul class="action-list">
       <li><a href="#skoleprofil"><span><strong>Skoleprofil</strong><span>Skolens navn, logo og udseende.</span></span></a></li>
-      <li><a href="/makerspace#laseropgaver"><span><strong>Laser og manuelle opgaver</strong><span>Indstil stationer og arbejdsgange.</span></span></a></li>
+      <li><a href="#arbejdsgange"><span><strong>Stationer og arbejdsgange</strong><span>Vælg trin for print, laser og manuelle opgaver.</span></span></a></li>
     </ul>
   </section>
 </div>
@@ -99,6 +125,11 @@
 <section class="panel lesson-pause" aria-labelledby="pause-heading">
   <h2 id="pause-heading">Skærmpause</h2>
   <p id="pause-state" role="status">Henter status for skærmpausen …</p>
+  <details id="pause-screens" hidden>
+    <summary id="pause-screens-toggle"></summary>
+    <p id="pause-waiting" hidden></p>
+    <p id="pause-offline" hidden></p>
+  </details>
   <details id="pause-message-options" hidden>
     <summary>Tilføj en besked</summary>
     <label class="field" for="pause-message">Besked til eleverne
@@ -161,7 +192,76 @@
     <ul id="computer-list" class="computer-list"></ul>
   </section>
   <section class="panel" data-computer-page="tilknyt-computere" aria-labelledby="binding-title" hidden>
-    <div class="panel-head"><h2 id="binding-title" tabindex="-1">Tilknyt computere</h2><button class="btn" id="binding-refresh" type="button">Hent listen igen</button></div>
+    <h2 id="binding-title" tabindex="-1">Tilknyt computere</h2>
+    <section class="enrollment" aria-labelledby="enrollment-title">
+      <h3 id="enrollment-title">Tilmeld en ny elevcomputer</h3>
+      <form id="enrollment-form" novalidate>
+        <div class="enrollment-row">
+          <label class="field" for="enrollment-computer">Computernavn
+            <input id="enrollment-computer" name="computer" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="enrollment-name-help enrollment-status">
+          </label>
+          <button class="btn primary" id="enrollment-submit" type="submit">Opret tilkoblingskode</button>
+        </div>
+        <p id="enrollment-name-help" class="small muted">Brug 1–32 små bogstaver, tal eller bindestreger. Start og slut med et bogstav eller tal.</p>
+      </form>
+      <p class="enrollment-status" id="enrollment-status" role="status"></p>
+      <div id="enrollment-result" hidden>
+        <p>Indtast <strong id="enrollment-result-name"></strong> og koden i skoleopsætningen på elevcomputeren.</p>
+        <div class="enrollment-row">
+          <label class="field" for="enrollment-code">Tilkoblingskode
+            <input id="enrollment-code" readonly autocomplete="off" spellcheck="false" aria-describedby="enrollment-validity">
+          </label>
+          <button class="btn" id="enrollment-copy" type="button">Kopiér kode</button>
+          <button class="btn" id="enrollment-next" type="button">Næste computer</button>
+        </div>
+        <p id="enrollment-validity" class="small muted"></p>
+        <p id="enrollment-copy-status" role="status"></p>
+      </div>
+      <p class="spaced"><a href="/api/admin/enrollment/connection" id="school-connection-download" download="school-connection.json">Hent skolens forbindelsesfil</a> <span class="small muted">Kopiér filen til USB, og vælg den i elevcomputerens skoleopsætning.</span></p>
+      <p id="school-connection-status" role="status"></p>
+      <details class="spaced" id="school-shell-tools">
+        <summary>Åbn SSH til en elevcomputer</summary>
+        <form class="enrollment-row" id="school-shell-form">
+          <label class="field" for="school-shell-computer">Vælg computer til SSH
+            <select id="school-shell-computer" required disabled><option value="">Henter computere …</option></select>
+          </label>
+          <button class="btn" id="school-shell-open" type="submit" disabled>Åbn terminal</button>
+        </form>
+        <p id="school-shell-status" role="status"></p>
+        <section id="school-shell-session" aria-labelledby="school-shell-title" hidden>
+          <div class="panel-head"><h4 id="school-shell-title">SSH-terminal</h4>
+            <button type="button" class="btn" id="school-shell-close">Luk terminal</button>
+          </div>
+          <div id="school-shell-terminal" class="school-shell-terminal"></div>
+        </section>
+      </details>
+      <details class="spaced" id="enrollment-revoke">
+        <summary>Afmeld en elevcomputer</summary>
+        <p>En afmeldt computer skal tilmeldes igen for at bruge skolens server. Lokale filer og køer bevares.</p>
+        <div class="enrollment-row">
+          <label class="field" for="enrollment-device">Tilmeldt computer
+            <select id="enrollment-device" disabled><option value="">Henter computere …</option></select>
+          </label>
+          <button class="btn" id="enrollment-revoke-open" type="button" disabled>Afmeld computer</button>
+        </div>
+        <p id="enrollment-revoke-status" role="status"></p>
+      </details>
+      <dialog id="enrollment-revoke-confirm" aria-labelledby="enrollment-revoke-title" aria-describedby="enrollment-revoke-help">
+        <h3 id="enrollment-revoke-title">Afmeld elevcomputer?</h3>
+        <p id="enrollment-revoke-help" class="spaced"></p>
+        <form id="enrollment-revoke-form" class="spaced">
+          <label class="field" for="enrollment-revoke-name">Skriv computernavnet igen
+            <input id="enrollment-revoke-name" name="confirmation" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+          </label>
+          <p id="enrollment-revoke-error" class="error" role="status"></p>
+          <div class="actions">
+            <button type="button" class="btn" id="enrollment-revoke-cancel" autofocus>Annullér</button>
+            <button type="submit" class="btn primary" id="enrollment-revoke-submit" disabled>Afmeld computer</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+    <div class="panel-head"><h3>Tilknyt tilmeldte computere</h3><button class="btn" id="binding-refresh" type="button">Hent listen igen</button></div>
     <p id="binding-instructions" hidden>Find computerens navn på listen. Hvis den skal bruges af en elev, skal der stå <strong>Elevcomputer</strong>. Vælg derefter <strong>Tilknyt</strong>.</p>
     <p class="muted" id="binding-read-status" role="status">Henter computerlisten …</p>
     <p id="binding-feedback" role="status" tabindex="-1"></p>
@@ -221,12 +321,44 @@
         </div>
       </section>
 </div>
+<div class="view" data-view="laser" hidden>
+  <div class="view-head"><h1 id="laser-heading" tabindex="-1">Laser</h1></div>
+  <nav class="update-nav" aria-label="Laseropgaver">
+    <a href="#laser" data-laser-link="laser">Afleveringer</a>
+    <a href="#laserstationer" data-laser-link="laserstationer">Laserstationer</a>
+    <span id="local-teacher-laser" hidden><a>Åbn lokal laserstation</a></span>
+  </nav>
+  <section class="panel" data-laser-page="laser" aria-labelledby="laser-inbox-heading">
+    <h2 id="laser-inbox-heading" tabindex="-1">Afleveringer</h2>
+    <div data-panel-tool="laser"></div>
+  </section>
+  <section class="panel" data-laser-page="laserstationer" data-workshop="laserstationer" aria-label="Laserstationer" hidden>
+    <p data-tool-status role="status">Henter laserstationer …</p>
+    <button data-tool-retry class="btn" type="button" hidden>Hent laserstationer igen</button>
+    <div data-workshop-tool></div>
+  </section>
+</div>
+<div class="view" data-view="arbejdsgange" hidden>
+  <div class="view-head"><h1 tabindex="-1">Stationer og arbejdsgange</h1></div>
+  <nav class="update-nav" aria-label="Stationer og arbejdsgange">
+    <a href="#arbejdsgange" data-task-link="arbejdsgange">Arbejdsgange</a>
+    <a href="#stationer" data-task-link="stationer">Manuelle stationer</a>
+    <a href="#manuelle-opgaver" data-task-link="manuelle-opgaver">Manuelle opgaver</a>
+  </nav>
+  <section class="panel" data-workshop="arbejdsgange" aria-label="Stationer og arbejdsgange">
+    <p data-tool-status role="status">Henter arbejdsgange …</p>
+    <button data-tool-retry class="btn" type="button" hidden>Hent arbejdsgange igen</button>
+    <div data-workshop-tool></div>
+  </section>
+</div>
 <div class="view" data-view="printere" hidden>
   <div class="view-head"><h1 id="printers-heading" tabindex="-1">3D-printere</h1></div>
   <nav class="update-nav" aria-label="Printeropgaver">
     <a href="#printopgaver" data-printer-link="printopgaver">Printopgaver</a>
     <a href="#printere" data-printer-link="printere">Status og adgang</a>
+    <a href="#printbibliotek" data-printer-link="printbibliotek">Filbibliotek</a>
     <a href="#printeropsaetning" data-printer-link="printeropsaetning">Printeropsætning</a>
+    <a href="#printertjek" data-printer-link="printertjek">Printertjek</a>
   </nav>
   <div data-printer-page="printere">
   <div class="print-overview">
@@ -236,15 +368,18 @@
     </section>
     <section class="panel" aria-labelledby="print-blocks-heading">
       <h2 id="print-blocks-heading" tabindex="-1">Printadgang</h2>
-      <p class="muted">Giv en elevcomputer lov til at printe igen.</p>
       <p id="print-blocks-status" role="status">Henter elevernes printadgang …</p>
       <p id="print-blocks-error" class="small error" role="alert" hidden></p>
       <div id="print-blocks-list"></div>
+      <details class="tool-details"><summary>Grænse for gentagne print</summary><div data-panel-tool="printere"></div></details>
     </section>
   </div>
   </div>
-  <section class="panel" data-printer-page="printopgaver" aria-labelledby="print-jobs-heading" hidden>
-    <div class="panel-head"><h2 id="print-jobs-heading" tabindex="-1">Printopgaver</h2><button id="print-jobs-refresh" class="btn" type="button">Hent printstatus</button></div>
+  <section class="panel" data-printer-page="printopgaver" data-workshop="printopgaver" aria-labelledby="print-jobs-heading" hidden>
+    <div class="panel-head"><h2 id="print-jobs-heading" tabindex="-1">Printopgaver</h2>
+      <div class="acts"><a class="btn" href="#printfejl">Se fejl</a><button id="print-jobs-refresh" class="btn" type="button">Hent printstatus</button></div>
+    </div>
+    <p id="print-source-warning" class="small tool-warning" role="status" hidden></p>
     <section id="print-review-notice" class="print-review-notice" aria-labelledby="print-review-notice-title" hidden>
       <div>
         <h3 id="print-review-notice-title">Printere der skal ses til</h3>
@@ -254,8 +389,19 @@
       <a id="print-review-notice-link" class="btn" href="#printere">Se printerstatus</a>
     </section>
     <section id="waiting-print-panel" aria-labelledby="waiting-print-heading">
-      <h3 id="waiting-print-heading" tabindex="-1">Indsendte print i kø</h3>
-      <p id="waiting-print-status" class="muted" role="status"></p>
+      <div class="print-queue-head">
+        <div>
+          <h3 id="waiting-print-heading" tabindex="-1">Indsendte print i kø</h3>
+          <p id="waiting-print-status" class="muted" role="status"></p>
+        </div>
+        <form id="receipt-search" role="search" aria-label="Find et print" novalidate>
+          <label for="receipt-number">Printnummer</label>
+          <input id="receipt-number" type="search" placeholder="Fx 3B041C90" autocomplete="off" spellcheck="false"
+                 aria-describedby="receipt-result">
+          <button type="submit" class="btn">Find print</button>
+        </form>
+      </div>
+      <p id="receipt-result" role="status" aria-atomic="true"></p>
       <p id="waiting-print-feedback" role="status" tabindex="-1"></p>
       <button id="waiting-print-retry" class="btn" type="button" hidden>Tjek fjernelsen</button>
       <div id="waiting-print-list"></div>
@@ -264,22 +410,43 @@
         <p class="small muted">Prøv igen med samme model, farve og kvalitet.</p>
         <div id="failed-print-list"></div>
       </section>
-      <p id="waiting-print-fallback" hidden><a id="print-queue-link" class="btn" hidden>Åbn køen i Printværkstedet</a><span id="print-queue-link-status" class="small muted" role="status">Henter link til printkøen …</span></p>
+      <p id="waiting-print-fallback" class="small muted" hidden>Vælg Hent printstatus for at prøve igen.</p>
     </section>
     <p data-tool-status role="status">Henter printopgaverne …</p>
     <button data-tool-retry class="btn" type="button" hidden>Prøv at hente printopgaverne igen</button>
-    <div data-printer-tool></div>
+    <div data-workshop-tool></div>
   </section>
-  <section class="panel" data-printer-page="printeropsaetning" aria-labelledby="printer-setup-heading" hidden>
+  <section class="panel" data-printer-page="kontrol" aria-labelledby="printer-review-heading" hidden>
+    <div class="panel-head"><h2 id="printer-review-heading" tabindex="-1">Kontrollér printer</h2>
+      <div class="acts"><a class="btn" href="#printere">Til printerstatus</a></div>
+    </div>
+    <div data-panel-tool="kontrol"></div>
+  </section>
+  <section class="panel" data-printer-page="printfejl" aria-labelledby="printer-errors-heading" hidden>
+    <div class="panel-head"><h2 id="printer-errors-heading" tabindex="-1">Print med fejl</h2>
+      <div class="acts"><a href="#printopgaver" class="btn">Til printopgaver</a></div>
+    </div>
+    <div data-panel-tool="printfejl"></div>
+  </section>
+  <section class="panel" data-printer-page="printbibliotek" aria-labelledby="library-heading" hidden>
+    <h2 id="library-heading" tabindex="-1">Filbibliotek</h2>
+    <div data-panel-tool="printbibliotek"></div>
+  </section>
+  <section class="panel" data-printer-page="printertjek" aria-labelledby="care-heading" hidden>
+    <h2 id="care-heading" tabindex="-1">Printertjek</h2>
+    <div data-panel-tool="printertjek"></div>
+  </section>
+  <section class="panel" data-printer-page="printeropsaetning" data-workshop="printeropsaetning" aria-labelledby="printer-setup-heading" hidden>
     <h2 id="printer-setup-heading" tabindex="-1">Printeropsætning</h2>
     <p data-tool-status role="status">Henter printeropsætningen …</p>
     <button data-tool-retry class="btn" type="button" hidden>Prøv at hente printeropsætningen igen</button>
-    <div data-printer-tool></div>
+    <div data-workshop-tool></div>
   </section>
 </div>
 <div class="view" data-view="skoleprofil" hidden>
   <section id="school-profile-admin" class="system-overblik" aria-labelledby="profile-title">
     <h1 id="profile-title">Skoleprofil</h1>
+    <p class="small muted">Skolens lærerkode er valgt og giver adgang til panelets administration.</p>
     <p id="profile-legacy" class="admin-notice" hidden>En tidligere skoleprofil er i brug. Når du gemmer her, anvendes den nye profil.</p>
     <form id="school-profile-form">
       <div class="profile-layout">
@@ -301,6 +468,15 @@
               <input id="profile-colour-text" type="text" value="#c62b2f" pattern="#[a-fA-F0-9]{6}" maxlength="7" required aria-label="Temafarve som farvekode" aria-describedby="profile-colour-help">
             </div>
             <p id="profile-colour-help" class="profile-help">Vælg en farve, eller indtast en farvekode som #c62b2f.</p>
+            <label for="profile-dark-colour">Mørk temafarve</label>
+            <div class="profile-colour-row">
+              <input id="profile-dark-colour" type="color" value="#952023">
+              <input id="profile-dark-colour-text" type="text" pattern="#[a-fA-F0-9]{6}" maxlength="7" aria-label="Mørk temafarve som farvekode" aria-describedby="profile-dark-colour-help">
+            </div>
+            <p id="profile-dark-colour-help" class="profile-help">Lad farvekoden stå tom for at beregne den mørke farve automatisk.</p>
+            <label for="profile-colours-import">Indlæs farver fra en JSON-fil</label>
+            <input id="profile-colours-import" type="file" accept=".json,application/json">
+            <button type="button" class="sekundaer" id="profile-colours-reset">Brug grundtemaets farver</button>
             <label for="profile-font">Skrifttype i brugerfladen</label>
             <select id="profile-font"><option value="standard">Standard</option></select>
           </fieldset>
@@ -331,6 +507,7 @@
 <p class="spaced">Serverpakken opdaterer hovedserveren, printkøen og laserkøen sammen.</p>
 <div class="server-update-action">
 <p id="server-update-status" class="spaced" role="status" aria-live="polite" aria-atomic="true">Log ind for at se serverens opdateringsstatus.</p>
+<p id="server-update-published" class="update-warning" hidden></p>
 <div id="server-update-next" hidden>
   <dl class="server-update-versions">
     <div><dt>Nuværende version</dt><dd id="server-update-from"></dd></div>
@@ -351,13 +528,42 @@
   <h2 id="server-update-queue-heading">Printkø og laserkø</h2>
   <p id="server-update-queues" role="status"></p>
 </section>
-<details class="spaced"><summary>Versioner og tekniske oplysninger</summary>
-  <p>Installeret version: <strong id="server-update-installed">Ukendt</strong></p>
+<p id="server-certificate-warning" class="spaced" role="status" hidden></p>
+<details class="spaced" id="server-details"><summary>Versioner og tekniske oplysninger</summary>
+  <p>Installeret serverpakke <strong id="server-update-installed">Ukendt</strong></p>
   <p id="server-update-candidate" hidden></p>
-  <p>Kilde: Signerede serverudgivelser fra mdkmsuv/makervaerkstedet på GitHub.</p>
+  <p>Signerede serverudgivelser fra mdkmsuv/makervaerkstedet på GitHub.</p>
   <p id="server-update-detail"></p>
+  <h2 class="spaced">Server og certifikater</h2>
+  <dl id="server-facts" class="server-facts"></dl>
+  <button type="button" class="btn" id="refresh-server-facts">Hent serverstatus igen</button>
 </details>
-<dialog id="server-update-confirm" aria-labelledby="server-update-confirm-title" aria-describedby="server-update-confirm-version server-update-confirm-prepare server-update-confirm-detail">
+<section class="spaced" aria-labelledby="enrollment-check-title">
+  <h2 id="enrollment-check-title">Tilmelding</h2>
+  <button class="btn" type="button" id="enrollment-check">Kontrollér skoleopsætningen</button>
+  <p id="enrollment-check-status" role="status"></p>
+</section>
+<details class="spaced" id="restart-tools">
+  <summary>Genstart Windows-serveren</summary>
+  <p>En genstart afbryder elevforbindelserne, printkøen og laserkøen midlertidigt. Bed eleverne gemme deres arbejde først.</p>
+  <button class="btn" id="restart-open" type="button" disabled>Genstart hele serveren</button>
+  <button class="btn" id="restart-recheck" type="button" hidden>Kontrollér genstart igen</button>
+  <p class="spaced" id="restart-state" role="status" tabindex="-1"></p>
+</details>
+<dialog id="restart-confirm" aria-labelledby="restart-title" aria-describedby="restart-help">
+  <h2 id="restart-title">Genstart hele Windows-serveren?</h2>
+  <p id="restart-help" class="spaced">Elevernes forbindelse og begge køer afbrydes midlertidigt. Bed eleverne gemme deres arbejde først.</p>
+  <form id="restart-form" class="spaced">
+    <label class="field" for="restart-confirmation">Skriv GENSTART HELE SERVEREN for at bekræfte
+      <input id="restart-confirmation" type="text" autocomplete="off" spellcheck="false" maxlength="22">
+    </label>
+    <div class="actions">
+      <button class="btn" id="restart-cancel" type="button" autofocus>Annullér</button>
+      <button class="btn primary" id="restart-submit" type="submit" disabled>Bestil genstart</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="server-update-confirm" aria-labelledby="server-update-confirm-title" aria-describedby="server-update-confirm-version server-update-confirm-prepare server-update-confirm-warning server-update-confirm-detail">
   <h2 id="server-update-confirm-title">Opdatér server og køer?</h2>
   <p id="server-update-confirm-version" aria-live="polite"></p>
   <div class="server-update-confirm-step">
@@ -366,8 +572,8 @@
   </div>
   <div class="server-update-confirm-step">
     <h3>Mens serveren opdateres</h3>
+    <p class="update-warning" id="server-update-confirm-warning"><strong>Forvent et kort driftsstop.</strong> Kun serverprogrammet genstarter. Lærerpanelet kan miste forbindelsen, og du kan blive bedt om at logge ind igen. Vent helst til en pause i undervisningen.</p>
     <p id="server-update-confirm-detail">Printkøen og laserkøen lukker for nye job under installationen. Begge køer åbner automatisk, når serveren er klar. Allerede afleverede job bevares.</p>
-    <p>Kun serverprogrammet genstarter. Lærerpanelet henter selv status, når forbindelsen er tilbage.</p>
   </div>
   <form class="actions" id="server-update-confirm-form"><button id="server-update-confirm-cancel" class="btn sekundaer" type="button">Annullér</button><button id="server-update-confirm-submit" class="btn primary primaer" type="submit">Start opdateringen</button></form>
 </dialog>
@@ -375,10 +581,31 @@
 </div>
 <footer>
   <div class="footer-tools"><span id="updated-time"></span><button id="refresh" class="btn sm" type="button" hidden>Hent ny status</button></div>
-  <div>Udviklet af Mathias Kusk Damgaard · <a href="/om">Open source og kreditering</a></div>
+  <div>Udviklet af Mathias Kusk Damgaard · <a href="/om">Kreditering: Klostermarksskolen.</a></div>
 </footer>
 </div>
 </main></div>
+<dialog id="update-notice" aria-labelledby="update-notice-title" aria-describedby="update-notice-help">
+  <h2 id="update-notice-title" tabindex="-1">Der er nye opdateringer</h2>
+  <p id="update-notice-help">Vælg, hvad du vil se. Intet bliver installeret, før du selv bekræfter det.</p>
+  <ul id="update-notice-list">
+    <li hidden><a href="#serveropdatering"><strong>Server og køer</strong><span id="update-notice-server"></span><span id="update-notice-check" hidden>Vælg Søg efter opdatering på næste side.</span></a></li>
+    <li hidden><a href="#opdateringer"><strong>Elevcomputere</strong><span id="update-notice-computers"></span></a></li>
+    <li hidden><a href="#katalog"><strong>Apps på elevcomputerne</strong><span id="update-notice-apps"></span></a></li>
+  </ul>
+  <p class="update-warning" id="update-notice-warning"></p>
+  <div class="actions"><button id="update-notice-later" type="button" class="btn sekundaer" autofocus>Ikke nu</button></div>
+</dialog>
+<dialog id="computer-update-confirm" aria-labelledby="computer-update-confirm-title" aria-describedby="computer-update-confirm-detail computer-update-confirm-help">
+  <h2 id="computer-update-confirm-title">Send opdateringen?</h2>
+  <p id="computer-update-confirm-detail"></p>
+  <p id="computer-update-confirm-help" class="update-warning"></p>
+  <ul id="computer-update-confirm-targets"></ul>
+  <form class="actions" id="computer-update-confirm-form">
+    <button id="computer-update-confirm-cancel" class="btn sekundaer" type="button" autofocus>Annullér</button>
+    <button id="computer-update-confirm-submit" class="btn primary primaer" type="submit">Send opdatering</button>
+  </form>
+</dialog>
 <dialog id="apps-confirm" aria-labelledby="apps-confirm-title" aria-describedby="apps-confirm-detail">
   <h2 id="apps-confirm-title">Bekræft appbestilling</h2>
   <p id="apps-confirm-detail"></p>

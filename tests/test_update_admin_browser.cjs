@@ -93,13 +93,17 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       await response.finished();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     }
     async function selectStudent(){if(await page.locator('select[name=release]').count())await page.locator('[name=release]').selectOption(hashes.student);await page.locator('[name=device][value="elev-01"]').check();}
+    async function confirmOrder(){
+      await page.locator('#send-computer-update').click();
+      await page.locator('#computer-update-confirm-submit').click();
+    }
     async function showComputerPage(name){
       await page.evaluate(name=>{
         document.querySelectorAll('[data-view]').forEach(n=>n.hidden=n.dataset.view!=='computere');
         document.querySelectorAll('[data-computer-page]').forEach(n=>n.hidden=n.dataset.computerPage!==name);
       },name);
     }
-    await load();return {context,page,state,source,control,sent,reads,receipts,releaseRead,load,start,settled,refresh,backgroundRead,selectStudent,showComputerPage};
+    await load();return {context,page,state,source,control,sent,reads,receipts,releaseRead,load,start,settled,refresh,backgroundRead,selectStudent,confirmOrder,showComputerPage};
   }
   try {
     const fx=await fixture();const {page,state,sent,control}=fx;
@@ -134,8 +138,12 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       try{
         const {page,state,sent,control}=group;
         const student=state.devices[0];
+        await page.evaluate(()=>{window.UpdateNotice=new Map();});
+        student.update_hashes=[hashes.student,hashes.rollback,hashes.laser];
         state.devices.push({...student,device:'elev-02'}, {...student,device:'anden-platform',platform:'windows-amd64'});
         await group.start();
+        const notices=()=>page.evaluate(()=>window.UpdateNotice.get('computers'));
+        assert.deepEqual(await notices(),['Elevsystem 2026.10.21']);
         const orderForm=page.locator('#simple-order');
         const first=orderForm.getByRole('checkbox',{name:'elev-01',exact:true});
         await first.waitFor();
@@ -147,6 +155,21 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
         await all.press('Space');
         assert.equal(await send.innerText(),'Send til 2 computere');
         assert.equal(await all.isChecked(),true);
+        const dialog=page.getByRole('dialog',{name:'Send opdateringen?'});
+        const cancel=dialog.getByRole('button',{name:'Annullér'});
+        await send.press('Enter');
+        await dialog.waitFor({timeout:3000});
+        assert.equal(await cancel.evaluate(node=>document.activeElement===node),true);
+        assert.deepEqual(await dialog.getByRole('listitem').allTextContents(),['elev-01','elev-02']);
+        assert.match(await dialog.innerText(),/Elevsystem 2026\.10\.21.+2 computere/);
+        assert.match(await dialog.innerText(),/gemme.+genstarter.+gå tabt/);
+        await page.keyboard.press('Escape');
+        assert.equal(await send.evaluate(node=>document.activeElement===node),true);
+        await send.click();await cancel.click();
+        assert.equal(await send.evaluate(node=>document.activeElement===node),true);
+        assert.equal(await all.isChecked(),true);
+        assert.equal(sent.length,0);
+        assert.deepEqual(await notices(),['Elevsystem 2026.10.21']);
         await all.uncheck();
         assert.equal(await send.isDisabled(),true);
         await all.check();
@@ -161,14 +184,66 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
         let releaseOrder;
         control.postGate=new Promise(resolve=>{releaseOrder=resolve;});
         await send.press('Enter');
+        assert.deepEqual(await dialog.getByRole('listitem').allTextContents(),['elev-01']);
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'computer-update-confirm-submit');
+        await page.keyboard.press('Enter');
         const feedback=page.locator('#updates-status');
         try {
           await feedback.getByText('Sender bestillingen …',{exact:true}).waitFor({timeout:3000});
           assert.equal(await feedback.evaluate(node=>document.activeElement===node),true);
+          assert.deepEqual(await notices(),[]);
         } finally {releaseOrder();}
         await page.locator('#updates-status').filter({hasText:'Bestillingen er gemt'}).waitFor();
         assert.deepEqual(sent[0].body.devices,['elev-01']);
       }finally{await group.context.close();}
+    });
+    await check('Confirmation survives a heartbeat, expires on a changed order or failed status, and closes on logout',async()=>{
+      const snapshot=await fixture();
+      const {page,state,sent,control}=snapshot;
+      const dialog=page.locator('#computer-update-confirm');
+      const open=()=>page.locator('#send-computer-update').click();
+      const notices=()=>page.evaluate(()=>window.UpdateNotice.get('computers'));
+      async function refreshDuringReview(change){
+        let resume;
+        control.nextReadGate=new Promise(resolve=>{resume=resolve;});
+        const read=snapshot.backgroundRead();
+        try{
+          await page.locator('#updates-refresh').click();
+          await open();
+          change();
+        }finally{resume();}
+        await read;
+      }
+      try{
+        await page.evaluate(()=>{window.UpdateNotice=new Map();});
+        await snapshot.start();await snapshot.selectStudent();
+        assert.deepEqual(await notices(),[],'older servers give no evidence of an upgrade');
+        const student=state.devices[0];
+        student.update_hashes=[hashes.student];
+        await refreshDuringReview(()=>{student.last_seen='2026-11-14T08:13:00Z';});
+        assert.equal(await dialog.isVisible(),true);
+        assert.deepEqual(await notices(),['Elevsystem 2026.10.21']);
+        await page.keyboard.press('Escape');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'send-computer-update');
+        await refreshDuringReview(()=>{state.revision++;});
+        assert.equal(await dialog.isVisible(),false);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'updates-status');
+        assert.match(await page.locator('#updates-status').innerText(),/ikke sendt/);
+        await refreshDuringReview(()=>{student.installed[0].version='2026.10.21';student.update_hashes=[];});
+        assert.equal(await dialog.isVisible(),false);
+        assert.deepEqual(await notices(),[]);
+        await refreshDuringReview(()=>{control.readStatus=401;});
+        assert.equal(await dialog.isVisible(),false);
+        assert.deepEqual(await notices(),[]);
+        control.readStatus=200;student.installed[0].version='2026.10.20';student.update_hashes=[hashes.student];
+        await snapshot.refresh();await open();
+        assert.deepEqual(await notices(),['Elevsystem 2026.10.21']);
+        await page.evaluate(()=>window.UpdateAdmin.stop());
+        assert.equal(await dialog.isVisible(),false);
+        assert.deepEqual(await notices(),[]);
+        assert.equal(sent.length,0);
+      }finally{await snapshot.context.close();}
     });
     await check('Windows requires signed role installers; rollback catalog entries are not offered',async()=>{
       assert.equal(await page.locator('#update-all-computers').count(),0,'One computer needs no group selection');
@@ -182,7 +257,7 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       assert.equal(sent.length,0);
     });
     await check('Order binds exact catalog hash, revision and selected device; desired is not installed',async()=>{
-      await fx.selectStudent();await page.locator('#simple-order button').click();
+      await fx.selectStudent();await fx.confirmOrder();
       await page.waitForFunction(()=>document.querySelector('#updates-status').textContent.includes('Bestillingen er gemt'));
       assert.equal(sent.length,1);assert.match(sent[0].body.command_id,/^[a-f0-9-]{36}$/);
       assert.deepEqual({...sent[0].body,command_id:null},{command_id:null,expected_revision:7,devices:['elev-01'],component:'studentcore',manifest_sha256:hashes.student,rollback_manifest_sha256:null});
@@ -246,7 +321,7 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       let releaseSnapshot;control.nextReadGate=new Promise(resolve=>{releaseSnapshot=resolve;});
       control.nextError={status:409,code:'update_revision_conflict'};
       const previousRevision=state.revision;state.revision++;const count=sent.length;
-      await fx.selectStudent();await page.locator('#simple-order button').click();
+      await fx.selectStudent();await fx.confirmOrder();
       await page.locator('#updates-status').filter({hasText:'Bestillingen er ændret'}).waitFor();
       assert.equal(sent.at(-1).body.expected_revision,previousRevision);
       assert.equal(await page.locator('#simple-order button').isDisabled(),true);
@@ -257,7 +332,7 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       assert.equal(sent.length,count+1,'Fetching current revision must not resend a refused order');
     });
     await check('Lost receipt survives reload; retry uses the same command ID and cannot duplicate revision',async()=>{
-      control.dropNext=true;await fx.selectStudent();await page.locator('#simple-order button').click();await page.locator('#updates-retry-request').waitFor();
+      control.dropNext=true;await fx.selectStudent();await fx.confirmOrder();await page.locator('#updates-retry-request').waitFor();
       const applied=structuredClone(sent.at(-1)), revision=state.revision;
       assert.equal(await page.locator('#simple-order button').isDisabled(),true);
       control.readStatus=503;await fx.backgroundRead();
@@ -268,7 +343,7 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
       assert.deepEqual(sent.at(-1),applied);assert.equal(state.revision,revision);
     });
     await check('Mismatched receipt remains unresolved; same-ID clarification preserves the accepted order',async()=>{
-      control.badReceipt=true;await fx.selectStudent();await page.locator('#simple-order button').click();await page.locator('#updates-retry-request').waitFor();
+      control.badReceipt=true;await fx.selectStudent();await fx.confirmOrder();await page.locator('#updates-retry-request').waitFor();
       const applied=structuredClone(sent.at(-1)),revision=state.revision;control.badReceipt=false;
       await page.locator('#updates-retry-request').click();await page.locator('#updates-retry-request').waitFor({state:'hidden'});
       assert.deepEqual(sent.at(-1),applied);assert.equal(state.revision,revision);
@@ -297,7 +372,7 @@ async function check(name, fn) {await fn(); checks++; console.log('PASS '+name);
           await page.waitForFunction(()=>!document.querySelector('#send-computer-update').disabled);
           assert.equal(await page.locator('#updates-retry-request').isVisible(),false);
         }
-        await page.locator('#send-computer-update').click();
+        await snapshot.confirmOrder();
         await page.locator('#updates-status').filter({hasText:'Bestillingen er gemt'}).waitFor();
         assert.deepEqual(sent.map(r=>r.path),['/api/admin/updates/refresh','/api/admin/updates/refresh','/api/admin/updates']);
       }finally{await snapshot.context.close();}

@@ -40,6 +40,16 @@ class GalleryHTTP(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_classroom_suggestions_omit_names_titles_raw_folders_and_archived_projects(self):
+        for index, folder in enumerate(['4.B · Test A', '4.B · Test B', '5.C · Test C', 'Navn uden klasse',
+                                        '6.A · Test D', 'Delt · Test E · Andet'], start=2):
+            self.store.save(self.svg, **{**self.params, 'project': str(index)*32, 'folder': folder})
+        self.store.archive('6'*32, True)
+        status, body, _ = self.request('list?view=classrooms')
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {'classrooms': ['4.B', '5.C']})
+        self.assertEqual(self.request('list?view=classrooms', {'Sec-Fetch-Site': 'cross-site'})[0], 403)
+
     def test_old_cadoodle_record_is_byte_exact_download_in_other_files(self):
         project = 'a' * 32
         data = b'{"marks":[],"height":3}'

@@ -155,12 +155,16 @@ def run(package: Path, scratch_parent: Path) -> dict:
             if design_student.get("surface") != "student" or design_teacher.get("surface") != "teacher":
                 raise QaFailure("Laser student/teacher health surfaces are incorrect")
 
-            status, _, javascript = request_bytes(f"http://127.0.0.1:{print_port}/printer-settings.js")
-            if status != 200 or b"teacherPrinterSettings" not in javascript:
-                raise QaFailure("Printer settings JavaScript was not served")
-            status, _, stylesheet = request_bytes(f"http://127.0.0.1:{print_port}/printer-settings.css")
-            if status != 200 or b"printer-settings" not in stylesheet:
-                raise QaFailure("Printer settings CSS was not served")
+            status, _, page = request_bytes(f"http://127.0.0.1:{print_port}/")
+            if status != 200 or b'teacher-view' in page or b'id="send-button"' not in page:
+                raise QaFailure("Unexpected pupil print surface")
+            for name in ('makerspace-printers.js', 'panel-tools.js', 'panel-tools.css', 'printer-control.js',
+                         'printer-care.js', 'print-library.js', 'laser-inbox.js', 'kontrolpanel.html'):
+                asset = package / "hub" / "web" / name
+                if not asset.is_file() or not asset.stat().st_size:
+                    raise QaFailure("Missing integrated teacher asset: " + name)
+            if not (package / "hub" / "teacher_tools.py").is_file():
+                raise QaFailure("Missing teacher queue adapter")
 
             expect_unauthorized(f"http://127.0.0.1:{print_port}/api/settings")
             status, response_headers, _ = request_json(

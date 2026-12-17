@@ -256,10 +256,16 @@ def _printer_rows(data):
 class PrinterSnapshot:
     """Probe the configured loopback print service; coalesce overlapping reads."""
 
-    def __init__(self, apps, clock=time.time, monotonic=time.monotonic):
+    def __init__(self, apps, clock=time.time, monotonic=time.monotonic, *, backend=None):
         self.clock, self.monotonic = clock, monotonic
-        self.backend = None
-        for app in apps:
+        # The installed queue is authoritative, even without a pupil app.
+        # Older installations only recorded its address on the 3D workshop.
+        if backend is not None and not (
+                isinstance(backend, tuple) and len(backend) == 2 and backend[0] == '127.0.0.1'
+                and type(backend[1]) is int and 1 <= backend[1] <= 65535):
+            raise ValueError('Printerstatus kræver en lokal printertjeneste.')
+        self.backend = backend
+        for app in apps if backend is None else ():
             if app.get('id') == '3dprint' and app.get('regler') == 'printvaerksted':
                 address = app.get('bagved')
                 if isinstance(address, str) and lokal_backend(address):
@@ -268,6 +274,12 @@ class PrinterSnapshot:
                 break
         self.lock = threading.Lock()
         self.cached = None
+        self.cached_until = 0
+        self._revision = 0
+
+    def invalidate(self):
+        """A plate or printer just changed. Do not retain an older in-flight read."""
+        self._revision += 1
         self.cached_until = 0
 
     def snapshot(self):
@@ -280,6 +292,7 @@ class PrinterSnapshot:
             now = self.monotonic()
             if self.cached is not None and now < self.cached_until:
                 return self.cached
+            revision = self._revision
             result = {'status': 'unknown', 'checked_at': self.clock(), 'items': []}
             if self.backend:
                 connection = http.client.HTTPConnection(*self.backend, timeout=PRINT_TIMEOUT)
@@ -312,6 +325,8 @@ class PrinterSnapshot:
                     connection.close()
             self.cached = result
             self.cached_until = self.monotonic() + PRINT_CACHE_SECONDS
+            if revision != self._revision:
+                self.cached_until = 0
             return result
         finally:
             self.lock.release()

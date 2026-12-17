@@ -5,8 +5,9 @@ import re
 from urllib.parse import urlsplit
 
 
-def print_url(value, name='Printadressen'):
-    """Validate an address the start page links to. Empty means not set up."""
+def panel_url(value):
+    """Validate the configured teacher address without trusting old print links."""
+    name = 'Lærerpanelets adresse'
     if value is None or value == '':
         return ''
     if not isinstance(value, str) or len(value) > 2048 or any(c.isspace() for c in value):
@@ -17,12 +18,14 @@ def print_url(value, name='Printadressen'):
     parsed.port  # Reject malformed port numbers.
     if any(c in value for c in '<>"\'\\;'):
         raise ValueError(f'{name} indeholder ugyldige tegn.')
+    if parsed.path.rstrip('/') in ('/kontrolpanel', '/makerspace'):
+        return parsed._replace(path='/').geturl()
     return value
 
 
 def navigation_settings(web, config_path=None):
     web = Path(web)
-    urls = {'print_url': '', 'admin_url': ''}
+    admin = ''
     error = ''
     try:
         path = Path(config_path) if config_path else web.parent / 'makervaerkstedet.json'
@@ -35,11 +38,10 @@ def navigation_settings(web, config_path=None):
             config = json.loads(path.read_text(encoding='utf-8-sig'))
             if not isinstance(config, dict):
                 raise ValueError('Makerværkstedets indstilling skal være et JSON-objekt.')
-            urls = {'print_url': print_url(config.get('print_url')),
-                    'admin_url': print_url(config.get('admin_url'), 'Administrationens adresse')}
+            admin = panel_url(config.get('admin_url'))
     except (OSError, ValueError, UnicodeError):
-        error = 'Adresserne skal kontrolleres i Makerværkstedets opsætning (makervaerkstedet.json).'
-    return {'printUrl': urls['print_url'], 'adminUrl': urls['admin_url'], 'error': error}
+        error = 'Lærerpanelets adresse skal kontrolleres i lasercomputerens opsætning (makervaerkstedet.json).'
+    return {'adminUrl': admin, 'error': error}
 
 
 def render(web, config_path=None):

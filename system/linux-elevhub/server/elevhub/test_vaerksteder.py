@@ -137,6 +137,48 @@ class KonfigurationTest(unittest.TestCase):
                                           local_apps=[{'id': 'scratch', 'ready': True}])
             self.assertTrue(ready['apps'][0]['klar'])
 
+    def test_laereren_ser_kun_aktuelle_lokale_svar_og_bekraeftet_adgang(self):
+        now = [1000.0]
+        with tempfile.TemporaryDirectory() as directory:
+            apps = [_local_app(lokal_service=True), _browser_app(), _web_app()]
+            state = Tilstand(directory, apps, ur=lambda: now[0])
+            ok = [{'id':'scratch', 'ready':True}]
+
+            def report(name, status, version=None):
+                return state.status_fra_elev(name, '127.0.0.1', 'bjaelke', local_apps=status,
+                                             version=state.version if version is None else version)
+
+            def readiness():
+                overview = state.oversigt()
+                for app in overview['apps'][1:]:
+                    self.assertNotIn('lokal_status', app)
+                return overview['apps'][0]['lokal_status']
+
+            self.assertEqual(readiness()['online'], 0)
+            report('elev-00', ok)
+            now[0] += 16  # Previous computer is offline.
+            pupil = report('elev-01', ok)
+            self.assertNotIn('lokal_status', pupil['apps'][0])
+            report('elev-02', [])
+            report('elev-03', None)
+            report('elev-04', ok, 0)
+            report('elev-05', [{'id':'scratch','ready':False}])
+            self.assertEqual(readiness(), {'online':5, 'klar':1, 'ikke_klar':['elev-02','elev-05'],
+                                           'ukendt':['elev-03'], 'afventer':['elev-04']})
+            # A browser can change its own view but cannot confirm the root service.
+            state.visning_fra_elev('elev-02', 'start', local_apps=ok)
+            self.assertEqual(readiness()['klar'], 1)
+            report('elev-01', None)
+            self.assertEqual(readiness()['ukendt'], ['elev-01', 'elev-03'])
+            state.saet({'internet':True})
+            self.assertFalse(readiness()['klar'])
+            report('elev-02', ok)
+            self.assertEqual(readiness()['klar'], 1)
+            state = Tilstand(directory, apps, ur=lambda: now[0])
+            self.assertEqual(readiness()['online'], 0)
+            report('elev-01', None)
+            self.assertEqual(readiness()['ukendt'], ['elev-01'])
+
     def test_native_health_accepts_known_legacy_workshops_without_opening_them(self):
         configured = [{'id': name, 'navn': name, 'type': 'vaerksted'}
                       for name in ('3dprint', 'laser', 'folie')]

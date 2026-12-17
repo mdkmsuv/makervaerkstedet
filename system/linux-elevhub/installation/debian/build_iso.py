@@ -28,7 +28,8 @@ _release_spec = importlib.util.spec_from_file_location("_mkv_simple_release", _r
 _release_module = importlib.util.module_from_spec(_release_spec)
 _release_spec.loader.exec_module(_release_module)
 PACKAGES = {package: architecture for package, architecture in _release_module.DEBIAN_COMPONENTS.values()}
-EXTRA_DEBIAN=("openssh-client","libnss3-tools","ca-certificates","console-setup","keyboard-configuration")
+# nftables and squid-openssl carry the teacher rules on an enrolled computer.
+EXTRA_DEBIAN=("nftables","squid-openssl","openssh-client","openssh-server","libnss3-tools","ca-certificates","console-setup","keyboard-configuration")
 
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -120,6 +121,11 @@ def preseed(source,payload_sha,debian_packages):
       "    echo '"+payload_sha+"  /cdrom/elevhub/payload.tar.gz' | sha256sum -c - && \\\n"
       "    mkdir -p /target/opt/makervaerkstedet-install && \\\n"
       "    tar -xzf /cdrom/elevhub/payload.tar.gz -C /target/opt/makervaerkstedet-install && \\\n"
+      # grub-installer has already built the installed disk's first grub.cfg.
+      # Keep the menu available to IT during a short, invisible timeout.
+      "    mkdir -p /target/etc/default/grub.d && \\\n"
+      "    { echo GRUB_TIMEOUT_STYLE=hidden && echo GRUB_TIMEOUT=3; } > /target/etc/default/grub.d/90-makervaerkstedet.cfg && \\\n"
+      "    in-target update-grub && \\\n"
       # Debian runs 07preseed before its normal CD source cleanup. Reuse that
       # cleanup now so the payload's strict apt update sees usable sources.
       "    /usr/lib/finish-install.d/10apt-cdrom-setup && \\\n"
@@ -189,6 +195,15 @@ def build(args):
         copy(here/"bootstrap_existing.py",payload/"bootstrap_existing.py")
         copy(source_path("linux-elevhub/packaging/apt_sandbox.py",source),payload/"apt_sandbox.py")
         copy(here/"enroll_device.py",payload/"enrollment/enroll_device.py")
+        # Use the same key-only SSH policy as the existing managed machines.
+        # Enrollment binds the accepted key to the school server's address.
+        from jinja2 import Environment, StrictUndefined
+        ssh_template = source_path("linux-elevhub/ansible/roles/grundsystem/templates/sshd-elevhub.conf.j2", source)
+        ssh_policy = Environment(undefined=StrictUndefined).from_string(ssh_template.read_text()).render(
+            grundsystem_driftskonto="elevhub", grundsystem_admin_kilder=[])
+        (payload/"enrollment/sshd.conf").write_text(
+            ssh_policy + "\nAuthorizedKeysFile /etc/ssh/makervaerkstedet-admin.pub\n")
+        provenance["linux-elevhub/ansible/roles/grundsystem/templates/sshd-elevhub.conf.j2"] = sha(ssh_template)
         copy(here/"makervaerkstedet-enroll.service",payload/"enrollment/makervaerkstedet-enroll.service")
         copy(installation/"onboarding.py",payload/"enrollment/onboarding.py")
         copy(installation/"onboarding.py",extra/"onboarding.py")

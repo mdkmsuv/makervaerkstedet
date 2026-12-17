@@ -214,8 +214,8 @@ class SystemOverviewHTTPTest(unittest.TestCase):
 
     def test_panel_alias_and_assets(self):
         for path, content_type in (('/kontrolpanel', 'text/html'),
-                                   ('/system-overview.js', 'javascript'),
-                                   ('/system-overview.css', 'text/css')):
+                                   ('/kontrolpanel.js', 'javascript'),
+                                   ('/kontrolpanel.css', 'text/css')):
             connection = http.client.HTTPSConnection('127.0.0.1', self.teacher.server_address[1],
                                                      context=self.client_tls, timeout=3)
             try:
@@ -237,6 +237,16 @@ class SystemOverviewHTTPTest(unittest.TestCase):
         self.assertEqual(self.report(software_version='2026.10.11')[0], 200)
         self.assertEqual(self.report(role='ui', software_version='forged')[0], 200)
         self.assertEqual(self.overview(cookie)[2]['computers'][0]['software_version'], '2026.10.11')
+
+    def test_use_the_configured_local_queue_without_pupil_side_settings(self):
+        stale = [{'id':'3dprint', 'regler':'printvaerksted', 'bagved':'127.0.0.1:8765'}]
+        backend = ('127.0.0.1', 18765)
+        self.assertEqual(PrinterSnapshot(stale, backend=backend).backend, backend)
+        self.assertEqual(PrinterSnapshot([], backend=backend).backend, backend)
+        self.assertEqual(PrinterSnapshot(stale).backend, ('127.0.0.1', 8765))
+        for bad in [('192.0.2.1',8765), ('127.0.0.1',True), ('127.0.0.1',65536)]:
+            with self.assertRaises(ValueError):
+                PrinterSnapshot(stale, backend=bad)
 
     def test_printer_filter_and_unreachable(self):
         secret = 'private-pupil-file.stl'
@@ -269,6 +279,9 @@ class SystemOverviewHTTPTest(unittest.TestCase):
         self.assertTrue(printers['items'][0]['ready'])
         self.assertNotIn(secret, json.dumps(printers))
         self.assertNotIn('secret', json.dumps(printers))
+        self.teacher.printer_snapshot = PrinterSnapshot([], backend=backend.server_address,
+                                                        monotonic=lambda: tick[0])
+        self.assertEqual(self.overview(cookie)[2]['printers']['items'], printers['items'])
         backend.shutdown()
         backend.server_close()
         tick[0] = 3.0

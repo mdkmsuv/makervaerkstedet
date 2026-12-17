@@ -183,10 +183,11 @@ En halvfærdig skoleopsætning bliver afvist og meldes ikke som opdateret.
 
 ## 3. Tilmeld eleven til den nye server
 
-1. Serveren skal køre og kunne nås. Opret et unikt computernavn og en
-   engangskode i serverens administration/`Manage-School.cmd`.
-   Koden gælder i 30 minutter.
-2. På fysisk udstyr kopieres den NYE servers `school-connection.json` til
+1. Serveren skal køre og kunne nås. Log ind i Makerværkstedet. Under
+   **Computere → Tilknyt enheder** oprettes en tilkoblingskode med et unikt
+   computernavn. Koden gælder i 30 minutter.
+2. Vælg **Hent skolens forbindelsesfil**. På fysisk udstyr kopieres
+   `school-connection.json` fra den nye server til
    en almindelig fil-USB, fx formateret som FAT32. Installations-USB'en med råt ISO-indhold er et
    andet medie og er ikke en almindelig skrivbar mappe til skolefilen.
 3. **Hyper-V kræver et ekstra overførselstrin.** Filen skal gøres læsbar på
@@ -201,8 +202,8 @@ En halvfærdig skoleopsætning bliver afvist og meldes ikke som opdateret.
 5. Kontrollér vist skolenavn og adresse. Indtast samme computernavn og
    engangskoden; den vises ikke, mens du skriver. Bekræft med **JA** og vent
    på færdig tilmelding.
-6. På serveren åbnes **Opdateringer → Elevcomputere → Tilknyt nye
-   computere** i lærerpanelet. Vælg den nye computer og tilknyt den som
+6. Åbn **Computere → Tilknyt enheder** i Makerværkstedet. Under
+   **Giv tilmeldte enheder en rolle** vælges den nye computer som
    **Elevcomputer**. Skolefil og engangskode tilmelder computeren; dette trin
    angiver dens rolle i opdateringstjenesten.
 7. Hvis ISO'ens basis er ældre end de valgte apps kræver, bestilles først

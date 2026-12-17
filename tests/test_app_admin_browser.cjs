@@ -177,22 +177,54 @@ async function main(){
   assert.equal(new URL(page.url()).pathname,teacherPath);
   const printTasks=page.getByRole('region',{name:'Printopgaver'});
   const waitingPrints=printTasks.getByRole('region',{name:'Indsendte print i kø',exact:true});
-  const removeWaiting=waitingPrints.getByRole('button',{name:'Fjern fra køen: Venter.stl',exact:true});
+  const removeWaiting=waitingPrints.getByRole('button',{name:'Fjern fra køen · Venter.stl · AAAAAAAA',exact:true});
   await removeWaiting.waitFor({timeout:3000});
-  await page.screenshot({path:path.join(out,'indsendte-print-mobil.png'),fullPage:true});
-  page.once('dialog',dialog=>dialog.dismiss());await removeWaiting.press('Enter');
+  await page.setViewportSize({width:1366,height:768});
+  const number=waitingPrints.getByRole('searchbox',{name:'Printnummer'});
+  const match=waitingPrints.locator('#receipt-result');
+  let slow;
+  const delayed=new Promise(resolve=>{slow=resolve;});
+  await page.route('**/api/makerspace/print-control/receipt/*',async route=>{
+    const code=route.request().url().split('/').pop();
+    if(code==='22222222')return route.fulfill({json:{number:code,match:'one',filename:'Ukendt.stl',printer:'Printer Nord',status:'unconfirmed',retry:null}});
+    if(code==='eeeeeeee')return route.fulfill({status:503,json:{error:'Prøve'}});
+    if(code==='dddddddd')return route.fulfill({json:{number:code,match:'multiple'}});
+    if(code==='00000000')return route.fulfill({json:{number:code,match:'none'}});
+    if(code==='11111111')await delayed;
+    const queued=code==='bbbbbbbb'&&queuedAgain;
+    return route.fulfill({json:{number:code,match:'one',filename:queued?'Klargøring.stl':'Model.stl',
+      printer:queued?null:'Printer Nord',status:queued?'queued':'done',retry:queued?'cccccccc':null}}).catch(()=>{});
+  });
+  const locate=async code=>{await number.fill(code);await number.press('Enter');};
+  const started=page.waitForRequest(r=>r.url().endsWith('/receipt/11111111'));
+  await locate('11111111');await started;
+  await locate('dddddddd');await match.filter({hasText:'Flere print'}).waitFor();
+  slow();
+  await locate('00000000');await match.filter({hasText:'Intet print'}).waitFor();
+  await locate('EEEEEEEE');await match.filter({hasText:'Kunne ikke'}).waitFor();
+  await locate('22222222');await match.filter({hasText:'Fysisk status ukendt. Kontrollér printeren.'}).waitFor();
+  assert.doesNotMatch(await match.innerText(),/Annulleret/);
+  await locate('9f7d48e3');await match.filter({hasText:'Færdigt · Printer Nord'}).waitFor();
+  assert.match(await match.innerText(),/9F7D48E3/);
+  await page.screenshot({path:path.join(out,'printnummer-desktop.png'),fullPage:true});
+  await number.clear();
+  assert.equal(await match.innerText(),'');
+  let promptText;
+  page.once('dialog',dialog=>{promptText=dialog.message();return dialog.dismiss();});
+  await removeWaiting.press('Enter');
+  assert.match(promptText,/Venter\.stl.*AAAAAAAA/);
   assert.deepEqual(queueRemovals,[]);
   page.once('dialog',dialog=>dialog.accept());await removeWaiting.press('Enter');
   const retryQueue=waitingPrints.getByRole('button',{name:'Tjek fjernelsen',exact:true});
   await retryQueue.waitFor();
   assert.equal(await retryQueue.evaluate(el=>document.activeElement===el),true);
   await retryQueue.press('Enter');
-  const queueReceipt=waitingPrints.getByText('Venter.stl er fjernet fra køen.',{exact:true});
+  const queueReceipt=waitingPrints.getByText('Venter.stl (AAAAAAAA) er fjernet fra køen.',{exact:true});
   await queueReceipt.waitFor();await removeWaiting.waitFor({state:'hidden'});
   assert.equal(await queueReceipt.evaluate(el=>document.activeElement===el),true);
   assert.deepEqual(queueRemovals,[{id:waitingJob.id,confirmed:true},{id:waitingJob.id,confirmed:true}]);
   const failedPrints=printTasks.getByRole('region',{name:'Print, der kan prøves igen',exact:true});
-  const tryPrint=failedPrints.getByRole('button',{name:'Prøv igen – Klargøring.stl'});
+  const tryPrint=failedPrints.getByRole('button',{name:'Prøv igen · Klargøring.stl · BBBBBBBB'});
   await tryPrint.waitFor();
   page.once('dialog',dialog=>dialog.dismiss());await tryPrint.press('Enter');
   assert.deepEqual(queueRetries,[]);
@@ -202,11 +234,11 @@ async function main(){
   assert.equal(await checkRetry.evaluate(el=>document.activeElement===el),true);
   await checkRetry.press('Enter');
   await failedPrints.waitFor({state:'hidden'});
-  const printReceipt=waitingPrints.getByText('Klargøring.stl er lagt i kø igen.',{exact:true});
+  const printReceipt=waitingPrints.getByText('Klargøring.stl er lagt i kø igen med nummer CCCCCCCC.',{exact:true});
   await printReceipt.waitFor();
   assert.equal(await printReceipt.evaluate(el=>document.activeElement===el),true);
   assert.deepEqual(queueRetries,Array(2).fill({id:failedJob.id,confirmed:true,action:'retry'}));
-  await waitingPrints.getByRole('button',{name:'Fjern fra køen: Klargøring.stl',exact:true}).waitFor();
+  await waitingPrints.getByRole('button',{name:'Fjern fra køen · Klargøring.stl · CCCCCCCC',exact:true}).waitFor();
   await printTasks.getByText('Printkøen er åben.',{exact:false}).waitFor();
   await printTasks.getByRole('heading',{name:'Eksempel.3mf',exact:true}).waitFor();
   const taskRefresh=printTasks.getByRole('button',{name:'Hent printstatus',exact:true});
@@ -217,7 +249,10 @@ async function main(){
   for(const response of await Promise.all(refreshResponses))await response.finished();
   await page.waitForFunction(()=>!document.getElementById('print-jobs-refresh').disabled);
   assert.equal(await taskRefresh.evaluate(el=>document.activeElement===el),true);
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await locate('bbbbbbbb');
+  await match.filter({hasText:'Nyt nummer CCCCCCCC'}).waitFor();
+  assert.equal(await page.locator('#waiting-print-list [aria-current=true]').count(),1);
   const collect=printTasks.getByRole('button',{name:'Bekræft afhentning',exact:true});
   page.once('dialog',dialog=>dialog.dismiss());await collect.press('Enter');
   assert.equal(printerOrders.length,1);
@@ -235,7 +270,7 @@ async function main(){
   assert.equal(printerOrders[1].expected_version,6);
   assert.deepEqual(printerOrders[1],printerOrders[2]);
   assert.equal(job.version,7);
-  await page.screenshot({path:path.join(out,'printopgaver-mobil.png'),fullPage:true});
+  await page.screenshot({path:path.join(out,'printopgaver-desktop.png'),fullPage:true});
   const axePrintTasks=await new AxeBuilder({page}).include('[data-view=printere]').analyze();
   results.axe.push({view:'printopgaver',violations:axePrintTasks.violations});
   await page.goBack();await setup.waitFor();
@@ -243,6 +278,7 @@ async function main(){
   await page.setViewportSize({width:1440,height:1000});
   await page.unroute('**/api/makerspace/commands');await page.unroute('**/api/makerspace/state');
   await page.unroute('**/api/makerspace/print-queue');
+  await page.unroute('**/api/makerspace/print-control/receipt/*');
   await page.goBack();await home.waitFor();
   results.flows.push('printer settings filter, visible warnings and disclosure keep keyboard navigation, save and browser Back in the same panel');
   results.flows.push('print tasks at the same address, queue status, synthetic collection, same-ID retry, receipt focus and mobile axe');
@@ -282,6 +318,13 @@ async function main(){
   results.flows.push('task-based home, keyboard route to Apps, Back, mobile navigation without sideways scrolling');
   let pause={paused:false}, failPause=false, dropPauseReceipt=false, overviewDown=false;
   const pauseOrders=[], accessOrders=[];
+  let allConfirmed=false;
+  const screenList=()=>[
+    {navn:'Elev 1',online:true,pause_ack:{version:pause.version,shown:true}},
+    {navn:'Elev 2',online:true,pause_ack:{version:pause.version-1,shown:true}},
+    {navn:'Elev 3',online:true,pause_ack:{version:pause.version,shown:false}},
+    {navn:'Elev 4',online:false,pause_ack:{version:pause.version,shown:true}},
+  ].map(c=>allConfirmed ? {...c,online:true,pause_ack:{version:pause.version,shown:true}} : c);
   const lessonApps=[
     {id:'scratch',navn:'Scratch',type:'vaerksted',aaben:false,klar:true,i_brug:0,lukket_indtil:Date.now()/1000+3600},
     {id:'internet',navn:'Internet',type:'browser',aaben:false,klar:true,i_brug:0},
@@ -294,12 +337,13 @@ async function main(){
   await page.route('**/api/laerer/oversigt',async route=>{
     if(overviewDown)return route.fulfill({status:503,json:{error:'Prøve af afbrudt status'}});
     const response=await route.fetch();
-    await route.fulfill({response,json:{...await response.json(),apps:lessonApps,pause}});
+    await route.fulfill({response,json:{...await response.json(),apps:lessonApps,pause,
+      ...(pause.paused ? {computere:screenList()} : {})}});
   });
   await page.route('**/api/laerer/pause',async route=>{
     const order=route.request().postDataJSON();pauseOrders.push(order);
     if(failPause)return route.fulfill({status:503,json:{error:'Prøv igen.'}});
-    pause={paused:order.paused,until:order.paused?Date.now()/1000+3600:null};
+    pause={paused:order.paused,version:pauseOrders.length,until:order.paused?Date.now()/1000+3600:null};
     if(dropPauseReceipt)return route.abort();
     return route.fulfill({json:{pause}});
   });
@@ -318,17 +362,33 @@ async function main(){
   assert.equal(await page.locator('#pause-message').isVisible(),false);
   assert.equal(await pauseButton.evaluate(el=>document.activeElement===el),true);
   assert.match(await pausePanel.locator('#pause-state').innerText(),/Slutter automatisk kl\./);
+  assert.equal(await page.locator('#pause-message').inputValue(),'','Do not retain a submitted class message');
+  await pausePanel.locator('#pause-state').filter({hasText:'1 af 3 tilsluttede skærme'}).waitFor();
+  const screenToggle=page.locator('#pause-screens-toggle');
+  assert.equal(await screenToggle.innerText(),'Se 2 uden bekræftelse og 1 offline');
+  await screenToggle.press('Enter');
+  assert.equal(await page.locator('#pause-waiting').innerText(),'Afventer svar – Elev 2, Elev 3');
+  assert.equal(await page.locator('#pause-offline').innerText(),'Offline – Elev 4');
   await page.screenshot({path:path.join(out,'elevadgang-pause.png'),fullPage:true});
+  allConfirmed=true;
+  await pausePanel.locator('#pause-state').filter({hasText:'4 af 4 tilsluttede skærme'}).waitFor({timeout:9500});
+  assert.equal(await screenToggle.isVisible(),false);
+  assert.equal(await pauseButton.evaluate(el=>document.activeElement===el),true);
+  allConfirmed=false;
   failPause=true;await page.keyboard.press('Enter');
   await pausePanel.getByRole('alert').filter({hasText:'Skærmpausen blev ikke ændret'}).waitFor();
   assert.equal(await pauseButton.innerText(),'Afslut skærmpause');
   failPause=false;await pauseButton.click();
   await pauseButton.filter({hasText:'Start skærmpause'}).waitFor();
   assert.deepEqual(pauseOrders,[{paused:true,message:'Vi gennemgår opgaven sammen',expires_in:3600},{paused:false},{paused:false}]);
+  await pausePanel.getByText('Tilføj en besked',{exact:true}).press('Enter');
+  await page.locator('#pause-message').fill('Næste opgave');
   dropPauseReceipt=true;
   await pauseButton.click();await pauseButton.filter({hasText:'Afslut skærmpause'}).waitFor();
   assert.equal(await pausePanel.locator('#pause-error').textContent(),'');
   assert.equal(pauseOrders.length,4,'The status read confirms the lost reply without a second write');
+  assert.equal(pauseOrders.at(-1).message,'Næste opgave');
+  assert.equal(await page.locator('#pause-message').inputValue(),'','A confirmed lost receipt also clears the message');
   await page.locator('#nav').getByRole('link',{name:'Forside',exact:true}).click();
   const pauseNotice=page.locator('#home-pause-notice');
   await pauseNotice.filter({hasText:'Skærmpausen er aktiv'}).waitFor({timeout:5000});
@@ -383,7 +443,71 @@ async function main(){
   assert.equal(await closeScratch.evaluate(el=>document.activeElement===el),true);
   assert.match(await lesson.locator('#lesson-access-status').innerText(),/Scratch er åbnet/);
   assert.deepEqual(accessOrders,[{id:'scratch',aaben:true}]);
-  await page.screenshot({path:path.join(out,'vaerksteder-og-internet.png'),fullPage:true});
+  // Another teacher (or an expired timer) can change the confirmed state.
+  lessonApps[0].aaben=false;
+  await page.locator('#refresh').evaluate(el=>el.click());
+  await scratch.waitFor();
+  assert.equal(await lesson.locator('#lesson-access-status').innerText(),'');
+  assert.equal(await scratch.evaluate(el=>document.activeElement===el),true);
+  lessonApps[0].aaben=true;
+  const manualReload=page.locator('#refresh');
+  await manualReload.press('Enter');
+  await closeScratch.waitFor();
+  assert.equal(await lesson.locator('#lesson-access-status').innerText(),'');
+  assert.equal(await manualReload.evaluate(el=>document.activeElement===el),true);
+  assert.deepEqual(accessOrders,[{id:'scratch',aaben:true}]);
+  {
+    await page.setViewportSize({width:1366,height:768});
+    const workshopReady={online:20,klar:20,ikke_klar:[],ukendt:[],afventer:[]};
+    lessonApps[0].lokal_status={online:20,klar:16,ikke_klar:['Elev 12','Elev 2'],ukendt:['Elev 3'],afventer:['Elev 8']};
+    for (const [id,navn] of [['laser','Laserværksted'],['folie','Folieværksted'],['3dprint','3D-værksted'],['microbit','micro:bit']]) {
+      lessonApps.push({id,navn,type:'lokal',aaben:true,klar:true,i_brug:0,lokal_status:workshopReady});
+    }
+    const reloadOverview=async()=>{
+      const loaded=page.waitForResponse(r=>r.url().endsWith('/api/laerer/oversigt'));
+      await page.locator('#refresh').evaluate(el=>el.click());
+      await loaded;
+      await page.waitForFunction(()=>!document.querySelector('#refresh').disabled);
+    };
+    await reloadOverview();
+    const readiness=scratchCard.locator('.lesson-ready summary');
+    await readiness.filter({hasText:'16 af 20 klar'}).waitFor({timeout:4000});
+    assert.equal(await lesson.getByText('20 af 20 klar',{exact:true}).count(),4);
+    await page.evaluate(()=>window.scrollTo(0,0));
+    await page.screenshot({path:path.join(out,'adgang-1366.png')});
+    await readiness.press('Enter');
+    await scratchCard.getByText('Værksted ikke klar – Elev 2, Elev 12',{exact:true}).waitFor();
+    await scratchCard.getByText('Afventer nye regler – Elev 8',{exact:true}).waitFor();
+    await scratchCard.getByText('Mangler svar fra værkstedet – Elev 3',{exact:true}).waitFor();
+    lessonApps[0].lokal_status.afventer=[];
+    lessonApps[0].lokal_status.klar++;
+    await reloadOverview();
+    assert.equal(await readiness.innerText(),'17 af 20 klar');
+    assert.equal(await readiness.evaluate(el=>el===document.activeElement&&el.closest('details').open),true);
+    await page.screenshot({path:path.join(out,'adgang-svar-1366.png'),fullPage:true});
+    const axeAccess=await new AxeBuilder({page}).include('[data-view=apps]').analyze();
+    results.axe.push({view:'lesson-readiness',violations:axeAccess.violations});
+    overviewDown=true;
+    await reloadOverview();
+    assert.equal(await lesson.locator('.lesson-ready:visible').count(),0);
+    assert.equal(await scratchCard.locator('h3').evaluate(el=>el===document.activeElement),true);
+    overviewDown=false;
+    await reloadOverview();
+    assert.equal(await scratchCard.locator('h3').evaluate(el=>el===document.activeElement),true);
+    await readiness.focus();
+    lessonApps[0].lokal_status=workshopReady;
+    await reloadOverview();
+    assert.equal(await readiness.count(),0);
+    assert.equal(await scratchCard.locator('h3').evaluate(el=>el===document.activeElement),true);
+    overviewDown=true;
+    await reloadOverview();
+    assert.equal(await lesson.locator('.lesson-ready:visible').count(),0);
+    overviewDown=false;
+    await reloadOverview();
+    assert.equal(await lesson.locator('.lesson-ready:visible').count(),5);
+    await page.setViewportSize({width:1440,height:1000});
+    results.flows.push('local workshop readiness, named exceptions, focus during new confirmations, unavailable status');
+  }
   await page.unroute('**/api/laerer/oversigt');await page.unroute('**/api/laerer/pause');await page.unroute('**/api/laerer/app');
   results.flows.push('lesson access shows internet and workshop deadlines, keeps focus and confirms a lost receipt');
   results.flows.push('single keyboard pause control with confirmed state, automatic expiry, and local error');
@@ -434,11 +558,84 @@ async function main(){
   await page.waitForFunction(()=>document.activeElement.id==='binding-title');
   assert.equal(await computers.isHidden(),true);
   assert.equal(await computerNavigation.getByRole('link',{name:/Tilknyt computere/}).getAttribute('aria-current'),'page');
+  const enrollSection=page.getByRole('region',{name:'Tilmeld en ny elevcomputer'});
+  const computerName=enrollSection.getByLabel('Computernavn',{exact:true});
+  const createCode=enrollSection.getByRole('button',{name:'Opret tilkoblingskode'});
+  await computerName.fill('pc1',{timeout:3000});await computerName.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#enrollment-status')?.textContent.includes('allerede tilmeldt'));
+  assert.equal(await computerName.getAttribute('aria-invalid'),'true');
+  assert.equal(await computerName.evaluate(el=>document.activeElement===el),true);
+  await computerName.fill('ny-elevcomputer-01');await createCode.press('Enter');
+  const ticket=enrollSection.getByRole('textbox',{name:'Tilkoblingskode',exact:true});
+  await ticket.waitFor();
+  assert.match(await ticket.inputValue(),/^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){2}$/);
+  assert.match(await enrollSection.innerText(),/ny-elevcomputer-01/);
+  assert.equal(await ticket.evaluate(el=>document.activeElement===el),true);
+  await enrollSection.getByRole('button',{name:'Kopiér kode'}).press('Enter');
+  await page.waitForFunction(()=>/Koden er kopieret|Kopiér den markerede kode/.test(document.querySelector('#enrollment-copy-status')?.textContent));
+  const file=page.waitForEvent('download');
+  await enrollSection.getByRole('link',{name:'Hent skolens forbindelsesfil'}).press('Enter');
+  const download=await file;
+  assert.equal(download.suggestedFilename(),'school-connection.json');
+  assert.equal(JSON.parse(fs.readFileSync(await download.path(),'utf8')).kind,'elevhub-school-connection');
+  const shellInputs=[];let shellClosed=false;
+  await page.route('**/api/admin/enrollment/ssh/*',route=>{
+    const body=route.request().postDataJSON(), action=new URL(route.request().url()).pathname.split('/').pop();
+    if(action==='open'){
+      assert.deepEqual(body,{computer:'pc1'});
+      return route.fulfill({json:{session:'synthetic-shell-session'}});
+    }
+    assert.equal(body.session,'synthetic-shell-session');
+    if(action==='poll')return route.fulfill({json:{offset:16,output:body.offset?'':Buffer.from('Syntetisk prompt').toString('base64'),closed:false,truncated:false,exit_code:null}});
+    if(action==='write')shellInputs.push(Buffer.from(body.data,'base64').toString('utf8'));
+    if(action==='close')shellClosed=true;
+    return route.fulfill({json:{ok:true}});
+  });
+  await enrollSection.getByText('Åbn SSH til en elevcomputer',{exact:true}).press('Enter');
+  await enrollSection.getByLabel('Vælg computer til SSH').selectOption('pc1');
+  await enrollSection.getByRole('button',{name:'Åbn terminal'}).press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#school-shell-terminal')?.textContent.includes('Syntetisk prompt'));
+  const shellLine=page.locator('#school-shell-terminal .xterm-rows').getByText('Syntetisk prompt');
+  assert.equal(await shellLine.evaluate(line=>getComputedStyle(line).color),'rgb(237, 242, 242)');
+  await page.screenshot({path:path.join(out,'ssh-terminal-mobil.png'),fullPage:true});
+  const shellWrite=page.waitForResponse(response=>response.url().endsWith('/ssh/write'));
+  await page.locator('#school-shell-terminal textarea').press('a');
+  await shellWrite;
+  assert.equal(shellInputs.join(''),'a');
+  const closeShell=enrollSection.getByRole('button',{name:'Luk terminal'});
+  const shellClosure=page.waitForResponse(response=>response.url().endsWith('/ssh/close'));
+  await closeShell.press('Enter');await shellClosure;
+  assert.equal(shellClosed,true);
+  assert.equal(await closeShell.isHidden(),true);
+  await enrollSection.getByText('Åbn SSH til en elevcomputer',{exact:true}).press('Enter');
+  await page.unroute('**/api/admin/enrollment/ssh/*');
+  await enrollSection.getByText('Afmeld en elevcomputer',{exact:true}).press('Enter');
+  const enrolledDevice=enrollSection.getByLabel('Tilmeldt computer');
+  await enrolledDevice.selectOption('qa-afmeld-01');
+  await enrollSection.getByRole('button',{name:'Afmeld computer',exact:true}).press('Enter');
+  const revokeDialog=page.getByRole('dialog',{name:'Afmeld elevcomputer?'});
+  const revokeButton=revokeDialog.getByRole('button',{name:'Afmeld computer',exact:true});
+  assert.equal(await revokeButton.isDisabled(),true);
+  await revokeDialog.getByLabel('Skriv computernavnet igen').fill('qa-afmeld-01');
+  await revokeButton.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#enrollment-revoke-status')?.textContent==='qa-afmeld-01 er afmeldt.');
+  await page.waitForFunction(()=>!document.querySelector('#enrollment-device option[value="qa-afmeld-01"]'));
+  assert.equal(await revokeDialog.isHidden(),true);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
   const axeEnrollment=await new AxeBuilder({page}).include('[data-view=computere]').analyze();
   results.axe.push({view:'tilknyt-computere',violations:axeEnrollment.violations});
   await page.screenshot({path:path.join(out,'tilknyt-mobil.png'),fullPage:true});
+  await page.route('**/api/admin/enrollment/code',async route=>{
+    const response=await route.fetch();const value=await response.json();
+    await route.fulfill({response,json:{...value,expires_in:1}});
+  },{times:1});
+  await computerName.fill('kortvarig-01');await createCode.press('Enter');
+  await ticket.waitFor();
+  await page.waitForFunction(()=>document.querySelector('#enrollment-status')?.textContent.includes('er udløbet'));
+  assert.equal(await ticket.isHidden(),true);
+  assert.equal(await computerName.inputValue(),'kortvarig-01');
   await page.goBack();await computers.waitFor();
-  results.flows.push('device enrollment in Computers, keyboard focus, mobile and browser Back');
+  results.flows.push('enrollment code, copy and expiry, public file download, synthetic SSH terminal, confirmed offline revocation, keyboard and mobile');
   assert.deepEqual(await computerNavigation.getByRole('link').allTextContents(),['Se computere','Tilknyt computere','Opdatér system','Apps']);
   await computerNavigation.getByRole('link',{name:'Opdatér system',exact:true}).press('Enter');
   const systemUpdate=page.locator('[data-computer-page=opdateringer]');
@@ -448,8 +645,29 @@ async function main(){
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
   await page.screenshot({path:path.join(out,'elevsystem-mobil.png'),fullPage:true});
   await page.setViewportSize({width:1440,height:1000});
+  let restartRequests=0;
+  await page.route('**/api/laerer/server-restart',route=>{
+    if(route.request().method()==='GET')return route.fulfill({json:{available:true}});
+    restartRequests++;
+    assert.deepEqual(route.request().postDataJSON(),{confirmation:'GENSTART HELE SERVEREN'});
+    return route.fulfill({status:202,json:{accepted:true}});
+  });
   await page.locator('#nav').getByRole('link',{name:'Opdateringer og indstillinger',exact:true}).click();
   await maintenance.getByRole('link',{name:/^Opdatér server og køer/}).click();await page.locator('#server-update-card').waitFor();
+  await page.getByText('Genstart Windows-serveren',{exact:true}).press('Enter',{timeout:3000});
+  const restart=page.getByRole('button',{name:'Genstart hele serveren',exact:true});
+  await page.waitForFunction(()=>!document.querySelector('#restart-open').disabled);
+  await restart.press('Enter');
+  const restartDialog=page.getByRole('dialog',{name:'Genstart hele Windows-serveren?'});
+  assert.equal(await restartDialog.getByRole('button',{name:'Annullér'}).evaluate(el=>document.activeElement===el),true);
+  const restartSubmit=restartDialog.getByRole('button',{name:'Bestil genstart'});
+  assert.equal(await restartSubmit.isDisabled(),true);
+  await restartDialog.getByRole('textbox').fill('GENSTART HELE SERVEREN');
+  await restartSubmit.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#restart-state')?.textContent.includes('Bestillingen er modtaget'));
+  assert.equal(restartRequests,1);
+  assert.equal(await restart.isDisabled(),true);
+  await page.unroute('**/api/laerer/server-restart');
   assert.equal(await computerNavigation.isHidden(),true);
   await page.goBack();await maintenance.waitFor();
   await page.goBack();await systemUpdate.waitFor();
@@ -526,7 +744,9 @@ async function main(){
   await page.route('**/api/admin/apps',async route=>{
     const response=await route.fetch();
     const snapshot=await response.json();
-    snapshot.devices.find(d=>d.device==='pc1').installed.find(i=>i.id==='noter').version='0.9.0';
+    const pc1=snapshot.devices.find(d=>d.device==='pc1');
+    pc1.installed.find(i=>i.id==='noter').version='0.9.0';
+    pc1.update_ids=['noter'];
     await route.fulfill({response,json:snapshot});
   });
   await page.locator('#app-device-pc1').check();
@@ -541,6 +761,20 @@ async function main(){
   await page.setViewportSize({width:320,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
   await page.screenshot({path:path.join(out,'appkatalog-filter-mobil.png'),fullPage:true});
+  await updateNoter.press('Enter');
+  const updateDialog=page.getByRole('dialog',{name:'Opdatér Noter?',exact:true});
+  await updateDialog.waitFor();
+  const updateWarning=await updateDialog.locator('#apps-confirm-detail.update-warning').innerText();
+  assert.match(updateWarning,/Version 1\.0\.0\./);
+  assert.match(updateWarning,/kortvarigt afbryde appen og andre lokale værksteder/);
+  assert.match(updateWarning,/gemme deres arbejde og lukke værkstederne/);
+  assert.match(await updateDialog.innerText(),/\bpc1\b/);
+  assert.doesNotMatch(await updateDialog.innerText(),/\bpc2\b/);
+  assert.equal(await updateDialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'apps-confirm-cancel');
+  await page.keyboard.press('Escape');
+  assert.equal(await updateNoter.evaluate(el=>document.activeElement===el),true);
+  results.flows.push('app update warns about interruptions on target computers before approval, with keyboard cancellation');
   await page.setViewportSize({width:1440,height:1000});
   await page.unroute('**/api/admin/apps');
   await page.locator('#apps-refresh').click();
@@ -686,8 +920,8 @@ await page.screenshot({path:path.join(out,'profile-preview.png'),fullPage:true})
   await backToStation.press('Enter');await page.waitForURL(url=>url.origin===station && url.pathname==='/makervaerkstedet.html');
   await page.waitForFunction(()=>document.activeElement?.id==='maker-admin-card',null,{timeout:3000});
   const laserStation=page.getByRole('link',{name:/Laserstation/});
-  await laserStation.press('Enter');await page.getByText('Laserkø',{exact:true}).waitFor();
-  await page.getByRole('button',{name:/Til lasercomputerens startside/}).press('Enter');
+  await laserStation.press('Enter');await page.getByRole('heading',{name:'Log ind på laserkøen'}).waitFor({timeout:4000});
+  await page.getByRole('button',{name:'← Forside',exact:true}).press('Enter');
   assert.equal(await laserStation.evaluate(el=>document.activeElement===el),true);
   assert.deepEqual(stationErrors,[]);
   results.flows.push('laser computer launcher to real teacher login, same panel for 3D-print and computers, return to local Laserstation');

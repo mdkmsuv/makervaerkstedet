@@ -19,38 +19,62 @@
     } catch { /* The station still opens if the school profile is unavailable. */ }
   }
 
-  // Serverens sider åbnes i samme fane med en returvej til den lokale station.
-  function link(name, url, missing) {
+  // Printadministration og elevcomputere deler lærerens godkendte indgang.
+  const retry = node('maker-retry');
+  const message = node('maker-connection');
+  function link(name, url) {
     const card = node(`maker-${name}-card`);
-    const status = node(`maker-${name}-status`);
     if (url) {
       card.href = /^\d{2,5}$/.test(location.port) ? `${url}#forside=${location.port}` : url;
-      if (status) status.textContent = '';
     } else {
       card.removeAttribute('href');
-      if (status) status.textContent = settings.error || missing;
     }
   }
 
   async function links() {
+    if (retry.getAttribute('aria-disabled') === 'true') return;
     let admin = settings.adminUrl;
-    if (!admin) {
-      // Uden egen adresse: kontrolpanelet på den server, laserkøen ligger på.
-      node('maker-admin-status').textContent = 'Finder lærerpanelets adresse …';
+    retry.setAttribute('aria-disabled','true');
+    if (!admin && !settings.error) {
+      message.textContent = 'Finder lærerpanelets adresse …';
       try {
-        const reply = await fetch('/api/station/state', {signal: AbortSignal.timeout(3000)});
+        const reply = await fetch('/api/station/state', {cache:'no-store', signal:AbortSignal.timeout(3000)});
         if (reply.ok) {
           const state = await reply.json();
-          if (/^https?:\/\//.test(state.server || '')) admin = new URL('/kontrolpanel', state.server).href;
+          const source = new URL(state.server);
+          if (/^https?:$/.test(source.protocol) && !source.username && !source.password) admin = source.origin + '/';
         }
-      } catch { /* kortet viser, at adressen mangler */ }
+      } catch { /* The local station remains available. */ }
     }
-    link('admin', admin, 'Lærerpanelets adresse er ikke sat op på denne computer.');
-    link('plates', admin ? new URL('/ryd-plade', admin).href : '', 'Adressen til pladesiden mangler.');
-    if (!admin && settings.printUrl) {
-      link('print', settings.printUrl);
-      node('maker-print-card').hidden = false;
-    }
+    link('admin', admin);
+    link('plates', admin ? new URL('/ryd-plade', admin).href : '');
+    if (admin && document.activeElement === retry) node('maker-admin-card').focus();
+    message.textContent = admin ? '' : settings.error || 'Adressen til lærerpanelet og printpladerne kunne ikke hentes.';
+    retry.removeAttribute('aria-disabled');
+    retry.hidden = Boolean(admin || settings.error);
+  }
+  retry.addEventListener('click', links);
+
+  const stationHeader = node('maker-laser').querySelector('.header');
+  if (stationHeader) stationHeader.append(node('maker-back'));
+  function loadStation() {
+    if (laserLoaded) return;
+    laserLoaded = true;
+    const script = document.createElement('script');
+    const stationRetry = node('station-retry');
+    const status = node('station-loading-message');
+    stationRetry.onclick = null;
+    stationRetry.hidden = true;
+    status.textContent = 'Åbner laserstationen …';
+    script.src = '/laserstation.js';
+    script.onerror = () => {
+      script.remove();
+      laserLoaded = false;
+      status.textContent = 'Laserstationen kunne ikke åbnes.';
+      stationRetry.hidden = false;
+      stationRetry.onclick = loadStation;
+    };
+    document.body.append(script);
   }
 
   function show() {
@@ -59,17 +83,12 @@
     node('maker-laser').hidden = view !== 'laser';
     node('maker-back').hidden = view === 'home';
     document.title = `${view === 'laser' ? 'Laserstation · ' : ''}Makerværkstedet`;
-    if (view === 'laser' && !laserLoaded) {
-      laserLoaded = true;
-      const script = document.createElement('script');
-      script.src = '/laserstation.js';
-      script.onerror = () => {
-        laserLoaded = false;
-        node('loading').textContent = 'Laserfladen kunne ikke indlæses. Gå til forsiden og prøv igen.';
-      };
-      document.body.append(script);
+    if (stationHeader) document.querySelector('.maker-header').hidden = view === 'laser';
+    if (view === 'laser') {
+      node('maker-back').focus({preventScroll:true});
+      if (!laserLoaded) loadStation();
+      else node('maker-laser').dispatchEvent(new Event('maker:laser-open'));
     }
-    if (view === 'laser') node('maker-back').focus({preventScroll:true});
     else if (previousView === 'laser') node('maker-laser-card').focus({preventScroll:true});
     previousView = view;
     window.scrollTo(0,0);

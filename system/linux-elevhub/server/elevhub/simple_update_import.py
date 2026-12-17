@@ -35,6 +35,20 @@ MAX_FILES = 10000
 ROOT_FILES = {'Packages', 'Packages.gz', 'Release', 'InRelease', 'Release.gpg'}
 PUBLIC_METADATA = ROOT_FILES | {'makervaerkstedet.gpg'}
 LOG = logging.getLogger(__name__)
+SERVER_ASSETS = {'Makervaerkstedet-server-Setup.exe', 'makervaerkstedet-server.json',
+                 'makervaerkstedet-server.json.minisig'}
+
+
+def _published_server_version(metadata, signed_tag):
+    # The verified feed binds the tag, not the Windows installer. Only the
+    # normal server update check verifies its manifest and creates a candidate.
+    assets = metadata.get('assets')
+    if (metadata.get('draft') is not False or metadata.get('prerelease') is not False
+            or not signed_tag.startswith('v') or not isinstance(assets, list)):
+        return None
+    names = {asset['name'] for asset in assets if isinstance(asset, dict)
+             and isinstance(asset.get('name'), str) and asset.get('state', 'uploaded') == 'uploaded'}
+    return signed_tag[1:] if SERVER_ASSETS <= names else None
 
 
 def sha(path):
@@ -127,6 +141,7 @@ class UpdateImporter:
         self.publication_hook = publication_hook or (lambda name: None)
         self.stop_event, self.wake, self.run_lock = threading.Event(), threading.Event(), threading.Lock()
         self.thread = None
+        self._server_hint = None
         self.backup = plain(service.path.parent / 'simple-update-publication')
         config = service.config.get('source', {'enabled': False, 'refresh_seconds': 86400})
         if not isinstance(config, dict):
@@ -159,6 +174,14 @@ class UpdateImporter:
         with self.service.transaction() as db:
             row = dict(db.execute('SELECT * FROM import_state').fetchone())
         return {'schema': 1, 'enabled': self.enabled, **{k: v for k, v in row.items() if k not in ('id', 'seen_hash')}}
+
+    @property
+    def published_version(self):
+        hint = self._server_hint
+        if not hint or not self.enabled or self.run_lock.locked() or self.stop_event.is_set():
+            return None
+        version, imported = hint
+        return version if 0 <= (self.service.clock() - imported).total_seconds() < self.interval else None
 
     def request_refresh(self, body):
         fields(body, ('command_id',))
@@ -520,6 +543,7 @@ class UpdateImporter:
         if not self.run_lock.acquire(blocking=False):
             return False
         try:
+            self._server_hint = None
             with self.service.transaction() as db:
                 previous = db.execute('SELECT * FROM import_state').fetchone()
                 high, old_hash = previous['seen_sequence'], previous['seen_hash']
@@ -563,8 +587,12 @@ class UpdateImporter:
                         app_published = True
                 if not app_published and not (self.app_releases and self._app_snapshot_still_active(feed['_descriptor_sha256'])):
                     self._publish(stage, files, descriptors, feed)
+            imported = self.service.clock()
             with self.service.transaction() as db:
-                db.execute("UPDATE import_state SET state='ready',active_sequence=?,last_success=?,code=NULL", (feed['sequence'], self.service.clock().isoformat()))
+                db.execute("UPDATE import_state SET state='ready',active_sequence=?,last_success=?,code=NULL", (feed['sequence'], imported.isoformat()))
+            version = _published_server_version(metadata, feed['release_tag'])
+            if version:
+                self._server_hint = (version, imported)
             return True
         except Exception as error:
             with self.service.transaction() as db:

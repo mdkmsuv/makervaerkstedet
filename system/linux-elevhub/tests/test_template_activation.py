@@ -26,7 +26,7 @@ class TemplateActivation(unittest.TestCase):
         templates=self.root/"usr/share/makervaerkstedet/templates";templates.mkdir(parents=True)
         source=SOURCE.parents[1]/"ansible/roles/kiosk/templates"
         integrated=Path(os.environ.get("MKV_TEMPLATE_DIR",str(source)))
-        for name in M.TEMPLATES:
+        for name in (*M.TEMPLATES,*M.NETWORK):
             actual=integrated/name if name=="start.html.j2" and integrated.exists() else source/name
             shutil.copyfile(actual,templates/name)
         trust=self.root/"usr/share/makervaerkstedet/trust";trust.mkdir(parents=True)
@@ -79,6 +79,69 @@ class TemplateActivation(unittest.TestCase):
         M.activate(self.root)
         policy=json.loads((self.root/'etc/chromium/policies/managed/elevhub.json').read_text())
         self.assertIn('http://127.0.0.1:8799/',policy['InsecureContentAllowedForUrls'])
+
+    def enrolled(self):
+        (self.root/'usr/share/makervaerkstedet/runtime-release.json').write_text(json.dumps({'schema':1,'release_id':'2.1.0~20261202.1','role':'student'}))
+        etc=self.root/'etc/elevhub';etc.mkdir(parents=True)
+        config=M.default_config();config.update(computer='synthetic-01',server='192.0.2.2',hub='https://192.0.2.2:8773')
+        (etc/'kiosk.json').write_text(json.dumps(config));(etc/'ca.pem').write_text('SYNTHETIC')
+        (etc/'enhed.json').write_text(json.dumps(dict(zip(('computer','token'),('synthetic-01','R'*43)))));(etc/'enhed.json').chmod(0o600)
+        sbin=self.root/'usr/sbin';sbin.mkdir(parents=True)
+        for name in ('nft','squid-openssl'):(sbin/name).write_bytes(b'')
+        units=self.root/'etc/systemd/system';units.mkdir(parents=True);(units/'squid.service').symlink_to('/dev/null')
+        return etc,units
+
+    def test_iso_enrollment_prepares_the_teacher_rules_that_report_the_computer(self):
+        etc,units=self.enrolled()
+        self.assertTrue(M.activate(self.root)['network'])
+        self.assertIn('elevhub-regler.py',(units/'elevhub-regler.service').read_text())
+        self.assertIn('squid-openssl -N',(units/'elevhub-webproxy.service').read_text())
+        self.assertEqual((etc/'webproxy-policy.conf').stat().st_mode&0o777,0o600)
+        self.assertIn('https://192.0.2.2:8773/',json.loads((etc/'url-lukket.json').read_text())['URLAllowlist'])
+        self.assertIn('accounts.google.com',json.loads((etc/'url-aaben.json').read_text())['URLBlocklist'])
+        self.assertTrue(json.loads((etc/'kiosk.json').read_text())['webproxy_required'])
+        policy=json.loads((self.root/'etc/chromium/policies/managed/elevhub.json').read_text())
+        self.assertEqual(policy['ProxyMode'],'fixed_servers')
+        # The rules service owns this file afterwards.
+        (etc/'webproxy-policy.conf').write_text('teacher choice')
+        self.assertTrue(M.activate(self.root)['network'])
+        self.assertEqual((etc/'webproxy-policy.conf').read_text(),'teacher choice')
+
+    def test_teacher_rules_follow_an_offline_start_and_survive_a_lost_receipt(self):
+        etc,units=self.enrolled();(etc/'enhed.json').rename(etc/'later')
+        self.assertFalse(M.activate(self.root)['network'])
+        self.assertFalse((units/'elevhub-regler.service').exists())
+        (etc/'later').rename(etc/'enhed.json')
+        self.assertTrue(M.activate(self.root)['network'])
+        receipt=self.root/'var/lib/makervaerkstedet-updater/activation.json'
+        receipt.write_text(json.dumps({'phase':'committing'}));(units/'elevhub-regler.service').unlink()
+        self.assertTrue(M.activate(self.root)['network'])
+        self.assertTrue((units/'elevhub-regler.service').is_file())
+
+    def test_teacher_rules_leave_other_installations_untouched(self):
+        cases={'no firewall':lambda etc,units:(self.root/'usr/sbin/nft').unlink(),
+            'no proxy':lambda etc,units:(self.root/'usr/sbin/squid-openssl').unlink(),
+            'distribution squid':lambda etc,units:(units/'squid.service').unlink(),
+            'old core package':lambda etc,units:(self.root/'usr/share/makervaerkstedet/templates/squid.conf.j2').unlink(),
+            'operator unit':lambda etc,units:(units/'elevhub-regler.service').write_text('operator'),
+            'operator browser policy':lambda etc,units:(self.root/'etc/chromium/policies/managed/elevhub.json').write_text('{"ProxyMode":"direct"}')}
+        for label,change in cases.items():
+            with self.subTest(label):
+                self.setUp();etc,units=self.enrolled()
+                (self.root/'etc/chromium/policies/managed').mkdir(parents=True)
+                change(etc,units)
+                kept=(units/'elevhub-regler.service').read_bytes() if (units/'elevhub-regler.service').exists() else None
+                self.assertFalse(M.activate(self.root)['network'])
+                self.assertFalse(json.loads((etc/'kiosk.json').read_text())['webproxy_required'])
+                self.assertFalse((etc/'squid.conf').exists())
+                self.assertEqual((units/'elevhub-regler.service').read_bytes() if kept is not None else None,kept)
+
+    def test_teacher_rules_are_enabled_once_and_started_without_waiting(self):
+        calls=[];link=self.root/'etc/systemd/system/multi-user.target.wants/elevhub-regler.service'
+        M.start_network(self.root,run=lambda argv,**options:calls.append(argv[1:]))
+        self.assertEqual(calls,[['daemon-reload'],['enable','elevhub-regler.service'],['start','--no-block','elevhub-regler.service']])
+        link.parent.mkdir(parents=True);link.symlink_to('../elevhub-regler.service')
+        M.start_network(self.root,run=lambda argv,**options:self.fail(argv))
 
     def test_browser_policy_uses_explicit_proxy_and_preserves_operator_configuration(self):
         config=M.default_config();config.update(server="school.example",webproxy_required=True)

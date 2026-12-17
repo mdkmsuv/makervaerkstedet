@@ -1,9 +1,7 @@
-"""Laserstation: the teacher's simple surface at the Beambox II.
+"""Laserstation på lasercomputeren.
 
-Runs on the makerspace computer next to the laser, only on 127.0.0.1. The queue stays
-on the server (the Designværksted teacher surface, port 8767). The station places
-deliveries on a plate, applies FLUX's presets for the chosen material, checks the task
-with FLUX's own backend and opens the plate in Beam Studio. It never starts the laser.
+Åbn Makerværkstedet på denne computer. Stationen henter afleveringer
+fra skolens laserkø. Maskinen startes altid ved laseren.
 """
 import argparse
 from datetime import datetime
@@ -77,7 +75,7 @@ class QueueUnavailable(Exception):
 
 
 class QueueClient:
-    """Talks to the Designværksted teacher surface with the teacher's session cookie."""
+    """Read and update the server's laser queue with the teacher's session cookie."""
 
     def __init__(self, base_url, timeout=15, ca_file=None):
         parsed = urlparse(str(base_url))
@@ -967,7 +965,7 @@ def main(argv=None, stop_event=None):
     parser.add_argument('--stop-config', type=Path, help='Stop denne brugers station med den præcise konfigurationssti')
     parser.add_argument('--stop-timeout', type=float, default=15)
     parser.add_argument('--config', type=Path, default=None, help='JSON-konfiguration for stationen')
-    parser.add_argument('--server', default=None, help='Designværkstedets lærerside med laserkøen')
+    parser.add_argument('--server', default=None, help='Adressen på serverens laserkø')
     parser.add_argument('--port', type=int, default=None)
     parser.add_argument('--plates', type=Path, default=None, help='Mappe til gemte laserplader')
     parser.add_argument('--beam-studio', type=Path, default=None)
@@ -1017,7 +1015,7 @@ def main(argv=None, stop_event=None):
                           machine=config.get('machine', 'fbb2'), station_id=config.get('station_id'),
                           navigation_config=config.get('navigation_config'))
         server = create_station_server(station, port, runtime_role=args.runtime_role)
-        print(f'Laserstation: http://127.0.0.1:{port}/', flush=True)
+        print(f'Laserstation: http://127.0.0.1:{port}/makervaerkstedet.html', flush=True)
         print(f'Afleveringskø: {server_url}', flush=True)
         print(f'Laserplader gemmes i {plates}', flush=True)
         if stop_event is not None:

@@ -9,7 +9,7 @@
 </head><body class="maker-body">
   <header class="maker-header">
     <div class="maker-brand"><span class="brand-mark" aria-hidden="true"></span><span>Makerværkstedet</span></div>
-    <button type="button" id="maker-back" hidden>← Til lasercomputerens startside</button>
+    <button type="button" id="maker-back" hidden>← Forside</button>
   </header>
   <main id="maker-home" class="maker-home" aria-labelledby="maker-home-title">
     <h1 id="maker-home-title" tabindex="-1">Lasercomputeren</h1>
@@ -24,17 +24,20 @@
         <svg class="maker-icon" viewBox="0 0 32 32" width="48" height="48" aria-hidden="true">
           <path d="M7 5h18v23H7zM11 22h10m-9-6 3 3 5-6"/>
         </svg>
-        <span><strong>Ryd printplade</strong><span class="maker-description">Meld pladen klar, når du har fjernet printet.</span><span class="maker-status" id="maker-plates-status" role="status"></span></span>
+        <span><strong>Ryd printplade</strong><span class="maker-description">Meld pladen klar, når du har fjernet printet.</span></span>
       </a>
       <a class="maker-card maker-admin" id="maker-admin-card">
         <svg class="maker-icon" viewBox="0 0 32 32" width="48" height="48" aria-hidden="true">
           <path d="M5 7h22v15H5zM16 22v5m-5 0h10m-9-15h8m-8 5h8"/>
         </svg>
-        <span><strong>Lærerpanel</strong><span class="maker-description">Se printopgaver, administrér elevcomputere og installér opdateringer.</span><span class="maker-status" id="maker-admin-status" role="status"></span></span>
+        <span><strong>Lærerpanel</strong><span class="maker-description">Se printopgaver, administrér elevcomputere og installér opdateringer.</span></span>
       </a>
-      <a class="maker-card maker-admin" id="maker-print-card" hidden><span><strong>Åbn printkøen</strong><span class="maker-description">Printkøen kan åbnes her, mens lærerpanelet er utilgængeligt.</span></span></a>
+    </div>
+    <div class="maker-discovery">
+      <span class="maker-status" id="maker-connection" role="status"></span>
+      <button type="button" id="maker-retry" hidden>Prøv igen</button>
     </div>
   </main>
-  <section id="maker-laser" hidden aria-label="Laserstation"><!--LASER_BODY--></section>
+  <div id="maker-laser" hidden><!--LASER_BODY--></div>
   <script id="maker-settings" type="application/json"><!--MAKER_SETTINGS--></script>
 </body></html>

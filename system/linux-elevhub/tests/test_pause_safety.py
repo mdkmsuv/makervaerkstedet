@@ -25,6 +25,27 @@ class PauseSafetyTest(unittest.TestCase):
         self.addCleanup(value.stop)
         return value
 
+    def test_server_can_resume_an_interrupted_pause_on_a_new_boot(self):
+        # A power loss leaves the pre-grab marker, including a deadline in
+        # the previous boot's coordinate system. Only a fresh server limit applies.
+        self.path.write_text(json.dumps({
+            'key': self.key, 'boot': 'b364266b-90bc-4fa8-83e4-8d16f1fafd45', 'deadline': 0,
+            'blocked': True, 'reason': 'armed',
+        }))
+        self.assertEqual(self.safety.arm(self.key, self.deadline), self.deadline)
+        self.assertTrue(self.safety.heartbeat())
+
+    def test_reboot_does_not_clear_a_watchdog_failure_or_unknown_marker(self):
+        for reason in ('event-loop-timeout', 'watchdog-unavailable', 'deadline', 'unknown', None):
+            with self.subTest(reason=reason):
+                self.path.write_text(json.dumps({
+                    'key': self.key, 'boot': 'b364266b-90bc-4fa8-83e4-8d16f1fafd45', 'deadline': 0,
+                    'blocked': True, 'reason': reason,
+                }))
+                self.assertIsNone(self.safety.arm(self.key, self.deadline))
+        self.path.write_text(json.dumps({'key': self.key, 'blocked': True, 'reason': 'armed'}))
+        self.assertIsNone(self.safety.arm(self.key, self.deadline))
+
     def test_unwritable_ledger_refuses_to_lock(self):
         with mock.patch('pause_safety._write', side_effect=OSError('disk full')):
             self.assertIsNone(self.safety.arm(self.key, self.deadline))

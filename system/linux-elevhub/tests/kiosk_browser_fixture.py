@@ -19,7 +19,7 @@ from template_activation import APP_URLS
 TEMPLATE_DIR = ROOT / "ansible" / "roles" / "kiosk" / "templates"
 ASSETS = ROOT / "server" / "elevhub" / "web" / "assets"
 # Synthetic school colours only; never a real school's values.
-COLOURS = {"none": ("", ""), "custom": ("#1f5a8c", "#143c5e"), "invalid": ("#1F5A8C", "blue")}
+COLOURS = {"none": ("", ""), "custom": ("#1f5a8c", "#143c5e"), "light": ("#fff070", "#765600"), "invalid": ("#1F5A8C", "blue")}
 
 
 def render(colours: str = "none") -> bytes:
@@ -47,9 +47,12 @@ def apps(mode: str) -> list[dict]:
     ] if mode == "closed" else [
         ("laser", True), ("scratch", True), ("microbit", True), ("internet", True),
     ]
+    # Explicit teacher closures differ from installed apps missing from the policy.
+    values.extend([("3dprint", False), ("folie", False)])
     # Types as in server/elevhub/konfiguration.json: laser is hosted on the
     # school server (with a local package on the device), Scratch is local.
-    types = {"internet": "browser", "microbit": "web", "scratch": "lokal", "laser": "vaerksted"}
+    types = {"internet": "browser", "microbit": "web", "scratch": "lokal", "laser": "vaerksted",
+             "3dprint": "lokal", "folie": "lokal"}
     return [{"id": name, "aaben": opened, "klar": True, "type": types[name], "navn": name,
              **({"start_url": "https://internet.example.test/"} if name == "internet" else {"start_url": "https://makecode.microbit.org/"} if name == "microbit"
                 else {"port": 8771} if name == "laser" else {"port": 8792})}
@@ -109,7 +112,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(403, b"forbidden")
             if self.__class__.catalog == "broken":
                 return self.send(503, b'{"error":"synthetic unreadable manifest"}', "application/json")
-            return self.send(200, json.dumps({"apps": manifests(self.__class__.catalog)}).encode(), "application/json")
+            brand, dark = COLOURS[self.__class__.colours]
+            colours = ({"theme": "green", "brand": brand, "brand_dark": dark} if brand else
+                       {"theme": "red", "brand": "#af1724", "brand_dark": "#82101b"})
+            return self.send(200, json.dumps({"apps": manifests(self.__class__.catalog), "colours": colours}).encode(), "application/json")
         if parsed.path in {"/", "/start.html"}:
             return self.send(200, render(self.__class__.colours), "text/html; charset=utf-8")
         if parsed.path.startswith("/assets/"):

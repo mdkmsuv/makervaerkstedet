@@ -19,7 +19,7 @@ const {chromium} = loadPlaywright();
   }
   let fixture, browser, teacher, page;
   try {
-    fixture = await startFixture();
+    fixture = await startFixture(['--installed-laser']);
     const launch = {headless: true};
     if (process.env.PLAYWRIGHT_BROWSER_CHANNEL || process.platform === 'win32')
       launch.channel = process.env.PLAYWRIGHT_BROWSER_CHANNEL || 'chrome';
@@ -29,33 +29,50 @@ const {chromium} = loadPlaywright();
     const textIncludes = (selector, text) => page.waitForFunction(
       ({selector, text}) => document.querySelector(selector)?.textContent.includes(text), {selector, text});
     page.on('pageerror', e => report.errors.push(e.message));
-    teacher = await browser.newContext();
-    const login = await teacher.request.post(fixture.urls.laserTeacher + '/api/laser/login',
-      {data: {code: fixture.urls.laserTeacherCode}});
-    assert.equal(login.status(), 200);
-    const jobs = async () => {
-      const response = await teacher.request.get(fixture.urls.laserTeacher + '/api/laser/jobs');
-      assert.equal(response.status(), 200);
-      return (await response.json()).jobs;
+    teacher = await browser.newContext({extraHTTPHeaders: {Authorization:'Bearer ' + fixture.urls.panelKey}});
+    const jobs = async (status = 'open') => {
+      const result = [];
+      let cursor;
+      do {
+        const response = await teacher.request.get(fixture.urls.laserPanel, {params:cursor ? {status, cursor} : {status}});
+        assert.equal(response.status(), 200);
+        const data = await response.json();
+        result.push(...data.jobs);
+        cursor = data.nextCursor;
+        assert.ok(result.length < 200, 'the summary cursor must advance');
+      } while (cursor);
+      return result;
     };
-    await page.goto(fixture.urls.design + '/laser.html', {waitUntil: 'domcontentloaded'});
+    const complete = async job => {
+      const done = await teacher.request.post(fixture.urls.laserPanel + `/${job.id}/status`,
+        {data:{actor:'teacher:' + 'a'.repeat(32), params:{status:'done', expected:job.status, confirmed:true}}});
+      assert.equal(done.status(), 200, await done.text());
+    };
+    await page.goto(fixture.urls.laser, {waitUntil:'domcontentloaded'});
+    await page.locator('#project-classroom').fill('3.A');
+    await page.locator('#project-student').fill('Åse');
+    await page.locator('#project-title').fill('Første tegning');
+    await page.locator('#project-start-confirm').click();
+    await page.locator('#newProjectButton').click();
+    await page.locator('#confirmNewProjectButton').click();
     await page.locator('#designCanvas').waitFor();
     await page.waitForFunction(() => window.ElevhubProjectAdapter);
     await page.locator('[data-add-type="rect"]').click();
     await page.locator('#projectName').fill('Første tegning');
     await page.locator('#projectName').press('Tab');
     await page.locator('#reviewButton').click();
-    await page.locator('#reviewStudentName').fill('Åse');
-    await page.locator('#reviewClass').fill('3.A');
+    assert.equal(await page.locator('#reviewStudentName').inputValue(), 'Åse');
+    assert.equal(await page.locator('#reviewClass').inputValue(), '3.A');
     const drawing = await page.evaluate(() => window.ElevhubProjectAdapter.signature());
     const submissions = [];
-    let drop = true;
+    let drop = true, droppedId;
     await page.route('**/api/laser/submit', async route => {
       submissions.push(route.request().postDataJSON());
       if (drop) {
         drop = false;
         const accepted = await route.fetch();
         assert.equal(accepted.status(), 200);
+        droppedId = (await accepted.json()).id;
         await route.abort('failed');
       } else await route.continue();
     });
@@ -67,7 +84,8 @@ const {chromium} = loadPlaywright();
     assert.equal(await page.evaluate(() => window.ElevhubProjectAdapter.signature()), drawing);
     await page.locator('#submitTestButton').click();
     await page.locator('#reviewSuccess:not([hidden])').waitFor();
-    assert.equal(submissions[0].requestId, submissions[1].requestId);
+    assert.deepEqual(submissions[0], submissions[1]);
+    assert.match(await page.locator('#successHeading').innerText(),/allerede afleveret/);
     assert.equal((await jobs()).length, 1);
     report.flows.push('Lost accepted response retains the draft and retries the same request without duplicate jobs');
 
@@ -97,13 +115,12 @@ const {chromium} = loadPlaywright();
     assert.equal((await jobs()).length, pupilLimit);
     report.flows.push('Full pupil quota gives actionable Danish feedback and keeps the unsent drawing');
 
-    const done = await teacher.request.post(fixture.urls.laserTeacher + `/api/laser/jobs/${first.id}/status`,
-      {data: {status: 'done'}});
-    assert.equal(done.status(), 200, await done.text());
+    await complete(first);
     const heldRequest = submissions.at(-1).requestId;
     await page.locator('#submitTestButton').click();
     await page.locator('#reviewSuccess:not([hidden])').waitFor();
     assert.equal(submissions.at(-1).requestId, heldRequest);
+    assert.equal(await page.locator('#reviewSuccessText').innerText(), 'Din tegning ligger nu i lærerens laserkø.');
     const finished = await jobs();
     assert.equal(finished.filter(item => item.status !== 'done').length, pupilLimit);
     assert.equal(finished.filter(item => item.project === 'Tegningen efter fuld kø').length, 1);
@@ -113,6 +130,27 @@ const {chromium} = loadPlaywright();
       {data: {...payload, elevnavn: 'Bo', projekt: 'Bos tegning', requestId: randomUUID()}});
     assert.equal(other.status(), 200);
     report.flows.push('Another pupil can submit while the first pupil has a full quota');
+
+    await page.locator('#finishReviewButton').click();
+    await page.locator('#reviewButton').click();
+    await page.locator('#reviewStudentName').fill('Bo');
+    drop = true;
+    await page.locator('#submitTestButton').click();
+    await textIncludes('#reviewError', 'Der kom ikke svar fra afleveringen');
+    const accepted = await jobs('all');
+    const last = accepted.find(job => job.id === droppedId);
+    assert.ok(last);
+    await complete(last);
+    await page.locator('#submitTestButton').click();
+    await page.locator('#reviewSuccess:not([hidden])').waitFor();
+    assert.deepEqual(submissions.at(-1), submissions.at(-2));
+    const retried = await jobs('all');
+    assert.equal(retried.length, accepted.length);
+    assert.equal(retried.find(job => job.id === last.id).status, 'done');
+    assert.equal(await page.locator('#reviewSuccessText').innerText(), 'Din tegning er modtaget. Der er ikke sendt en ekstra kopi.');
+    assert.ok((await page.locator('#reviewReceipt').innerText()).includes(last.id.slice(0, 8).toUpperCase()));
+    if (process.env.ELEVHUB_LASER_SUBMISSION_OUTPUT) await page.screenshot({path:path.join(output, 'laser-kvittering.png')});
+    report.flows.push('Retry after teacher completion confirms the original receipt without claiming the drawing is still queued');
     assert.deepEqual(report.errors, []);
     report.status = 'passed';
     console.log(`PASS laser submission browser: ${report.flows.length} real flow groups`);

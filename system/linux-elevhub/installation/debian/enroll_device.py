@@ -69,6 +69,10 @@ def apply_profile(root=Path("/"),*,trust_runner=None):
     # Root identity is committed last; firstboot can finish activation offline
     # after a crash without consuming another enrollment ticket.
     if trust_runner is not None:trust_school_ca(root,ca,trust_runner)
+    # validate_profile checked both the IPv4 source address and key format.
+    # Keep the trust anchor root-owned, outside all pupil and admin home dirs.
+    key = f'from="{settings["server"]}" {public.strip()}\n'
+    atomic(root/"etc/ssh/makervaerkstedet-admin.pub", key.encode(), 0o644)
     atomic(target,json_bytes(identity),0o600)
     result=activate(root)
     return {"enrolled":True,"updater_configured":result["paired"]}

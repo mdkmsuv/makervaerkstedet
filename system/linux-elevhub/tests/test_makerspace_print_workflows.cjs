@@ -45,6 +45,7 @@ function setup(responses) {
     crypto: {randomUUID: (() => { let n = 0; return () => '00000000-0000-4000-8000-' + String(++n).padStart(12, '0'); })()}, console};
   const source = fs.readFileSync(path.join(__dirname, '..', 'server', 'elevhub', 'web', 'makerspace-print-workflows.js'), 'utf8');
   vm.runInNewContext(source, context);
+  events.pagehide = window.MakerspacePrintWorkflows.mount(root).stop;
   return {nodes, events, requests, async settle() { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); }};
 }
 

@@ -31,7 +31,11 @@ window.ElevhubProjectAdapter = {
   prepareSave:options => { fixture.preparations.push(options); return fixture.wait('prepareSave'); },
   prepareFinish:() => fixture.wait('prepareFinish'),
   reset:async () => { fixture.data = 'empty'; fixture.name = ''; await fixture.wait('reset'); },
-  import:async (blob, name) => { fixture.data = await blob.text(); fixture.name = name; await fixture.wait('import'); }
+  validateImport:async blob => { if (await blob.text() === 'broken') throw Error('Kan ikke læse kopien.'); },
+  import:async (blob, name) => {
+    fixture.data = await blob.text(); fixture.name = name; await fixture.wait('import');
+    if (fixture.data === 'partial') throw Error('Importen stoppede.');
+  }
 };
 </script><script src="/project-session.js"></script>`;
 
@@ -277,6 +281,110 @@ window.ElevhubProjectAdapter = {
     await page.evaluate(() => { ElevhubProjectSession.begin(); });
     await name('New pupil', 'Fresh project');
     assert.deepEqual(await state(), {ready:true, stored:false, historical:false});
+    // The start form and picker stay in the same project until an actual selection.
+    await page.goto(base + '/editor');
+    const start = page.locator('#project-start-confirm');
+    const fields = ['classroom', 'student', 'title'].map(id => page.locator('#project-' + id));
+    const draft = ['6.B', 'Syntetisk', 'Mit første skilt'];
+    for (let index = 0; index < fields.length; index++) await fields[index].fill(draft[index]);
+    await page.locator('#project-start-open').click();
+    await page.locator('#project-library-close').click();
+    await start.waitFor();
+    assert.deepEqual(await Promise.all(fields.map(field => field.inputValue())), draft,
+      'returning from the picker keeps the unfinished form in this dialog only');
+    await fields[0].fill('    ');
+    await start.click();
+    assert.equal(await fields[0].getAttribute('aria-invalid'), 'true');
+    assert(await fields[0].evaluate(el => document.activeElement === el));
+    await fields[0].fill('K'.repeat(40)); await fields[1].fill('N'.repeat(60));
+    await start.click();
+    assert.match(await page.locator('#elevhub-project-dialog [role=alert]').textContent(), /kort|tegn/);
+    await name('Elev B', 'Projekt B');
+
+    // A copy with an unconfirmed save must not rename the source project.
+    await page.locator('#elevhub-project-copy').click();
+    await fields[2].fill('Min kopi');
+    failNext = true;
+    await page.locator('#project-save-confirm').click();
+    await page.locator('#elevhub-project-dialog [role=alert]').filter({hasText:'Synthetic'}).waitFor({timeout:3000});
+    await page.locator('#project-save-cancel').click();
+    assert.equal(await page.evaluate(() => fixture.name), 'Projekt B');
+    assert.equal(await page.evaluate(() => ElevhubProjectSession.naming().title), 'Projekt B');
+    assert.equal(await page.evaluate(() => ElevhubProjectSession.dirty()), false);
+
+    // Keep a failed save visible in the finish dialog. Escape preserves the drawing.
+    await page.evaluate(() => { fixture.data = 'unsaved drawing'; window.userFinish = ElevhubProjectSession.finish(); });
+    failNext = true;
+    await page.locator('#project-finish-save').click();
+    const failure = page.locator('#elevhub-project-dialog [role=alert]');
+    await failure.filter({hasText:'Synthetic'}).waitFor({timeout:3000});
+    assert.equal(await page.evaluate(() => fixture.data), 'unsaved drawing');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => userFinish), false);
+    assert.equal(await page.evaluate(() => ElevhubProjectSession.dirty()), true);
+    assert.equal(await page.evaluate(() => ElevhubProjectSession.save()), true);
+
+    // A slow file never wins after Escape, or after a second, quicker choice.
+    const choose = id => page.frameLocator('#elevhub-project-dialog iframe').locator('body').evaluate((_, id) => {
+      parent.postMessage({type:'elevhub-open-project', id}, location.origin);
+    }, id);
+    let release, arrived;
+    const delayed = new Promise(resolve => { release = resolve; });
+    const requested = new Promise(resolve => { arrived = resolve; });
+    let oldCount = 0;
+    const finished = [];
+    page.on('requestfailed', request => {
+      if (request.url().includes('open-info?id=bb')) finished.push(request.url());
+    });
+    await page.route('**/open-info?**', async route => {
+      const id = new URL(route.request().url()).searchParams.get('id');
+      if (id.startsWith('b')) { oldCount++; arrived(); await delayed; }
+      await route.fulfill({json:{program:'scratch',project:{id, name:id[0], folder:'5A · Syntetisk', filename:'test.sb3', revision:1}}}).catch(() => {});
+    });
+    let outcome = 'ok';
+    await page.route('**/file?**', route => route.fulfill({body:outcome}));
+    const open = async () => {
+      await page.locator('#elevhub-project-open').click();
+      await page.locator('#project-library-close').waitFor();
+    };
+    await open(); await choose('b'.repeat(32)); await requested;
+    await page.locator('#project-library-close').press('Escape');
+    assert(await page.locator('#elevhub-project-dialog').isHidden());
+    await open();
+    const second = page.waitForRequest(req => req.url().includes('open-info?id=bb'));
+    await choose('b'.repeat(32)); await second;
+    await choose('c'.repeat(32));
+    await page.waitForFunction(() => fixture.name === 'c', null, {timeout:3000});
+    release();
+    // Wait for the browser to acknowledge both aborts, without a timing guess.
+    await assert.doesNotReject(async () => {
+      const end = Date.now() + 3000;
+      while (finished.length < 2 && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(finished.length, 2);
+    });
+    assert.equal(oldCount, 2);
+    assert.equal(await page.evaluate(() => fixture.name), 'c');
+    assert.equal(await page.evaluate(() => ElevhubProjectSession.naming().title), 'c');
+    // Even an import failing after mutation restores the original unsaved data.
+    await page.evaluate(() => { fixture.data = 'keep this drawing'; });
+    outcome = 'partial';
+    await open(); await choose('d'.repeat(32));
+    await page.locator('#project-finish-discard').click({timeout:3000});
+    await page.locator('[role=status]').filter({hasText:'Importen stoppede'}).waitFor({timeout:3000});
+    assert.deepEqual(await page.evaluate(async () => [fixture.data, fixture.name, await ElevhubProjectSession.dirty()]),
+      ['keep this drawing', 'c', true]);
+    await page.evaluate(() => { fixture.data = 'broken'; return fixture.backup(); });
+    await page.reload(); await name('Åbn', 'Projekt E');
+    outcome = 'ok';
+    await open(); await choose('f'.repeat(32));
+    await page.waitForFunction(() => fixture.name === 'f', null, {timeout:3000});
+    assert.ok(await recoveryRecord(), 'A clean selection must leave the interrupted session available.');
+    await page.evaluate(() => { fixture.data = 'working'; });
+    await page.locator('#elevhub-project-recover').click({timeout:3000});
+    await page.locator('[role=status]').filter({hasText:'Kan ikke læse kopien'}).waitFor({timeout:3000});
+    assert.equal(await page.locator('#project-finish-discard').count(),0);
+    assert.deepEqual(await page.evaluate(() => [fixture.name, fixture.data]), ['f', 'working']);
+    console.log('PASS project form, failed copy and finish, stale replies, rollback and damaged recovery');
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     console.log('PASS safe background saves, stale pupil work, historical autosave barrier, historical/legacy browser recovery and acknowledged manual restore/copy');

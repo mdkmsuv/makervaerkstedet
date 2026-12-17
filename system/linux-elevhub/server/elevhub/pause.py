@@ -25,6 +25,9 @@ from typing import Any, Callable
 MAKS_PAUSE_SEKUNDER = 2 * 60 * 60
 MAKS_BESKED = 280
 MAKS_KVITTERINGER = 512
+# The toolbar reports every three seconds. A computer heartbeat alone is
+# not evidence that the pause overlay is still on screen.
+KVITTERING_SEKUNDER = 12
 
 
 def _tal(value: Any) -> bool:
@@ -178,6 +181,11 @@ class PauseStore:
                 self._acks.popitem(last=False)
             return True
 
+    def toolbar_started(self, computer: str) -> None:
+        """A new toolbar has not shown the old session's pause yet."""
+        with self._lock:
+            self._acks.pop(computer, None)
+
     def acknowledgement(self, computer: str) -> dict[str, Any] | None:
         with self._lock:
             value = self._acks.get(computer)
@@ -197,5 +205,10 @@ class PauseStore:
 
     def for_teacher(self, now: float | None = None) -> dict[str, Any]:
         with self._lock:
-            return {'pause': self._snapshot_locked(now), 'acks': self.acknowledgements()}
+            now = self.clock() if now is None else now
+            state = self._snapshot_locked(now)
+            fresh = {name: dict(ack) for name, ack in self._acks.items()
+                     if ack['version'] == state['version']
+                     and 0 <= now - ack['at'] <= KVITTERING_SEKUNDER}
+            return {'pause': state, 'acks': fresh}
 

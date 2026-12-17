@@ -1,5 +1,6 @@
 """Signed app choices, observed inventory and durable per-device actions."""
 from __future__ import annotations
+from functools import cache
 import hashlib
 import importlib.util
 import json
@@ -141,10 +142,29 @@ class AppAdmin:
             if value is not None:
                 for entry in value['apps']:
                     app=entry['descriptor'];metadata[app['id']]={'descriptor':app,'catalog_sha256':value['_manifest_sha256'],'retired':False}
+            jobs=[dict(row) for row in db.execute('SELECT * FROM apps_jobs ORDER BY revision DESC,job_id')]
+            queued={(job['device'],job['app_id']) for job in jobs if job['state']=='queued'}
+            migrating={row[0] for row in db.execute('SELECT device FROM migrations WHERE completed=0')}
+
+            # Share the catalog checks across devices reporting the same versions.
+            # Only the current catalog is in metadata at this point.
+            @cache
+            def newer_and_compatible(app_id,version,core):
+                app=metadata[app_id]['descriptor']
+                return (version!=app['version'] and self.contract.compare_versions(app['version'],version)>0
+                        and self.contract.compatibility(app,core_version=core)['compatible'])
+
             for device in self._devices(db):
                 report,seen=self._report(db,device)
+                capable=self._capable(db,device,report)
+                updates=[]
+                if capable and device not in migrating and metadata and not errors:
+                    updates=[item['id'] for item in report['installed']
+                             if item['state']=='installed' and item['id'] in metadata
+                             and (device,item['id']) not in queued
+                             and newer_and_compatible(item['id'],item['version'],report['core_version'])]
                 devices.append({'device':device,'role':'student','platform':'debian-amd64','last_seen':seen,
-                    'capable':self._capable(db,device,report),'core_version':report['core_version'] if report else None,
+                    'capable':capable,'update_ids':updates,'core_version':report['core_version'] if report else None,
                     'installed':report['installed'] if report else [],'issues':report['issues'] if report else [],
                     'inventory_known':report is not None})
             # Retired apps remain visible and removable from an accepted historical catalog.
@@ -158,7 +178,7 @@ class AppAdmin:
             if self.catalog_observer is not None:
                 self.catalog_observer([item['descriptor'] for item in metadata.values()])
             return {'schema':1,'revision':self._revision(db),'catalog':list(metadata.values()),'catalog_errors':errors,
-                'devices':devices,'jobs':[dict(row) for row in db.execute('SELECT * FROM apps_jobs ORDER BY revision DESC,job_id')],
+                'devices':devices,'jobs':jobs,
                 'defaults':json.loads(db.execute('SELECT defaults FROM apps_meta WHERE id=1').fetchone()[0]),
                 'catalog_sha256':value['_manifest_sha256'] if value else None}
 

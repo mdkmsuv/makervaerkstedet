@@ -39,6 +39,20 @@ class PauseStoreTest(unittest.TestCase):
         self.assertFalse(self.store.acknowledge('vaerksted-01', state['version'], True))
         self.assertTrue(self.store.acknowledge('vaerksted-01', resumed['version'], False))
 
+    def test_teacher_counts_only_the_current_session_and_recent_acknowledgements(self):
+        state = self.store.set(True)
+        self.store.acknowledge('pc', state['version'], True)
+        self.assertTrue(self.store.for_teacher()['acks']['pc']['shown'])
+        self.store.toolbar_started('pc')
+        self.assertNotIn('pc', self.store.for_teacher()['acks'])
+        self.store.acknowledge('pc', state['version'], True)
+        self.clock.value += 13
+        self.assertNotIn('pc', self.store.for_teacher()['acks'])
+        self.store.acknowledge('pc', state['version'], False)
+        self.assertFalse(self.store.for_teacher()['acks']['pc']['shown'])
+        self.store.set(True)
+        self.assertNotIn('pc', self.store.for_teacher()['acks'])
+
     def test_expiry_increments_version_and_clears_pause(self):
         state = self.store.set(True, expires_in=10)
         self.clock.value = 1010

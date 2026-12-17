@@ -63,6 +63,48 @@ class AppAdminTests(Fixture,unittest.TestCase):
         self.assertEqual(response['desired'],[])
         self.assertFalse(self.admin.overview()['devices'][0]['capable'])
 
+    def test_update_ids_require_observed_installation_and_newer_debian_version(self):
+        def updates():
+            return self.admin.overview()['devices'][0]['update_ids']
+        self.assertEqual(updates(),[])
+        self.poll(self.inventory(version='0.9.0'))
+        self.assertEqual(updates(),[])  # No matching updater/core report yet.
+        self.legacy_report()
+        self.assertEqual(updates(),['noter'])
+        for state,version in [('installed','1.0.0'),('installed','1.0.0-0'),('installed','1.0.1'),
+                              ('incomplete','0.9.0'),('absent',None)]:
+            with self.subTest(state=state,version=version):
+                self.poll(self.inventory(state=state,version=version))
+                self.assertEqual(updates(),[])
+        self.poll(self.inventory(version='1.0.0~rc1'))
+        self.assertEqual(updates(),['noter'])
+        self.admin.order(self.body('update'))
+        self.assertEqual(updates(),[])
+
+    def test_update_ids_exclude_migrating_devices_and_retired_apps(self):
+        self.legacy_report()
+        self.poll(self.inventory(version='0.9.0'))
+        with self.service.transaction() as db:
+            db.execute("INSERT INTO migrations(device,core_hash,revision,identity,catalog_hash,core_version,apps) "
+                       "VALUES('pc1','core',1,'test','catalog','2.1.0','[]')")
+        self.assertEqual(self.admin.overview()['devices'][0]['update_ids'],[])
+        with self.service.transaction() as db:
+            db.execute("UPDATE migrations SET completed=1 WHERE device='pc1'")
+        self.assertEqual(self.admin.overview()['devices'][0]['update_ids'],['noter'])
+        self.publish(descriptor('quiz',8802,project=False),sequence=2)
+        snapshot=self.admin.overview()
+        self.assertTrue(any(entry['retired'] and entry['descriptor']['id']=='noter' for entry in snapshot['catalog']))
+        self.assertEqual(snapshot['devices'][0]['update_ids'],[])
+
+    def test_update_ids_exclude_incompatible_core(self):
+        self.publish({**descriptor(),'min_core':'9.0.0'},sequence=2)
+        self.legacy_report()
+        self.poll(self.inventory(version='0.9.0'))
+        snapshot=self.admin.overview()
+        self.assertFalse(snapshot['catalog_errors'])
+        self.assertTrue(snapshot['devices'][0]['capable'])
+        self.assertEqual(snapshot['devices'][0]['update_ids'],[])
+
     def test_install_order_is_idempotent_and_success_requires_actual_inventory(self):
         self.legacy_report();self.poll();body=self.body()
         receipt=self.admin.order(body);self.assertEqual(self.admin.order(copy.deepcopy(body)),receipt)

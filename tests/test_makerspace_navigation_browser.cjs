@@ -1,113 +1,135 @@
 'use strict';
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
-const {chromium} = require('playwright');
 const {AxeBuilder} = require('@axe-core/playwright');
+const teacherBrowser = require('./teacher_browser.cjs');
 
-const origin = 'http://127.0.0.1:18881';
-const web = path.resolve(__dirname, '../system/linux-elevhub/server/elevhub/web');
-const state = {
-  machines: [{id: 'station-1', name: 'Sybord', location: 'Lokale 1', version: 1}], workflows: [{id: 'manual-1', name: 'Klargøring', kind: 'manual'}], jobs: [],
-  observed_machines: [], templates: {},
-  printer_administration: {
-    status: 'ok', queue: {id: 'print', paused: false, version: 1}, models: [], bed_types: [],
-    printers: [], workflow_jobs: [],
-  },
-  laser_administration: {status: 'ok', stations: [], jobs: []},
-};
-
-async function main() {
-  const browser = await chromium.launch({channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined)});
-  try {
-    const context = await browser.newContext({viewport: {width: 1280, height: 900}});
-    const page = await context.newPage();
-    const out = process.env.MKV_BROWSER_REPORT;
-    if (out) fs.mkdirSync(out, {recursive: true});
-    await page.clock.install();
-    const writes = [], errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/*', route => {
-      const {pathname} = new URL(route.request().url());
-      if (route.request().method() !== 'GET') {
-        writes.push(pathname);
-        return route.abort();
-      }
-      if (pathname === '/api/makerspace/state') return route.fulfill({json: state});
-      const file = pathname === '/makerspace' ? 'makerspace.html' : pathname.slice(1);
-      if (/^makerspace(?:-[a-z-]+)?\.(?:html|css|js)$/.test(file)) return route.fulfill({path: path.join(web, file)});
-      return route.fulfill({status: 404});
-    });
-    await page.goto(origin + '/makerspace');
-    const nav = page.getByRole('navigation', {name: 'Maskiner og opgaver'});
-
-    await nav.getByRole('link', {name: 'Print', exact: true}).waitFor({timeout: 5000});
-    assert.equal(await page.locator('#print-workflows-title').isVisible(), true);
-    await page.getByText('Printkøen er åben.', {exact: false}).waitFor();
-    if (out) await page.screenshot({path: path.join(out, 'maskiner-print-desktop.png'), fullPage: true});
-    assert.equal(await page.locator('#printer-form').isHidden(), true);
-    assert.equal(await page.locator('#print-workflow-bindings').isHidden(), true);
-    const printSettings = page.getByText('Vælg arbejdsgang for en printer', {exact: true});
-    await printSettings.press('Enter');
-    assert.equal(await page.locator('#print-workflow-bindings').isVisible(), true);
-    await nav.getByRole('link', {name: 'Laser', exact: true}).press('Enter');
-    await page.waitForFunction(() => document.activeElement?.id === 'lasers-title');
-    assert.equal(await page.locator('#laser-form').isHidden(), true);
-    await page.getByText('Administrér laserstationer', {exact: true}).press('Enter');
-    assert.equal(await page.locator('#laser-form').isVisible(), true);
-    await nav.getByRole('link', {name: 'Opsætning', exact: true}).press('Enter');
-    await page.waitForFunction(() => document.activeElement?.id === 'setup-heading');
-    assert.equal(await page.locator('#printer-form').isHidden(), true);
-    assert.equal(await page.locator('#machine-form').isHidden(), true);
-    assert.equal(await page.locator('#workflow-form').isHidden(), true);
-    if (out) await page.screenshot({path: path.join(out, 'maskinopsaetning-desktop.png'), fullPage: true});
-    const edit = page.getByRole('region',{name:'Manuelle stationer'}).getByRole('button',{name:'Redigér',exact:true});
-    await edit.press('Enter');
-    await page.waitForFunction(() => document.activeElement?.id === 'machine-name');
-    assert.equal(await page.locator('#machine-name').inputValue(), 'Sybord');
-    await page.locator('#machine-cancel').press('Enter');
-    assert.equal(await edit.evaluate(button => document.activeElement === button), true);
-    const addPrinter = page.getByRole('button', {name: 'Tilføj printer', exact: true});
-    await addPrinter.press('Enter');
-    await page.waitForFunction(() => document.activeElement?.id === 'printer-name');
-    await page.locator('#printer-cancel').press('Enter');
-    assert.equal(await addPrinter.evaluate(button => document.activeElement === button), true);
-    await page.getByRole('button', {name: 'Ny arbejdsgang', exact: true}).press('Enter');
-    await page.waitForFunction(() => document.activeElement?.id === 'workflow-name');
-    await page.locator('#workflow-cancel').press('Enter');
-    await page.getByRole('button', {name: 'Ny station', exact: true}).press('Enter');
-    await page.waitForFunction(() => document.activeElement?.id === 'machine-name');
-    await page.locator('#machine-name').fill('Ugemt navn');
-    await page.locator('#machine-workflow').selectOption('manual-1');
-    await nav.getByRole('link', {name: 'Manuelle opgaver', exact: true}).press('Enter');
-    await page.waitForFunction(() => document.activeElement?.id === 'jobs-title');
-    state.jobs.push({title: 'Ny manuel prøveopgave', status: 'active'});
-    state.workflows=[];
-    await page.clock.fastForward(16000);
-    await page.getByRole('heading', {name: 'Ny manuel prøveopgave'}).waitFor({timeout: 5000});
-    await page.goBack();
-    await page.waitForFunction(() => document.activeElement?.id === 'setup-heading');
-    assert.equal(await page.locator('#machine-name').inputValue(), 'Ugemt navn');
-    assert.equal(await page.locator('#machine-workflow').inputValue(), 'manual-1');
-    await page.goto(origin + '/makerspace#printers-title');
-    assert.equal(await page.locator('#printers-title').isVisible(), true);
-    await page.setViewportSize({width: 320, height: 844});
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
-    await nav.getByRole('link', {name: 'Print', exact: true}).click();
-    await page.getByText('Printkøen er åben.', {exact: false}).waitFor();
-    await printSettings.press('Enter');
-    if (out) await page.screenshot({path: path.join(out, 'maskiner-print-mobil.png'), fullPage: true});
-    const findings = await new AxeBuilder({page}).include('#machine-nav').include('#printopgaver').analyze();
-    assert.deepEqual(findings.violations.map(item => item.id), []);
-    assert.deepEqual(writes, []);
-    assert.deepEqual(errors, []);
-    console.log('PASS machine task navigation, keyboard, Back, draft, deep link, mobile, axe');
-  } finally {
-    await browser.close();
-  }
-}
-
-main().catch(error => {
-  console.error(error);
-  process.exitCode = 1;
+// The only writes go to a disposable database. There are no hardware clients.
+teacherBrowser(async ({info,context,page,out})=>{
+  const errors = [], writes = [], issues = [];
+  page.setDefaultTimeout(7500);
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.protocol.startsWith('http') && url.origin !== info.url) errors.push('External request');
+    if (request.method() === 'POST') writes.push(url.pathname);
+  });
+  const button = name => page.getByRole('button', {name,exact:true});
+  const tab = (section,name) => page.getByRole('navigation',{name:section,exact:true}).getByRole('link',{name,exact:true});
+  const enter = locator => locator.press('Enter');
+  const focus = id => page.waitForFunction(value=>document.activeElement?.id===value,id);
+  const check = async label=>{
+    await page.evaluate(()=>document.fonts.ready);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth), 'Width '+label);
+    if(out)await page.screenshot({path:path.join(out,label+'.png')});
+    const result = await new AxeBuilder({page}).include('.view:not([hidden])').analyze();
+    for(const v of result.violations)issues.push([label,v.id,v.nodes.map(n=>n.target)]);
+    console.log('PASS '+label);
+  };
+  const nav = page.locator('#nav');
+  const section = name => enter(nav.getByRole('link',{name,exact:true}));
+  const tasks = name => enter(tab('Stationer og arbejdsgange',name));
+  const login = async ()=>{
+    await page.locator('#password').fill(info.code);
+    await enter(page.locator('#login-submit'));
+  };
+  await page.goto(info.url+'/makerspace#printers-title');
+  await login();
+  await button('Tilføj printer').waitFor();
+  assert.equal(new URL(page.url()).pathname,'/');
+  await enter(button('Tilføj printer'));
+  await focus('printer-name');
+  await check('ny-printer-1366');
+  await enter(page.locator('#printer-cancel'));
+  await focus('printer-add');
+  await enter(tab('Printeropgaver','Printopgaver'));
+  const settings = page.getByText('Vælg arbejdsgang for en printer',{exact:true});
+  assert.equal(await page.locator('#print-workflow-bindings').isVisible(),false);
+  await enter(settings);
+  assert.equal(await page.locator('#print-workflow-bindings').isVisible(),true);
+  await section('Laser');
+  await enter(tab('Laseropgaver','Laserstationer'));
+  await button('Ny laserstation').waitFor();
+  assert.equal(await page.locator('#laser-jobs').count(),0);
+  assert.equal(await page.locator('#laser-form').isHidden(),true);
+  await enter(button('Ny laserstation'));
+  await focus('laser-id');
+  await page.locator('#laser-name').fill('Station i lokale 1');
+  await check('laserstationer-1366');
+  await section('Opdateringer og indstillinger');
+  await enter(page.locator('a[href="#arbejdsgange"]:visible'));
+  await page.locator('#task-status').getByText(/Opdateret kl/).waitFor();
+  await enter(button('Ny arbejdsgang'));
+  await focus('workflow-name');
+  await page.locator('#workflow-name').fill('Klargøring');
+  await check('ny-arbejdsgang-1366');
+  const steps=page.locator('#workflow-steps .step-row');
+  const stepCount=await steps.count();
+  const kind=page.locator('#workflow-kind');
+  await enter(button('Tilføj trin'));
+  const stepName=steps.last().locator('input');
+  assert.ok(await stepName.evaluate(node=>document.activeElement===node));
+  await stepName.fill('Sæt navn på');
+  await enter(steps.last().getByRole('button',{name:'Flyt trinnet op'}));
+  const moved=steps.nth(stepCount-1);
+  assert.ok(await moved.getByRole('button',{name:'Flyt trinnet op'}).evaluate(node=>document.activeElement===node));
+  await kind.selectOption('3d_print');
+  await kind.selectOption('manual');
+  assert.equal(await moved.locator('input').inputValue(),'Sæt navn på');
+  await enter(moved.getByRole('button',{name:'Fjern trinnet'}));
+  assert.equal(await steps.count(),stepCount);
+  assert.ok(await stepName.evaluate(node=>document.activeElement===node));
+  await tasks('Manuelle stationer');
+  await focus('machines-title');
+  assert.equal(await page.locator('#workflow-form').isHidden(),true);
+  await enter(button('Ny station'));
+  await focus('machine-name');
+  await enter(page.locator('#machine-cancel'));
+  await focus('machine-reset');
+  await tasks('Manuelle opgaver');
+  await page.locator('#job-empty').waitFor();
+  assert.equal(await page.locator('#job-form').isHidden(),true);
+  await tasks('Arbejdsgange');
+  assert.equal(await page.locator('#workflow-name').inputValue(),'Klargøring');
+  await enter(button('Kontrollér trin'));
+  await page.waitForFunction(()=>document.querySelector('#workflow-validation').textContent.length>0);
+  await enter(button('Gem arbejdsgang'));
+  await page.locator('#workflows').getByText('Klargøring',{exact:true}).waitFor();
+  await enter(button('Aktivér'));
+  await page.locator('#workflows').getByText(/Aktiv revision 1/).waitFor();
+  assert.equal(await page.locator('#workflows [data-action="workflow-rollback"], #workflows [data-action="workflow-publish"]').count(),0);
+  await tasks('Manuelle stationer');
+  await enter(button('Ny station'));
+  await page.locator('#machine-name').fill('Sybord');
+  await page.locator('#machine-location').fill('Lokale 1');
+  await page.locator('#machine-workflow').selectOption({label:'Klargøring'});
+  await page.locator('#machine-enabled').check();
+  await enter(button('Gem station'));
+  const edit = page.locator('#machines').getByRole('button',{name:'Redigér',exact:true});
+  await enter(edit);
+  await focus('machine-name');
+  assert.equal(await page.locator('#machine-name').inputValue(),'Sybord');
+  await enter(page.locator('#machine-cancel'));
+  assert.ok(await edit.evaluate(node=>document.activeElement===node));
+  await tasks('Manuelle opgaver');
+  await page.locator('#job-title').fill('Stofpose');
+  await page.locator('#job-machine').selectOption({label:'Sybord'});
+  await enter(button('Start opgave'));
+  await page.locator('#jobs').getByText('Stofpose',{exact:true}).waitFor();
+  await check('opgaver-1366');
+  await page.setViewportSize({width:1920,height:1080});
+  await page.emulateMedia({colorScheme:'dark'});
+  await tasks('Arbejdsgange');
+  await check('arbejdsgange-1920-moerk');
+  await section('Laser');
+  await enter(tab('Laseropgaver','Laserstationer'));
+  assert.equal(await page.locator('#laser-name').inputValue(),'Station i lokale 1');
+  assert.equal(context.pages().length,1);
+  await enter(button('Log ud'));
+  await page.locator('#password').waitFor();
+  assert.equal(await page.locator('#machine-name, #laser-name, #workflow-name, #printer-name').count(),0);
+  assert.equal(writes.filter(p=>p.endsWith('/commands')).length,4);
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(issues,[]);
+  console.log('PASS one login, preserved drafts, real manual tasks, keyboard, contrast and logout');
 });

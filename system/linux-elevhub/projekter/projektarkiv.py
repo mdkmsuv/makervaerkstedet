@@ -107,6 +107,19 @@ class Projektarkiv:
         finally:
             db.close()
 
+    def classrooms(self):
+        """Suggestions for a new project come only from named class/student pairs."""
+        with self.lock, self.connect() as db:
+            visible = 'deleted_at IS NULL AND ' if self.legacy_protection else ''
+            rows = db.execute('SELECT folder FROM projects WHERE ' + visible +
+                              'archived=0 ORDER BY modified DESC LIMIT 2000').fetchall()
+        choices = set()
+        for row in rows:
+            parts = row['folder'].split(' · ')
+            if len(parts) == 2 and parts[1].strip() and 0 < len(parts[0].strip()) <= 40:
+                choices.add(parts[0].strip())
+        return sorted(choices, key=str.casefold)
+
     def list(self, query='', archived=False):
         if not isinstance(query, str) or len(query) > 120:
             raise ValueError('Søgningen er for lang.')

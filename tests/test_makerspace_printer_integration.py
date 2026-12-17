@@ -166,7 +166,7 @@ class MakerspacePrinterIntegrationTests(unittest.TestCase):
         self.assertFalse(self.app.queue.print_access(sources[1])["allowed"])
         self.assertEqual(self.app.queue.print_guard_settings()["trigger_count"], 2)
 
-    def test_printer_review_url_is_only_shared_with_the_teacher(self):
+    def test_legacy_review_url_is_not_returned_even_to_the_teacher(self):
         url = "https://print.example.test:8781/laerer"
         (self.root / "pladenet.json").write_text(json.dumps({"cidr": "192.0.2.0/24", "laererside": url}), encoding="utf-8")
         handler = Mock(command="GET", connection=object(), client_address=("127.0.0.1", 1234), headers=Message())
@@ -178,7 +178,8 @@ class MakerspacePrinterIntegrationTests(unittest.TestCase):
         handler.logget_ind.return_value = True
         handler.token.return_value = "test-teacher"
         handle(handler, "/api/makerspace/state")
-        self.assertEqual(handler.svar.call_args.args[1]["print_review_url"], url)
+        self.assertEqual(handler.svar.call_args.args[0], 200)
+        self.assertNotIn("print_review_url", handler.svar.call_args.args[1])
 
     def test_control_panel_queue_can_only_remove_a_waiting_print(self):
         printer_id, _, _ = self.setup_workflow_printer()

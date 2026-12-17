@@ -23,8 +23,27 @@
   function devices(){return (state?.devices||[]).filter(d=>selected.has(d.device));}
   function inventory(device,id){return device.installed.find(item=>item.id===id);}
   function present(device,id){const item=inventory(device,id);return item&&item.state!=='absent';}
-  function targets(app,action){return devices().filter(d=>action==='remove'?present(d,app.id):action==='install'?!present(d,app.id):inventory(d,app.id)?.state==='installed'&&inventory(d,app.id)?.version!==app.version).map(d=>d.device);}
+  function targets(app,action){
+    return devices().filter(d=>{
+      if(action==='remove')return present(d,app.id);
+      if(action==='install')return !present(d,app.id);
+      const current=inventory(d,app.id);
+      return current?.state==='installed' && (Array.isArray(d.update_ids)
+        ? d.update_ids.includes(app.id) : current.version!==app.version);
+    }).map(d=>d.device);
+  }
+  function updateNotice(){
+    const labels=new Set();
+    if(active && !stale && !pending && state?.catalog_sha256 && !state.catalog_errors.length){
+      const ids=new Set(readyDevices().flatMap(d=>Array.isArray(d.update_ids)?d.update_ids:[]));
+      for(const {descriptor:app,retired} of state.catalog){
+        if(!retired && ids.has(app.id))labels.add(app.navn+' '+app.version);
+      }
+    }
+    window.UpdateNotice?.set('apps',[...labels]);
+  }
   function sync(){
+    updateNotice();
     const locked=!active||busy||!!pending||stale;
     $('apps-retry').hidden=!pending||busy;$('apps-retry').disabled=!active||busy;
     $('apps-refresh').disabled=busy;
@@ -219,7 +238,9 @@
     confirmation={path:endpoint+'/order',body:{command_id:crypto.randomUUID(),expected_revision:state.revision,devices:names,app_id:entry.descriptor.id,action,catalog_sha256:entry.catalog_sha256}};
     $('apps-confirm-title').textContent=actions[action]+' '+entry.descriptor.navn+'?';
     $('apps-confirm-submit').textContent=commandLabel(action,names.length);
+    $('apps-confirm-detail').classList.toggle('update-warning',action==='update');
     $('apps-confirm-detail').textContent=action==='remove'?'Appen fjernes. Gemte projekter bevares.'
+      : action==='update'?'Version '+entry.descriptor.version+'. Opdateringen kan kortvarigt afbryde appen og andre lokale værksteder på de valgte computere. Bed eleverne gemme deres arbejde og lukke værkstederne først.'
       : 'Version '+entry.descriptor.version+'. Bed eleverne gemme deres arbejde først.';
     $('apps-confirm-target-block').hidden=false;
     $('apps-confirm-targets-heading').textContent=computerCount(names.length);
@@ -237,5 +258,5 @@
   $('apps-content').addEventListener('toggle',event=>{if(event.target.id==='app-order-history')showOrders=event.target.open;},true);
   $('apps-refresh').onclick=()=>void refresh(true);$('apps-retry').onclick=()=>pending&&void send(pending);
   async function poll(run){await refresh();if(active&&run===epoch)timer=setTimeout(()=>void poll(run),15000);}
-  window.AppAdmin={start(){if(active)return;active=true;epoch++;if(pending)message(missingReceipt);void poll(epoch);sync();},stop(){active=false;epoch++;clearTimeout(timer);if($('apps-confirm').open)$('apps-confirm').close();$('app-search').value='';$('app-filter').value='all';filterApps();sync();}};
+  window.AppAdmin={start(){if(active)return;active=true;epoch++;if(pending)message(missingReceipt);void poll(epoch);sync();},stop(){active=false;stale=true;epoch++;clearTimeout(timer);if($('apps-confirm').open)$('apps-confirm').close();$('app-search').value='';$('app-filter').value='all';filterApps();sync();}};
 })();

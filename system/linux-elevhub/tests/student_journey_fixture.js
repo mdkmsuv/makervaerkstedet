@@ -5,13 +5,13 @@ const fs=require('node:fs/promises');
 const exists=require('node:fs').existsSync;
 const root=path.resolve(__dirname,'../../..');
 const output=process.env.ELEVHUB_TEST_OUTPUT_DIR || path.join(root,'output/maturity-final-20261013/student');
-async function startFixture(){
+async function startFixture(args=[]){
  await fs.mkdir(output,{recursive:true});
  const python=process.env.ELEVHUB_TEST_PYTHON||process.env.PYTHON||
   [path.join(root,'.venv/Scripts/python.exe'),path.join(root,'.venv/bin/python'),'python3','python']
    .find(value=>exists(value)||!path.isAbsolute(value));
  const child=spawn(python,
-  ['-B',path.join(__dirname,'student_journey_fixture.py')],{cwd:root,stdio:['pipe','pipe','pipe'],windowsHide:true});
+  ['-B',path.join(__dirname,'student_journey_fixture.py'),...args],{cwd:root,stdio:['pipe','pipe','pipe'],windowsHide:true});
  let stderr=''; child.stderr.on('data',chunk=>stderr+=chunk);
  const urls=await new Promise((resolve,reject)=>{
   let text='';const timer=setTimeout(()=>{child.kill();reject(Error('Fixture startup timeout: '+stderr));},60000);

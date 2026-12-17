@@ -49,7 +49,7 @@ class SchoolSetupTests(unittest.TestCase):
                    '-Entry', str(SETUP / 'Open-ControlPanel.ps1'))
       result = self.powershell(harness, *arguments)
       self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-      self.assertEqual(result.stdout.strip(), 'https://127.0.0.1:18780/kontrolpanel')
+      self.assertEqual(result.stdout.strip(), 'https://127.0.0.1:18780/')
       owner['state'] = 'removed'
       path.write_text(json.dumps(owner), encoding='utf-8')
       result = self.powershell(harness, *arguments)
@@ -73,7 +73,7 @@ class SchoolSetupTests(unittest.TestCase):
                    '-Port', '18780')
       result = self.powershell(harness, *arguments)
       self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-      self.assertEqual(result.stdout.strip(), 'https://127.0.0.1:18780/kontrolpanel')
+      self.assertEqual(result.stdout.strip(), 'https://127.0.0.1:18780/')
       for invalid in ('0', '65536'):
         bad_arguments = arguments[:-1] + ('-Port', invalid)
         result = self.powershell(harness, *bad_arguments)

@@ -165,7 +165,10 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, ValueError):
                 self.reply(503, {'error': 'De lokale værksteder kunne ikke læses. Prøv igen om lidt.'})
             else:
-                self.reply(200, {'apps': apps})
+                result = {'apps': apps}
+                if self.server.colours is not None:
+                    result['colours'] = self.server.colours
+                self.reply(200, result)
         elif urlsplit(self.path).path == '/finish/status':
             request_id = parse_qs(urlsplit(self.path).query).get('id', [''])[0]
             with self.server.state_lock:
@@ -219,6 +222,7 @@ def make_server(computer, token, available, port=PORT):
         raise ValueError('Missing local UI identity')
     server = LocalServer(('127.0.0.1', port), Handler)
     server.manifest_root = Path('/usr/share/makervaerkstedet/apps')
+    server.colours = None
     server.computer, server.token, server.available = computer, token, lambda: False
     server.requests = queue.Queue(maxsize=1)
     server.results, server.pending_id, server.pending_action = {}, None, None

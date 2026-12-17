@@ -1,5 +1,5 @@
 ﻿param(
-    # Designværkstedets lærerside med laserkøen. På skolen: serverens adresse, fx https://printserver:8767
+    # Udviklingskø på denne computer eller skolens konfigurerede serveradresse.
     [string]$Server = 'http://127.0.0.1:8767',
     [switch]$NoBrowser
 )
@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $stationRoot = Split-Path -Parent $PSScriptRoot
 $stationRuntime = Join-Path $stationRoot '.runtime'
 New-Item -ItemType Directory -Force -Path $stationRuntime | Out-Null
-$stationUrl = 'http://127.0.0.1:8790/'
+$stationUrl = 'http://127.0.0.1:8790/makervaerkstedet.html'
 $stationExisting = Get-NetTCPConnection -State Listen -LocalPort 8790 -ErrorAction SilentlyContinue
 if ($stationExisting) {
     Write-Host 'Laserstationen kører allerede (port 8790). Den er ikke blevet genstartet.'
@@ -15,7 +15,7 @@ if ($stationExisting) {
     $venvPython = Join-Path $stationRoot '.venv\Scripts\python.exe'
     $stationPython = if (Test-Path -LiteralPath $venvPython) { $venvPython } else { (Get-Command python -ErrorAction Stop).Source }
     $plates = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Laserplader'
-    $stationProcess = Start-Process -FilePath $stationPython -ArgumentList @('-m', 'app.laser_station', '--server', $Server, '--plates', ('"' + $plates + '"')) -WorkingDirectory $stationRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $stationRuntime 'laserstation.log') -RedirectStandardError (Join-Path $stationRuntime 'laserstation-error.log')
+    $stationProcess = Start-Process -FilePath $stationPython -ArgumentList @('-m', 'app.laser_station', '--server', $Server, '--plates', ('"' + $plates + '"')) -WorkingDirectory (Join-Path $stationRoot 'system') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $stationRuntime 'laserstation.log') -RedirectStandardError (Join-Path $stationRuntime 'laserstation-error.log')
     $stationProcess.Id | Set-Content -LiteralPath (Join-Path $stationRuntime 'laserstation.pid')
     Write-Host 'Laserstationen starter.'
     Start-Sleep -Seconds 1

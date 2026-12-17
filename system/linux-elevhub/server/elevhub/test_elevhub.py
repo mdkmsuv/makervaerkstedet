@@ -354,6 +354,12 @@ class Integration(unittest.TestCase):
         c.close()
         return r.status, dict(r.getheaders()), data
 
+    def test_invalid_paths_are_rejected_before_app_administration_on_both_ports(self):
+        for server in ('hub', 'laerer'):
+            for method in ('GET', 'POST'):
+                with self.subTest(server=server, method=method):
+                    self.assertEqual(self.kald(server, method, '/api/admin/%2e%2e/apps')[0], 404)
+
     def test_model3d_routes_follow_workshop_switch_and_teacher_boundary(self):
         paths = ('/model3d.html', '/vendor/model3d-app.js', '/vendor/model3d-manifold.wasm')
         try:
@@ -523,7 +529,7 @@ class Integration(unittest.TestCase):
                 self.assertIn(b'<span class="public-mark brand-mark" aria-hidden="true"></span>', body)
                 self.assertNotIn(b'<img class="school-logo"', body)
                 self.assertNotIn(b'NOT-FOR-HTML', body)
-                self.assertIn(b'--brand:#28734e', self.kald('laerer', 'GET', '/laerer.css')[2])
+                self.assertIn(b'--brand:#28734e', self.kald('laerer', 'GET', '/kontrolpanel.css')[2])
                 profile.write_text('{"school_name":"Test","theme":[]}', encoding='utf-8')
                 self.assertEqual(self.kald('laerer', 'GET', '/')[2], legacy)
 
@@ -541,7 +547,7 @@ class Integration(unittest.TestCase):
                     with self.subTest(colours=colours):
                         profile.write_text(json.dumps({'school_name': 'Test', 'theme': 'green', **colours}),
                                            encoding='utf-8')
-                        self.assertIn(expected, self.kald('laerer', 'GET', '/laerer.css')[2])
+                        self.assertIn(expected, self.kald('laerer', 'GET', '/kontrolpanel.css')[2])
 
     def test_4_laererpanel(self):
         j = {'Content-Type': 'application/json'}
@@ -621,6 +627,16 @@ class Integration(unittest.TestCase):
                                         headers={'Cookie': cookie})[2])
         computer = next(c for c in overview['computere'] if c['navn'] == 'vaerksted-04')
         self.assertEqual(computer['pause_ack']['shown'], True)
+        # A fresh kiosk page is not the toolbar. Only the toolbar's
+        # first heartbeat invalidates the previous session's confirmation.
+        for source, expected in [('start', True), ('bjaelke', False)]:
+            body = json.dumps({'computer': 'vaerksted-04', 'kilde': source}).encode()
+            self.assertEqual(self.kald('hub', 'POST', '/api/status', body,
+                                       {'Content-Length': str(len(body))})[0], 200)
+            overview = json.loads(self.kald('laerer', 'GET', '/api/laerer/oversigt',
+                                            headers={'Cookie': cookie})[2])
+            computer = next(c for c in overview['computere'] if c['navn'] == 'vaerksted-04')
+            self.assertEqual(bool(computer['pause_ack']), expected)
 
         body = b'{"paused":false}'
         status, _, data = self.kald('laerer', 'POST', '/api/laerer/pause', body,

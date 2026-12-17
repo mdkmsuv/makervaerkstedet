@@ -544,7 +544,7 @@ foreach ($item in @(
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut((Join-Path $env:Public ('Desktop\' + $item.Name)))
     $shortcut.TargetPath = $item.Target
-    $shortcut.WorkingDirectory = $installedRoot
+    $shortcut.WorkingDirectory = [Environment]::SystemDirectory
     if ($item.ContainsKey('Arguments')) { $shortcut.Arguments = [string]$item.Arguments } else { $shortcut.Arguments = '' }
     $shortcut.Save()
 }

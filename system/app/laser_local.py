@@ -1,7 +1,8 @@
 """Lokal gateway for installerede apps på elevens egen maskine (kun loopback).
 
-Appens sider serveres fra dens installerede pakke. Kun de faste SDK-ruter når
-skolens server: laseraflevering, printaflevering og SVG-biblioteket. Serveren
+Appens sider serveres fra dens installerede pakke. Kun faste ruter når
+skolens server: laseraflevering, printaflevering, SVG-biblioteket og lærerens
+valg for Tegn og print. Serveren
 validerer stadig med clean_svg, dedublerer på requestId og kan lukke værkstedet
 (423). Kan serveren ikke nås, lægges en gyldig aflevering i en lokal udbakke og
 sendes senere med samme requestId, så eleven kan aflevere uden forbindelse.
@@ -36,6 +37,8 @@ OUTBOX_KEEP_REJECTED = 200
 REQUEST_ID = re.compile(r'[a-zA-Z0-9-]{16,80}')
 FORWARD_TIMEOUT = 10  # skal blive under laser.js' egen timeout på 15 s
 JOB_ID = re.compile(r'[a-f0-9]{32}')
+TEGNPRINT_TILSTAND = '/api/tegnprint/tilstand'
+TEGNPRINT_MODES = ('lukket', 'akvarium', 'fri')
 FILAMENT_COLOUR = re.compile(r'#[0-9A-F]{6}')
 PRINT_COLOURS_PATH = '/api/print/colours'
 PRINT_COLOURS_OFFLINE = 'Forbindelsen til skolens printere mangler. Prøv igen senere.'
@@ -251,26 +254,60 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _server_origin(server_url):
+    parsed = urlsplit(server_url)
+    if parsed.scheme not in ('http', 'https'):
+        raise ValueError('Serveradressen skal starte med http:// eller https://.')
+    if not parsed.hostname:
+        raise ValueError('Serveradressen mangler værtsnavn.')
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError('Serveradressen må kun være en ren origin.')
+    if parsed.path not in ('', '/'):
+        raise ValueError('Serveradressen må ikke have en sti.')
+    return server_url.rstrip('/')
+
+
+def _server_opener(ca_file):
+    context = ssl.create_default_context(cafile=ca_file)
+    return build_opener(ProxyHandler({}), HTTPSHandler(context=context), _NoRedirect())
+
+
+class TegnprintPolicy:
+    """Læs kun den konfigurerede elevhubs aktuelle politik med sædvanlig TLS."""
+
+    def __init__(self, hub_url, ca_file=None):
+        self.url = _server_origin(hub_url) + TEGNPRINT_TILSTAND
+        self.opener = _server_opener(ca_file)
+
+    def mode(self):
+        try:
+            with self.opener.open(self.url, timeout=2) as response:
+                if response.status == 200:
+                    data = json.loads(response.read(256))
+                    if isinstance(data, dict) and data.get('mode') in TEGNPRINT_MODES:
+                        return data['mode']
+        except (OSError, ValueError, http.client.HTTPException):
+            # A cached Fri could outlive a teacher's switch to Akvarium.
+            pass
+        return None
+
+
+def _tegnprint_mode(server):
+    policy = server.tegnprint_policy
+    mode = policy() if policy is not None else None
+    return mode if mode in TEGNPRINT_MODES else None
+
+
 class ForwardingInbox:
     """Sender submit og de faste SVG-biblioteksruter videre."""
 
     validate = staticmethod(validate_submission)
 
     def __init__(self, server_url, ca_file=None, timeout=FORWARD_TIMEOUT, outbox=None):
-        parsed = urlsplit(server_url)
-        if parsed.scheme not in ('http', 'https'):
-            raise ValueError('Serveradressen skal starte med http:// eller https://.')
-        if not parsed.hostname:
-            raise ValueError('Serveradressen mangler værtsnavn.')
-        if parsed.username or parsed.password or parsed.query or parsed.fragment:
-            raise ValueError('Serveradressen må kun være en ren origin.')
-        if parsed.path not in ('', '/'):
-            raise ValueError('Serveradressen må ikke have en sti.')
-        self.server_url = server_url.rstrip('/')
+        self.server_url = _server_origin(server_url)
         self.timeout = timeout
         self.outbox = outbox
-        context = ssl.create_default_context(cafile=ca_file)
-        self.opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context), _NoRedirect())
+        self.opener = _server_opener(ca_file)
         # Samme attributter som Inbox, så Handler.session()/login kan bruge dem uændret.
         self.lock = threading.Lock()
         self.sessions = {}
@@ -325,7 +362,7 @@ class ForwardingInbox:
                     return 200, payload
             except HTTPError as error:
                 with error:
-                    message = self._error_message(error.read(65536))
+                    message, _ = self._error_info(error.read(65536))
                 return error.code if error.code in (403, 404, 423, 502, 503) else 503, {'error': message or OFFLINE}
         try:
             status, payload = read(path)
@@ -371,10 +408,15 @@ class ForwardingInbox:
         except HTTPError as error:
             with error:  # lukker forbindelsen; tjenesten kører hele skoledagen
                 raw = error.read(65536)
-            message = self._error_message(raw)
+            message, code = self._error_info(raw)
             if error.code >= 500:
                 raise Offline(OFFLINE) from None
             if message is not None and error.code in (400, 413):
+                # Before the queue sent a code, a missing spool was reported in Danish.
+                if (error.code == 400 and path == '/api/jobs' and headers.get('X-Colour', 'any') != 'any'
+                        and (code == 'colour_unavailable' or
+                             (code is None and message.startswith('Farven er ikke længere tilgængelig.')))):
+                    raise ColourUnavailable(message) from None
                 raise ValueError(message) from None
             if message is not None and error.code == 423:
                 raise Closed(message) from None
@@ -398,13 +440,15 @@ class ForwardingInbox:
         return payload
 
     @staticmethod
-    def _error_message(raw):
+    def _error_info(raw):
         try:
             payload = json.loads(raw.decode('utf-8'))
         except (ValueError, UnicodeDecodeError):
-            return None
+            return None, None
         message = payload.get('error') if isinstance(payload, dict) else None
-        return message if isinstance(message, str) and 0 < len(message) <= 300 else None
+        if not isinstance(message, str) or not 0 < len(message) <= 300:
+            return None, None
+        return message, payload.get('code')
 
 
 class LocalDesignHandler(Handler):
@@ -563,13 +607,16 @@ class PrintForwardingInbox(ForwardingInbox):
         """Project the existing student queue state down to filament choices."""
         limit = 256 * 1024
         try:
-            with self.opener.open(Request(self.server_url + '/api/state', method='GET'),
+            with self.opener.open(Request(self.server_url + '/api/state?view=colours', method='GET'),
                                   timeout=min(self.timeout, 4)) as response:
                 raw = response.read(limit + 1)
                 if response.status != 200 or len(raw) > limit:
                     raise ValueError('central print state')
                 state = json.loads(raw)
-            if not isinstance(state, dict) or not all(isinstance(state.get(key), list) for key in ('printers', 'colours')):
+            if not isinstance(state, dict) or not isinstance(state.get('colours'), list):
+                raise ValueError('central print state')
+            compact = set(state) == {'colours'}
+            if not compact and not isinstance(state.get('printers'), list):
                 raise ValueError('central print state')
         except HTTPError as error:
             error.close()
@@ -577,7 +624,9 @@ class PrintForwardingInbox(ForwardingInbox):
         except (OSError, ValueError, http.client.HTTPException):
             return 503, {'error': PRINT_COLOURS_OFFLINE}
 
-        online = [printer for printer in state['printers'] if isinstance(printer, dict)
+        # A previous server may have ignored view=colours. Filter that full
+        # snapshot here, without passing jobs, device IDs or labels to the app.
+        online = [printer for printer in state.get('printers', []) if isinstance(printer, dict)
                   and printer.get('enabled') is True
                   and printer.get('status') in ('ready', 'printing', 'preparing', 'bed', 'attention')
                   and isinstance(printer.get('colours'), list)]
@@ -585,31 +634,31 @@ class PrintForwardingInbox(ForwardingInbox):
         for colour in state['colours']:
             if not isinstance(colour, dict):
                 continue
-            hex_value, name, printer_ids = colour.get('hex'), colour.get('name'), colour.get('printers')
+            hex_value, name = colour.get('hex'), colour.get('name')
             if (not isinstance(hex_value, str) or not FILAMENT_COLOUR.fullmatch(hex_value)
-                    or not isinstance(name, str) or not 0 < len(name.strip()) <= 40
-                    or not isinstance(printer_ids, list)):
+                    or not isinstance(name, str) or not 0 < len(name.strip()) <= 40):
                 continue
-            matching = [printer for printer in online if printer.get('id') in printer_ids and hex_value in printer['colours']]
-            if matching:
-                colours.append({'hex': hex_value, 'name': name.strip(),
-                                'ready': sum(printer['status'] == 'ready' for printer in matching)})
+            if compact:
+                ready = colour.get('ready')
+                if type(ready) is not int or ready < 0:
+                    continue
+            else:
+                ids = colour.get('printers')
+                if not isinstance(ids, list):
+                    continue
+                matching = [p for p in online if p.get('id') in ids and hex_value in p['colours']]
+                if not matching:
+                    continue
+                ready = sum(p['status'] == 'ready' for p in matching)
+            colours.append({'hex': hex_value, 'name': name.strip(), 'ready': ready})
         return 200, {'colours': colours}
 
     def _submit(self, data):
-        colour = data.get('colour', 'any')
-        try:
-            payload = self._forward('/api/jobs', base64.b64decode(data['stl']), {
-                'Content-Type': 'application/octet-stream',
-                'X-Filename': quote(data['filename'], safe=''), 'X-Colour': colour,
-                'X-Quality': 'standard', 'X-Request-ID': data['requestId'],
-            }, accepted=(201,))
-        except ValueError as error:
-            # Existing school servers describe this legacy 400 with a fixed
-            # message. For an outbox job, a different spool is temporary.
-            if colour != 'any' and type(error) is ValueError and str(error).startswith('Farven er ikke længere tilgængelig.'):
-                raise ColourUnavailable(str(error)) from None
-            raise
+        payload = self._forward('/api/jobs', base64.b64decode(data['stl']), {
+            'Content-Type': 'application/octet-stream',
+            'X-Filename': quote(data['filename'], safe=''), 'X-Colour': data.get('colour', 'any'),
+            'X-Quality': 'standard', 'X-Request-ID': data['requestId'],
+        }, accepted=(201,))
         if (not isinstance(payload.get('id'), str) or not JOB_ID.fullmatch(payload['id'])
                 or not isinstance(payload.get('status'), str)):
             raise Unexpected('Printkøen svarede ikke som forventet.')
@@ -656,7 +705,8 @@ class LocalPrintHandler(LocalDesignHandler):
             size = int(sizes[0])
             if not 0 < size <= MAX_BYTES:
                 return self.reply(413, {'error': 'Vælg en STL-fil på højst 25 MB.'})
-            if self.headers.get('X-Quality', 'standard') != 'standard':
+            if (len(self.headers.get_all('X-Colour', [])) > 1
+                    or self.headers.get_all('X-Quality', ['standard']) != ['standard']):
                 raise ValueError('Send modellen fra 3D-værkstedet.')
             deadline = time.monotonic() + 30
             chunks, received = [], 0
@@ -672,6 +722,14 @@ class LocalPrintHandler(LocalDesignHandler):
                 received += len(part)
             data = print_submission(b''.join(chunks), unquote(self.headers.get('X-Filename', '')),
                                     self.headers.get('X-Request-ID', ''), self.headers.get('X-Colour', 'any'))
+            if getattr(self.server, 'vaerksted', None) == 'tegnprint':
+                mode = _tegnprint_mode(self.server)
+                if mode is None:
+                    raise Closed('Forbindelsen til læreren blev afbrudt. Prøv at sende igen.')
+                if mode == 'lukket':
+                    raise Closed('Tegn og print er lukket. Prøv igen, når læreren åbner det.')
+                if self.headers.get_all('X-Tegnprint-Mode', []) != [mode]:
+                    raise Closed('Læreren har ændret indstillingen. Prøv at sende igen.')
             payload = getattr(self.server,'print_inbox',self.server.inbox).submit(data)
             return self.reply(202 if payload.get('queued') else 201, payload)
         except Closed as error:
@@ -714,7 +772,8 @@ def _app_host_module():
 
 
 def create_installed_servers(apps,laser,printing,*,runtime=None,projects_port=8791,
-                             data_root=Path('/etc/elevhub'),shared_root=None,library_client=None):
+                             data_root=Path('/etc/elevhub'),shared_root=None,library_client=None,
+                             tegnprint_policy=None):
     """Bind declarative apps; only fixed SDK endpoints get school-network access."""
     host=_app_host_module();servers=[]
     from .svg_library_service import UnixLibraryClient
@@ -730,6 +789,27 @@ def create_installed_servers(apps,laser,printing,*,runtime=None,projects_port=87
             def reply(self,status,body,mime='application/json; charset=utf-8',headers=None):
                 if status==200 and isinstance(body,dict) and body.get('queued') is True:status=202
                 return Handler.reply(self,status,body,mime,headers)
+            def reply_guide_video(self, data, mime):
+                """Serve the single byte range used when the pupil seeks a guide video."""
+                headers = {'Accept-Ranges': 'bytes'}
+                ranges = self.headers.get_all('Range', [])
+                if len(ranges) != 1 or self.headers.get('If-Range') is not None:
+                    return self.reply(200, data, mime, headers)
+                requested = re.fullmatch(r'bytes=([0-9]{0,20})-([0-9]{0,20})', ranges[0])
+                if not requested or not any(requested.groups()):
+                    return self.reply(200, data, mime, headers)
+                start, end = requested.groups()
+                length = len(data)
+                if start:
+                    first = int(start)
+                    last = min(int(end), length - 1) if end else length - 1
+                else:
+                    first, last = max(0, length - int(end)), length - 1
+                if first > last:
+                    headers['Content-Range'] = f'bytes */{length}'
+                    return self.reply(416, b'', mime, headers)
+                headers['Content-Range'] = f'bytes {first}-{last}/{length}'
+                return self.reply(206, data[first:last + 1], mime, headers)
             def do_GET(self):
                 if not self._host_ok():return self.reply(403,{'error':'Ukendt adresse.'})
                 if self._projects():return
@@ -737,6 +817,17 @@ def create_installed_servers(apps,laser,printing,*,runtime=None,projects_port=87
                 if path=='/api/runtime/health':
                     return self.reply(200,{'local':True,'app':self.server.descriptor['id'],
                         'app_version':self.server.descriptor['version'],**self.server.runtime_health})
+                if path == TEGNPRINT_TILSTAND:
+                    if self.server.vaerksted != 'tegnprint' or self.path != path:
+                        return self.reply(404, {'error': 'Siden findes ikke.'})
+                    origin = 'http://' + self.headers.get('Host', '')
+                    if (self.headers.get('Origin') not in (None, origin)
+                            or self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin')):
+                        return self.reply(403, {'error': 'Hent indstillingen fra Tegn og prints egen side.'})
+                    mode = _tegnprint_mode(self.server)
+                    if mode is None:
+                        return self.reply(503, {'error': 'Tegn og print kan ikke hente lærerens valg lige nu.'})
+                    return self.reply(200, {'mode': mode})
                 if path == PRINT_COLOURS_PATH:
                     if self.path != path or 'print-job-v1' not in self.capabilities():
                         return self.reply(404, {'error': 'Funktionen findes ikke.'})
@@ -770,6 +861,9 @@ def create_installed_servers(apps,laser,printing,*,runtime=None,projects_port=87
                 value=host.asset(self.server.descriptor,path,self.server.shared_assets)
                 if value is None:return self.reply(404,{'error':'Siden findes ikke.'})
                 data,mime=value
+                if (self.server.vaerksted == '3dprint' and mime == 'video/webm'
+                        and path.startswith('/assets/model3d/guide-demo/')):
+                    return self.reply_guide_video(data, mime)
                 if mime=='text/html':data=render_local_html(data,appearance)
                 return self.reply(200,data,mime)
             def do_POST(self):
@@ -789,6 +883,8 @@ def create_installed_servers(apps,laser,printing,*,runtime=None,projects_port=87
         server.vaerksted=app['id'];server.port=server.server_port;server.projects_port=projects_port
         server.data_root=Path(data_root);server.shared_assets=shared
         server.svg_library=library_client
+        if app['id'] == 'tegnprint':
+            server.tegnprint_policy = tegnprint_policy
         servers.append(server)
     return servers
 
@@ -799,11 +895,12 @@ def run_installed_apps(args):
     laser=ForwardingInbox(args.server_url,args.ca_file,outbox=Outbox(args.outbox_dir) if args.outbox_dir else None)
     printing=PrintForwardingInbox(args.print_server_url or args.server_url,args.ca_file,
         outbox=Outbox(Path(args.outbox_dir)/'print',validator=validate_print_submission) if args.outbox_dir else None)
+    tegnprint_policy = TegnprintPolicy(args.hub_url, args.ca_file).mode if args.hub_url else None
     stop=threading.Event();servers=[]
     for inbox in (laser,printing):
         if inbox.outbox is not None:threading.Thread(target=inbox.outbox.run,args=(inbox.send,stop),daemon=True).start()
     try:
-        servers=create_installed_servers(apps,laser,printing)
+        servers=create_installed_servers(apps,laser,printing,tegnprint_policy=tegnprint_policy)
         for server in servers:threading.Thread(target=server.serve_forever,daemon=True).start()
         print('Installerede netværksapps klar: '+', '.join(s.descriptor['id'] for s in servers)+'; udbakker kører uafhængigt.',flush=True)
         while not stop.wait(1):pass
@@ -818,6 +915,7 @@ def main():
     parser.add_argument('--server-url', required=True)
     parser.add_argument('--ca-file')
     parser.add_argument('--print-server-url', help='Hubbens printindgang, fx https://server:8770')
+    parser.add_argument('--hub-url', help='Elevhubbens adresse, fx https://server:8773')
     parser.add_argument('--outbox-dir', help='Lokal udbakke til afleveringer uden forbindelse.')
     parser.add_argument('--manifest-root', type=Path, default=Path('/usr/share/makervaerkstedet/apps'),
                         help='Mappen med installerede apps. Hver app binder porten fra sit manifest.')

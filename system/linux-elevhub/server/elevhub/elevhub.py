@@ -81,21 +81,26 @@ EGNE_FILER = {'/_elevhub/metrophobic.ttf': 'assets/metrophobic-latin.ttf', '/_el
               '/_elevhub/logo.png': 'assets/klostermarksskolen-logo.png'}
 LAERER_FILER = {'/': 'kontrolpanel.html', '/kontrolpanel': 'kontrolpanel.html', '/om': 'om.html',
                 '/kontrolpanel.css': 'kontrolpanel.css', '/kontrolpanel.js': 'kontrolpanel.js',
-                '/makerspace': 'makerspace.html', '/makerspace.js': 'makerspace.js',
+                '/panel-vaerktoejer': 'makerspace.html', '/makerspace.js': 'makerspace.js',
                 '/makerspace-printers.js': 'makerspace-printers.js',
                 '/makerspace-print-workflows.js': 'makerspace-print-workflows.js',
                 '/print-queue.js': 'print-queue.js',
+                '/panel-tools.css': 'panel-tools.css',
+                '/panel-tools.js': 'panel-tools.js',
+                '/printer-control.js': 'printer-control.js',
+                '/printer-care.js': 'printer-care.js',
+                '/print-library.js': 'print-library.js',
+                '/laser-inbox.js': 'laser-inbox.js',
                 '/makerspace-lasers.js': 'makerspace-lasers.js',
                 '/makerspace.css': 'makerspace.css',
                 '/print-plates.js': 'print-plates.js', '/print-plates.css': 'print-plates.css',
-                '/laerer.css': 'laerer.css', '/laerer.js': 'laerer.js',
                 '/update-admin.js': 'update-admin.js',
                 '/server-update.js': 'server-update.js',
                 '/app-admin.js': 'app-admin.js', '/app-admin.css': 'app-admin.css',
                 '/school-profile.js': 'school-profile.js',
+                '/school-shell.js': 'school-shell.js', '/terminal/xterm.js': 'terminal/xterm.js',
+                '/terminal/xterm.css': 'terminal/xterm.css', '/terminal/LICENSE': 'terminal/LICENSE',
                 '/assets/Manrope.ttf': 'assets/Manrope.ttf',
-                '/system-overview.js': 'system-overview.js',
-                '/system-overview.css': 'system-overview.css',
                 '/favicon.svg': 'assets/favicon.svg', '/favicon.ico': 'assets/favicon.svg',
                 '/assets/metrophobic-latin.ttf': 'assets/metrophobic-latin.ttf',
                 '/assets/klostermarksskolen-logo.png': 'assets/klostermarksskolen-logo.png',
@@ -120,7 +125,8 @@ def system_snapshot(server):
     inventory = register.inventar() if register is not None else None
     printer = getattr(server, 'printer_snapshot', None)
     if printer is None:
-        printer = PrinterSnapshot(server.apps)
+        administration = getattr(getattr(server, 'makerspace', None), 'printers', None)
+        printer = PrinterSnapshot(server.apps, backend=getattr(administration, 'backend', None))
         server.printer_snapshot = printer
     certificates = getattr(server, 'certificate_snapshot', None)
     if certificates is None:
@@ -159,6 +165,10 @@ class Server(ThreadingHTTPServer):
         self.tls = tls
         self.usikker_test = False
         self.enheder = None
+        # A burst of CSS and JS requests can exceed the five pending
+        # connections allowed by older Python defaults. Keep the existing
+        # worker limit, but allow a full batch to wait for accept().
+        self.request_queue_size = max(self.request_queue_size, maks_forbindelser)
         self._pladser = threading.BoundedSemaphore(maks_forbindelser)
         super().__init__(adresse, handler)
 
@@ -297,6 +307,13 @@ class Grund(BaseHTTPRequestHandler):
     def kropsfejl(self, fejl):
         self.close_connection = True
         return self.svar(fejl.status, {'error': fejl.besked})
+
+    def ugyldig_sti(self):
+        self.close_connection = True
+        # APT distinguishes a malformed index path from a missing file.
+        if self.path.startswith('/apt/') and self.command in ('GET', 'HEAD'):
+            return self.svar(400, {'error': 'unsafe_apt_path'})
+        return self.svar(404, {'error': 'Siden findes ikke.'})
 
     def laes_json(self, laengde=None):
         if laengde is None:
@@ -602,6 +619,8 @@ class Hub(Grund):
         if laengde:
             self.close_connection = True
         sti = ren_sti(self.path)
+        if sti is None:
+            return self.ugyldig_sti()
         if app_admin_request(self, sti):
             return
         if simple_updates_request(self, sti):
@@ -624,6 +643,8 @@ class Hub(Grund):
 
     def do_POST(self):
         sti = ren_sti(self.path)
+        if sti is None:
+            return self.ugyldig_sti()
         try:
             laengde = self.kropslaengde(APP_LIMIT if sti == '/api/device/apps' else MAKS_JSON)
         except Kropsfejl as fejl:
@@ -667,8 +688,11 @@ class Hub(Grund):
                     )
             if sti == '/api/status' and getattr(self.server, 'pause', None) is not None:
                 ack = d.get('pause_ack')
-                if isinstance(ack, dict):
-                    self.server.pause.acknowledge(navn, ack.get('version'), ack.get('shown'))
+                if d.get('kilde') == 'bjaelke':
+                    if isinstance(ack, dict):
+                        self.server.pause.acknowledge(navn, ack.get('version'), ack.get('shown'))
+                    elif ack is None:
+                        self.server.pause.toolbar_started(navn)
                 svar['pause'] = self.server.pause.state()
             self.svar(200, svar, ekstra=self.CORS)
         except Kropsfejl as fejl:
@@ -698,8 +722,8 @@ class Laerer(Grund):
             return self.svar(status, content, mimetypes.guess_type(path.name)[0] or 'application/octet-stream')
         # A distributable school keeps its public identity beside the hub data.
         # Legacy installations without this profile retain their existing UI.
-        if relativ not in ('laerer.html', 'kontrolpanel.html', 'om.html', 'laerer.css', 'kontrolpanel.css',
-                           'makerspace.html', 'makerspace.css', 'print-plates.html', 'print-plates.css'):
+        if relativ not in ('kontrolpanel.html', 'om.html', 'kontrolpanel.css',
+                           'print-plates.html', 'print-plates.css'):
             return super().fil(relativ, status)
         path = self.server.tilstand.mappe.parent / 'school.json'
         try:
@@ -770,6 +794,10 @@ class Laerer(Grund):
     def svar(self, status, krop=b'', type_='application/json; charset=utf-8', ekstra=None):
         super().svar(status, krop, type_, {**self.SIKKERHED, **(ekstra or {})})
 
+    def log_request(self, code='-', size='-'):
+        if self.path not in ('/api/admin/enrollment/ssh/poll', '/api/admin/enrollment/ssh/write'):
+            super().log_request(code, size)
+
     def do_GET(self):
         try:
             laengde = self.kropslaengde(MAKS_JSON)
@@ -778,6 +806,8 @@ class Laerer(Grund):
         if laengde:
             self.close_connection = True
         sti = ren_sti(self.path)
+        if sti is None:
+            return self.ugyldig_sti()
         if app_admin_request(self, sti):
             return
         if simple_updates_request(self, sti):
@@ -796,6 +826,9 @@ class Laerer(Grund):
             return self.appearance_asset(sti.rsplit('/', 1)[-1])
         if print_plates_request(self, sti):
             return
+        if sti in ('/makerspace', '/makerspace/', '/laerer', '/laerer.html'):
+            # Preserve the bookmark fragment, never forward a supplied query.
+            return self.svar(302, b'', 'text/plain', {'Location': '/'})
         if sti in LAERER_FILER:
             return self.fil(LAERER_FILER[sti])
         if sti == '/api/school-appearance':
@@ -827,23 +860,23 @@ class Laerer(Grund):
                 return self.svar(401, {'error': 'Log ind igen.'})
             oversigt = self.server.tilstand.oversigt()
             if getattr(self.server, 'pause', None) is not None:
-                oversigt['pause'] = self.server.pause.state()
+                pauses = self.server.pause.for_teacher()
+                oversigt['pause'] = pauses['pause']
                 for computer in oversigt.get('computere', []):
-                    computer['pause_ack'] = self.server.pause.acknowledgement(computer.get('navn', ''))
-            for a in oversigt['apps']:
-                konf = next((k for k in self.server.tilstand.apps if k['id'] == a['id']), {})
-                laererside = konf.get('laererside', '')
-                note = konf.get('laererside_note', '')
-                # A Host header is supplied by the caller and must not become
-                # an authenticated link target.  Until a canonical public
-                # server origin is configured, placeholders are shown as a
-                # server-local note only.
-                if '{vaert}' in laererside:
-                    laererside = ''
-                    note = (note + ' Åbn denne lærerside i serverens egen browser.').strip()
-                a['laererside'] = laererside
-                a['laererside_note'] = note
+                    computer['pause_ack'] = pauses['acks'].get(computer.get('navn', ''))
             return self.svar(200, oversigt)
+        if sti == '/api/laerer/lokale-paneler':
+            if not self.logget_ind():
+                return self.svar(401, {'error': 'Log ind igen.'})
+            root = getattr(self.server, 'school_enrollment_root', None)
+            if not self.lokal() or root is None:
+                return self.svar(200, {'laser': None})
+            try:
+                from app.school_admin import urls
+                links = urls(root)
+            except (OSError, ImportError, ValueError, TypeError, KeyError):
+                return self.svar(503, {'error': 'Laserstationens adresse kunne ikke læses.'})
+            return self.svar(200, {'laser': links['laser']})
         if sti == '/api/laerer/system':
             if not self.logget_ind():
                 return self.svar(401, {'error': 'Log ind igen.'})
@@ -858,6 +891,8 @@ class Laerer(Grund):
 
     def do_POST(self):
         sti = ren_sti(self.path)
+        if sti is None:
+            return self.ugyldig_sti()
         try:
             limit = PROFILE_LIMIT if sti == '/api/admin/school-profile' else APP_LIMIT if sti.startswith('/api/admin/apps/') else MAKS_JSON
             laengde = self.kropslaengde(limit)
@@ -1105,10 +1140,13 @@ def run(args):
             service.app_admin = AppAdmin(service)
             service.app_admin.catalog_observer = tilstand.include_app_descriptors
             if service.config.get('source') is not None:
+                # Recover any interrupted publication before accepting a catalog.
                 simple_runner = service.source_worker = UpdateImporter(service)
             service.app_admin.overview()
         laerer.navn, laerer.tilstand, laerer.kode, laerer.apps, laerer.pause = 'laerer', tilstand, kode, konf['apps'], pause
         laerer.enheder = enheder
+        if enheder is not None and basis / konf['enhedsregister'] == basis / 'security/enheder.json':
+            laerer.school_enrollment_root = basis
         laerer.update_administration = UpdateAdministration(args.data)
         laerer.release_feed = ReleaseFeed(args.data)
         hub.device_updates = DeviceUpdates(laerer.update_administration, laerer.release_feed)
@@ -1116,10 +1154,10 @@ def run(args):
             release_runner = ReleaseFeedRunner(laerer.release_feed, args.data / 'updates' / 'downloads').start()
         laerer.tls_status_paths = tls_status_paths
         laerer.certificate_snapshot = CertificateSnapshot(tls_status_paths)
-        laerer.printer_snapshot = PrinterSnapshot(konf['apps'])
+        laerer.printer_snapshot = PrinterSnapshot(konf['apps'], backend=printer_administration.backend)
         laerer.makerspace = MakerspaceService(args.data / 'makerspace.sqlite3', overview=lambda: system_snapshot(laerer),
             printer_administration=printer_administration, laser_stations=laser_stations,
-            laser_administration=laser_administration)
+            laser_administration=laser_administration, printer_observations=laerer.printer_snapshot.snapshot)
         if simple_runner is not None:
             simple_runner.start()
         for s in servere[:-1]:

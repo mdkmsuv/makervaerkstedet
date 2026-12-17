@@ -1,10 +1,10 @@
 """Local school-menu actions under the selected generation's lifetime lease."""
 import argparse
-import ipaddress
 import json
 from pathlib import Path
 import sys
 
+from .teacher_auth import teacher_panel_origin
 from .generation_runtime import active_details, active_selection_sha256
 from .generation_selection import _plain, _read, _unique
 
@@ -24,20 +24,16 @@ def _port(value):
 
 def urls(data):
     config = _json(data / 'konfiguration.json')
-    teacher = ipaddress.IPv4Address(config['laerer_adresse'])
-    server = ipaddress.IPv4Address(config['elev_adresse'])
-    if (teacher.is_unspecified or teacher.is_multicast
-            or str(teacher) not in ('127.0.0.1', str(server))):
-        raise ValueError('Lærerpanel skal høre til den lokale serverinstallation.')
-    base = 'https://' + str(teacher) + ':' + str(_port(config['laerer_port']))
-    backend = config.get('backend_ports', {})
-    if type(backend) is not dict:
-        raise ValueError('Backendportene er ugyldige.')
-    value = {'teacher': base, 'design': 'http://127.0.0.1:' + str(_port(backend.get('teacher', 8767))),
-             'controlpanel': base + '/kontrolpanel', 'laser': None}
+    base = teacher_panel_origin(config)
+    # Older launchers still look up controlpanel. Both keys open the same page.
+    value = {'teacher': base, 'controlpanel': base, 'laser': None}
     profile = _json(data / 'school.json')
     if profile.get('role') == 'makerspace':
-        value['laser'] = laser_url(data)
+        # A missing station configuration must not block server administration.
+        try:
+            value['laser'] = laser_url(data)
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
     elif profile.get('role') != 'vm':
         raise ValueError('Skolens rolle er ugyldig.')
     return value

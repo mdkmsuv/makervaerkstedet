@@ -26,8 +26,8 @@ def module(name, path):
 
 
 enrollment = module('school_enrollment', HERE / 'enrollment.py')
-onboarding = module('school_onboarding', ROOT / 'linux-elevhub/installation/onboarding.py')
-provision = module('school_provision', ROOT / 'windows-elevhub/server/provision.py')
+onboarding = module('school_onboarding', ROOT / 'system/linux-elevhub/installation/onboarding.py')
+provision = module('school_provision', ROOT / 'system/windows-elevhub/server/provision.py')
 
 
 def key():
@@ -397,7 +397,7 @@ class EnrollmentTests(unittest.TestCase):
     def test_profile_reuses_firstboot_contract_and_keeps_local_identity(self):
         result = enrollment.redeem(self.root, self.issue(), '192.0.2.20', now=1001)
         target = self.root / 'config'
-        onboarding.save_profile(result, target, ROOT / 'linux-elevhub/installation/firstboot.py')
+        onboarding.save_profile(result, target, ROOT / 'system/linux-elevhub/installation/firstboot.py')
         self.assertEqual(json.loads((target / 'settings.json').read_text())['admin_sources'], ['192.0.2.10'])
         self.assertNotIn('PRIVATE KEY', (target / 'admin.pub').read_text())
 

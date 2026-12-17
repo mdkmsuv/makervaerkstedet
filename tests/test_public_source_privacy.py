@@ -152,6 +152,13 @@ class PublicationPrivacyTests(unittest.TestCase):
         self.assertFalse(s.privacy_findings('src/template.yml',b'password: "!"'))
         self.assertFalse(s.privacy_findings('src/template.yml',b'password: "{{ configured_password }}"'))
         self.assertIn('credential.literal',categories('password="!"'))
+    def test_terminal_key_enums_do_not_hide_addresses_on_same_line(self):
+        js='system/linux-elevhub/server/elevhub/web/terminal/xterm.js'
+        keys=b'e[e.'+b'Home=14]="Home",e[e.'+b'Home=80]="Home"'
+        self.assertFalse(s.privacy_findings(js,keys))
+        for value in (b'e.'+b'Home', b'printer.'+b'local'):
+            findings=s.privacy_findings(js,keys+b'; const host="'+value+b'"')
+            self.assertTrue(any('network.local-hostname' in str(item) for item in findings))
     def test_entities_unicode_width_and_opaque_payload_fail_closed(self):
         escaped=''.join('&#%d;'%ord(c) for c in private_ip())
         self.assertIn('network.private-ip',categories(escaped))

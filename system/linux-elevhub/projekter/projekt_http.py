@@ -16,7 +16,7 @@ PREFIX = '/_elevhub/projekter'
 FILES = {'/': 'projekter.html', '/projekter.js': 'projekter.js', '/projekter.css': 'projekter.css',
          '/bridge.js': 'projekt-bridge.js', '/bridge.css': 'projekt-bridge.css',
          '/open': 'open.html', '/open.js': 'open.js', '/open.css': 'open.css',
-         '/Manrope.ttf': 'Manrope.ttf'}
+         '/Manrope.ttf': 'Manrope.ttf', '/metrophobic.ttf': 'metrophobic.ttf'}
 
 # Only derived images in memory, bounded independently of project sizes. Share
 # the cache across the shelf and embedded pickers; never cache project files.
@@ -96,7 +96,9 @@ def handle(handler):
             return values[0]
         store = h.server.projekter
         if h.command in ('GET', 'HEAD'):
-            if path == '/api/list':
+            if path == '/api/list' and arg('view') == 'classrooms':
+                h.svar(200, {'classrooms': store.classrooms()})
+            elif path == '/api/list':
                 workshop = arg('workshop')
                 installed_kinds={app['project']['kind'] for app in h.server.projekt_apps if app.get('project')}
                 if workshop and workshop not in TYPES|installed_kinds:

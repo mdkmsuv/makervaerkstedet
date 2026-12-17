@@ -1,126 +1,67 @@
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+'use strict';
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {AxeBuilder}=require('@axe-core/playwright');
+const teacherBrowser=require('../../../tests/teacher_browser.cjs');
 
-class Element {
-  constructor(tag, id = '') {
-    this.tagName = tag.toUpperCase(); this.id = id; this.className = '';
-    this.children = []; this.textContent = ''; this.listeners = {};
-    this.classList = { add: (...names) => { this.className = `${this.className} ${names.join(' ')}`.trim(); } };
-  }
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children = children; }
-  addEventListener(name, handler) { this.listeners[name] = handler; }
-  click() { this.listeners.click?.({}); }
-}
-class Document {
-  constructor() {
-    this.elements = new Map();
-    for (const id of ['system-opdater', 'system-status', 'system-server', 'system-tal',
-      'system-computer-count', 'system-printer-count', 'system-computere', 'system-printere']) {
-      this.elements.set(id, new Element('div', id));
-    }
-    for (const id of ['system-restart', 'system-restart-submit', 'system-restart-confirmation',
-      'system-restart-confirm-text', 'system-restart-status', 'system-restart-cancel']) {
-      this.elements.set(id, new Element('div', id));
-    }
-    this.elements.get('system-opdater').tagName = 'BUTTON';
-  }
-  getElementById(id) { return this.elements.get(id); }
-  createElement(tag) { return new Element(tag); }
-}
-function textOf(element) {
-  return [element.textContent, ...element.children.map(textOf)].join(' ');
-}
-function response(payload, ok = true, status = ok ? 200 : 401) {
-  return { ok, status, json: async () => payload };
-}
-
-const document = new Document();
-let calls = 0;
-let nextFetch = () => Promise.resolve(response({
-  server: {release_id: 'server-20261011', expected_client_release: 'client-20261011'},
-  tls: {status: 'expiring_30_days', certificate: {status: 'expiring_30_days', not_after: '2026-10-20T12:00:00Z', days_remaining: 8},
-    ca: {status: 'valid', not_after: '2027-10-20T12:00:00Z', days_remaining: 373}},
-  computers_status: 'ok',
-  computers: [
-    {navn: '<elev>', ip: '203.0.113.11', online: true, sidst_set_sekunder: 12,
-      visning: 'start', bekraeftet: true, software_version: 'client-20261011',
-      version_status: 'current', registered: true, version: 999},
-    {navn: 'vaerksted-02', ip: '203.0.113.12', online: false, sidst_set_sekunder: 500,
-      visning: null, bekraeftet: false, software_version: 'client-20261010',
-      version_status: 'current', registered: true}
-  ],
-  printers: {status: 'ok', checked_at: 1791711000, items: [
-    {id: 'p1', name: 'Printer A', model: 'A1 mini', online: true, enabled: true,
-      ready: true, bed_clear: true, error: false}
-  ]}
-}));
-const context = {
-  console, document, AbortController, Date, Intl, setTimeout, clearTimeout,
-  fetch: (...args) => {
-    if (args[0] === '/api/laerer/server-restart') return Promise.resolve(response({available:false}));
-    calls += 1; return nextFetch(...args);
-  },
-  window: {}
-};
-const teacherSiden = () => 'teacher-panel-helper';
-context.siden = teacherSiden;
-const source = fs.readFileSync(path.join(__dirname, '..', 'server', 'elevhub', 'web', 'system-overview.js'), 'utf8');
-vm.runInNewContext(source, context);
-assert.equal(context.siden, teacherSiden, 'system overview helpers must not overwrite the teacher panel global');
-
-(async () => {
-  await context.window.SystemOverview.start(1);
-  const computerText = textOf(document.getElementById('system-computere'));
-  const printerText = textOf(document.getElementById('system-printere'));
-  assert.match(computerText, /<elev>/, 'computer names use text nodes, not HTML interpolation');
-  assert.match(computerText, /client-20261011/);
-  assert.match(computerText, /Senest kendt: aktuel/);
-  assert.match(computerText, /Offline/);
-  assert.doesNotMatch(computerText, /999/, 'policy number must not be presented as software version');
-  assert.doesNotMatch(computerText, /Versionsstatus ukendt/);
-  assert.match(printerText, /Printer A/);
-  assert.match(printerText, /Ingen fejlmelding/);
-  assert.doesNotMatch(printerText, /false/);
-  assert.match(textOf(document.getElementById('system-server')), /server-20261011/);
-  assert.match(textOf(document.getElementById('system-server')), /Udløber inden 30 dage/);
-  assert.match(textOf(document.getElementById('system-server')), /menu 12/);
-  assert.doesNotMatch(textOf(document.getElementById('system-server')), /\.crt|BEGIN CERTIFICATE|\/etc\//);
-  assert.equal(document.getElementById('system-computer-count').textContent, '2 registreret');
-  assert.equal(document.getElementById('system-printer-count').textContent, '1 modtaget');
-
-  let pendingResolve;
-  nextFetch = () => new Promise(resolve => { pendingResolve = resolve; });
-  const first = context.window.SystemOverview.refresh();
-  const second = context.window.SystemOverview.refresh();
-  assert.equal(calls, 2, 'manual refresh must not overlap an in-flight request');
-  pendingResolve(response({server: {}, computers: [], computers_status: 'unknown', printers: {status: 'unknown', items: []}}));
-  await first; await second;
-  assert.equal(document.getElementById('system-printer-count').textContent, 'status ukendt');
-  assert.equal(document.getElementById('system-computer-count').textContent, 'status ukendt');
-  assert.match(textOf(document.getElementById('system-printere')), /Printerstatus er ukendt/);
-  assert.match(textOf(document.getElementById('system-computere')), /Elevcomputerstatus er ukendt/);
-
-  nextFetch = () => Promise.resolve(response({server: {}, computers: [], printers: {status:'unknown',items:[]},
-    tls:{certificate:{status:'valid'},ca:{status:'expired'}}}));
-  await context.window.SystemOverview.refresh();
-  assert.match(textOf(document.getElementById('system-server')), /menu 12 udskifter ikke CA/);
-  assert.doesNotMatch(textOf(document.getElementById('system-server')), /via menu 12 for at forny/);
-
-  nextFetch = () => Promise.reject(new Error('forbindelsen blev afbrudt'));
-  await context.window.SystemOverview.refresh();
-  assert.match(document.getElementById('system-status').textContent, /Ingen aktuelle data/);
-  assert.match(textOf(document.getElementById('system-server')), /Sidst kendt/);
-  assert.match(textOf(document.getElementById('system-printere')), /Ingen aktuelle printerdata/);
-  assert.doesNotMatch(textOf(document.getElementById('system-printere')), /Klar/);
-
-  let authFailed = false;
-  context.window.SystemOverview.onAuthFailure(() => { authFailed = true; });
-  nextFetch = () => Promise.resolve(response({error: 'login'}, false, 401));
-  await context.window.SystemOverview.refresh();
-  assert.equal(authFailed, true, '401 must hand control back to the login flow');
-  context.window.SystemOverview.stop();
-  console.log('system overview fixture: ok');
-})().catch(error => { console.error(error); process.exitCode = 1; });
+teacherBrowser(async ({info,page,out})=>{
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.setDefaultTimeout(7500);
+  const data={server:{release_id:'2.1.0-1',expected_client_release:'2.1.0-2'},tls:{
+    certificate:{status:'expiring_30_days',not_after:'2026-12-27T00:00:00Z'},
+    ca:{status:'valid',not_after:'2030-01-26T00:00:00Z'}
+  }};
+  let status=200;
+  await page.route('**/api/laerer/system',route=>route.fulfill({status,json:status===200?data:{error:'No data'}}));
+  await page.goto(info.url+'/#serveropdatering');
+  await page.locator('#password').fill(info.code);
+  await page.locator('#login-submit').press('Enter');
+  const facts=page.locator('#server-facts'),warning=page.locator('#server-certificate-warning');
+  await warning.filter({hasText:'punkt 12'}).waitFor();
+  assert.equal(await facts.isVisible(),false);
+  await page.locator('#server-details > summary').press('Enter');
+  for(const name of ['2.1.0-1','2.1.0-2','Udløber inden 30 dage','Gyldigt'])assert.ok((await facts.innerText()).includes(name));
+  const refresh=async()=>{
+    const done=page.waitForResponse(r=>r.url().endsWith('/api/laerer/system'));
+    await page.locator('#refresh-server-facts').press('Enter');
+    await (await done).finished();
+    await page.waitForFunction(()=>!document.getElementById('refresh-server-facts').disabled);
+  };
+  const cells=await facts.locator('dd').evaluateAll(nodes=>nodes.map(node=>{
+    const {width,top,bottom}=node.getBoundingClientRect();
+    return {width,top,bottom};
+  }));
+  assert.equal(cells.length,4);
+  assert.ok(cells.every(({width,top},i)=>width>100 && (!i||top>=cells[i-1].bottom)),JSON.stringify(cells));
+  if(out)await page.screenshot({path:path.join(out,'server-detaljer-1366.png'),fullPage:true});
+  const result=await new AxeBuilder({page}).include('#server-details').analyze();
+  assert.deepEqual(result.violations.map(v=>v.id),[]);
+  data.tls.ca.status='expired';
+  await refresh();
+  assert.match(await warning.innerText(),/CA-certifikat/);
+  assert.doesNotMatch(await warning.innerText(),/punkt 12/);
+  data.tls.ca.status='expiring_365_days';
+  data.tls.certificate.status='valid';
+  await refresh();
+  assert.match(await warning.innerText(),/CA udløber/);
+  data.tls.ca.status='valid';
+  await refresh();
+  assert.equal(await warning.isVisible(),false);
+  data.tls.certificate.status='expiring_30_days';
+  await refresh();
+  assert.ok(await warning.isVisible());
+  status=503;
+  await refresh();
+  assert.equal(await warning.isVisible(),false);
+  assert.equal(await warning.textContent(),'');
+  assert.doesNotMatch(await facts.innerText(),/Gyldigt/);
+  await facts.filter({hasText:'kunne ikke hentes'}).waitFor();
+  status=401;
+  await refresh();
+  await page.locator('#login').waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'password');
+  assert.equal(await facts.textContent(),'');
+  assert.deepEqual(errors,[]);
+  console.log('PASS integrated server details, certificate warnings, unavailable and expired session');
+});

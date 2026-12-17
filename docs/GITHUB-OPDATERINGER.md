@@ -9,6 +9,18 @@ AI, Codex, GitHub-login eller den oprindelige udviklingsmappe. Nye
 udgivelser kræver netværk til GitHub; allerede verificerede lokale
 pakker og installerede apps kan bruges uden den forbindelse.
 
+## Når lærerpanelet viser en ny opdatering
+
+Forsiden kan give besked, når serveren kender en ny version. Vælg **Ikke nu**
+for at vente. Du kan åbne beskeden igen med **Vis opdateringer** på forsiden.
+Du vælger selv, hvad du vil se, og bekræfter installationen særskilt.
+
+| Valg i beskeden | Før du bekræfter |
+|---|---|
+| **Server og køer** | Vent helst til en pause. Serverprogrammet genstarter, og eleverne kan kortvarigt ikke sende nye print- eller laseropgaver. |
+| **Elevcomputere** | Bed eleverne gemme deres arbejde. Elevsystemet genstarter på de valgte computere. |
+| **Apps på elevcomputerne** | Bed eleverne gemme og lukke værkstederne. En appopdatering kan også kortvarigt afbryde andre lokale værksteder. |
+
 ## Aktuel Linux-vej
 
 Linux-elevenheder bruger native apt. Skolens Windows-server importerer
@@ -21,7 +33,7 @@ HTTPS/CA og kontrollerer også apt-repositoryets GPG-signatur.
 | Signér | GPG for apt; minisign for feed, coremanifest og separat appkatalog |
 | Publicér | Versioneret GitHub-release efter konkret mandat |
 | Importér | Serverens `simple_update_import.py` verificerer feed, snapshot, katalog og hashes før lokal publicering |
-| Bestil | Læreren åbner **Opdateringer**, vælger **Elevcomputere** eller **Apps** og markerer de ønskede computere |
+| Bestil | Under **Opdateringer og indstillinger** vælger læreren **Opdatér elevcomputerne** eller **Installér og opdatér apps** og markerer de ønskede computere |
 | Udfør | Den installerede native updater verificerer og installerer den bestilte, præcise ændring |
 | Bekræft | Faktisk native rapport, activation og relevant tilstand; download eller ordre er ikke færdig installation |
 
@@ -46,8 +58,8 @@ af hovedsystemet. Den færdige pakke skal passe til katalogets descriptor,
 kildecommit, hash og sekvens og eksisterende SDK-/kernekrav.
 Samme version må ikke genudgives med andre bytes.
 
-Læreren vælger **Installér**, **Opdatér** eller **Afinstallér** i
-**Appkatalog**. Installeret og tilgængelig vises adskilt med den
+Under **Installér og opdatér apps** vælger læreren **Installér**, **Opdatér**
+eller **Fjern**. Installeret og tilgængelig vises adskilt med den
 rapporterede tilstand pr. computer. Offline betyder afventende kontakt,
 og ukendt udfald afklares med samme bestillings-id.
 Gemte projekter og ventende afleveringer bevares ved afinstallation.
@@ -80,9 +92,18 @@ køres igen for at opdele apps. Se [backup](MAKERSPACE-BACKUP.md) og
 
 ## Hovedserveren opdateres fra lærerens panel
 
-Vælg **Opdateringer → Server og køer → Søg efter opdatering**. I ældre paneler ligger funktionen under **Teknik → Hovedserver**. Panelet viser installeret og tilgængelig version.
-Vælg **Opdatér server og køer**, og bekræft. Serveren henter selv den signerede
-Windows-installationsfil fra projektets faste GitHub-release og kontrollerer
+Vælg **Opdateringer og indstillinger → Opdatér server og køer** på lærerpanelets
+forside. I ældre paneler vælger du **Server og køer** direkte i menuen
+eller går via **Teknik → Hovedserver**.
+
+Vælg **Søg efter opdatering** for at kontrollere serverpakken. Det kan du
+også gøre uden en besked på forsiden.
+Sammenlign den nye version med den installerede. Luk **Elevhub skoleadmin**
+på hovedserveren, og lad lærerpanelet stå åbent. Vælg **Opdatér server og køer**.
+Læs advarslen om kort driftsstop, før du vælger **Start opdateringen**.
+
+Serveren henter selv den signerede Windows-installationsfil fra projektets
+faste GitHub-release og kontrollerer
 signatur, rolle, version og indhold før installation. Du behøver ikke gemme
 eller åbne EXE-filen selv. En ældre installation skal først opdateres med en
 rolle-EXE, der indeholder denne funktion.

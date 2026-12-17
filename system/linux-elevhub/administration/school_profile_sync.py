@@ -83,9 +83,20 @@ def directory(path, *, private=False):
         ancestor = ancestor.parent
     protected(ancestor, directory=True)
     for item in reversed(missing):
-        item.mkdir(mode=0o700 if private and item == path else 0o755)
+        # The updater service runs with UMask=0077. Set the mode explicitly,
+        # or the pupil's toolbar cannot read the published profile.
+        item.mkdir(mode=0o700)
+        item.chmod(0o700 if private and item == path else 0o755)
         protected(item, directory=True)
     return protected(path, directory=True, private=private)
+
+
+def readable(base):
+    """Repair a profile folder an earlier updater created for root only."""
+    if base.exists():
+        protected(base, directory=True)
+        if stat.S_IMODE(base.stat().st_mode) != 0o755:
+            base.chmod(0o755)
 
 
 def read_owned(path, limit, *, private=False):
@@ -222,6 +233,7 @@ def _synchronize(client, root, activation, result):
     target = plain(base / 'manifest.json')
     ledger = ledger_value(ledger_path)
     result['revision'] = ledger['highwater']['revision']
+    readable(base)
     previous = current_hash(target)
     pending = ledger['pending']
     if pending:

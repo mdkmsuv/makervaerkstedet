@@ -120,10 +120,11 @@ class LocalAppearanceHTTPTests(unittest.TestCase):
                 status, body = get(server.server_port, '/school-theme.css')
                 self.assertEqual(status, 200)
                 self.assertEqual(body, b'/* local overlay */')
-                status, body = get(server.server_port, '/')
+                self.assertEqual(get(server.server_port, '/')[0], 410)
+                status, body = get(server.server_port, '/api/school-appearance')
                 self.assertEqual(status, 200)
-                self.assertIn(b'Testskolen', body)
-                self.assertIn(b'/school-appearance/logo', body)
+                self.assertEqual(json.loads(body)['school_name'], 'Testskolen')
+                self.assertEqual(get(server.server_port, '/school-appearance/logo')[0], 200)
                 (root / 'local-appearance' / 'files' / 'teacher.css').write_text('tampered', encoding='utf-8')
                 status, _ = get(server.server_port, '/api/school-appearance')
                 self.assertEqual(status, 503)
@@ -157,7 +158,8 @@ class LocalAppearanceHTTPTests(unittest.TestCase):
                     status, body = get(server.server_port, '/api/school-appearance')
                     self.assertEqual(status, 200)
                     self.assertEqual(json.loads(body)['school_name'], 'Testskolen')
-                    self.assertEqual(get(server.server_port, '/laerer.js')[0], 200)
+                    self.assertEqual(get(server.server_port, '/kontrolpanel.js')[0], 200)
+                    self.assertEqual(get(server.server_port, '/laerer.js')[0], 404)
                     (root / 'local-appearance' / 'files' / 'teacher.css').write_text('tampered', encoding='utf-8')
                     self.assertEqual(get(server.server_port, '/')[0], 503)
                 finally:
@@ -212,13 +214,11 @@ class LocalAppearanceHTTPTests(unittest.TestCase):
                         with self.subTest(colours=colours):
                             (root / 'school.json').write_text(json.dumps(
                                 {'school_name': 'Prøveskolen', 'theme': 'green', **colours}), encoding='utf-8')
-                            for stylesheet in ('/laerer.css', '/kontrolpanel.css'):
-                                status, body = get(server.server_port, stylesheet)
-                                self.assertEqual(status, 200)
-                                self.assertIn(expected, body.decode('utf-8'), stylesheet)
-                                if stylesheet == '/kontrolpanel.css':
-                                    self.assertIn('--school-accent-dark:', body.decode('utf-8'))
-                                    self.assertIn('--school-accent-soft:', body.decode('utf-8'))
+                            status, body = get(server.server_port, '/kontrolpanel.css')
+                            self.assertEqual(status, 200)
+                            self.assertIn(expected, body.decode('utf-8'))
+                            self.assertIn('--school-accent-dark:', body.decode('utf-8'))
+                            self.assertIn('--school-accent-soft:', body.decode('utf-8'))
                 finally:
                     server.shutdown(); server.server_close()
         finally:

@@ -34,7 +34,7 @@ from app.project_origins import DEFAULT_PROJECT_ORIGINS, validate_project_origin
 from app.demo_workshop import demo_component
 from app.laser_images import clean_motif, image_details, prepared_svg
 from app.laser_workflows import LaserWorkflows
-from app.teacher_auth import shared_teacher_code_file, teacher_login_matches
+from app.teacher_auth import installed_teacher_panel, shared_teacher_code_file, teacher_login_matches
 from app.printer_config import ConfigConflict
 from app.laser_inbox_lifecycle import (cleanup_terminal_payload, cleanup_terminal_payloads,
                                         delete_expired_history, enable_incremental_autovacuum,
@@ -340,7 +340,7 @@ class Inbox:
             raise ValueError('Ugyldig kømarkør.')
         return created, job_id
 
-    def summary_page(self, limit=SUMMARY_PAGE_SIZE, cursor=None):
+    def summary_page(self, limit=SUMMARY_PAGE_SIZE, cursor=None, *, filters=None):
         if type(limit) is not int or not 1 <= limit <= SUMMARY_PAGE_SIZE:
             raise ValueError('Køsiden skal være mellem 1 og 10 job.')
         cursor = self._summary_cursor(cursor)
@@ -350,15 +350,47 @@ class Inbox:
                 delete_expired_history(db)
         with self.db() as db:
             db.row_factory = sqlite3.Row
-            where = ''
-            params = []
+            clauses, params = [], []
+            if filters is not None:
+                status = filters.get('status', 'open')
+                if status == 'open':
+                    clauses.append("status != 'done'")
+                elif status in STATUSES:
+                    clauses.append('status = ?')
+                    params.append(status)
+                elif status != 'all':
+                    raise ValueError('Vælg en gyldig status.')
+                if filters.get('classroom'):
+                    clauses.append('classroom = ?')
+                    params.append(filters['classroom'])
+                search = filters.get('query', '').strip().casefold()
+                if search:
+                    db.create_function('fold', 1, str.casefold)
+                    number = re.sub(r'[\s-]', '', search)
+                    if re.fullmatch(r'[0-9a-f]{8}', number):
+                        # A project may itself be named after someone else's receipt.
+                        clauses.append("substr(id, 1, 8) = ?")
+                        params.append(number)
+                    else:
+                        clauses.append("instr(fold(student || ' ' || project), ?) > 0")
+                        params.append(search)
+                classes = [row[0] for row in db.execute(
+                    'SELECT DISTINCT classroom FROM jobs ORDER BY classroom COLLATE NOCASE LIMIT 200')]
             if cursor:
-                where = ' WHERE created_at < ? OR (created_at = ? AND id < ?)'
+                clauses.append('(created_at < ? OR (created_at = ? AND id < ?))')
                 params.extend((cursor[0], cursor[0], cursor[1]))
+            where = ' WHERE ' + ' AND '.join(clauses) if clauses else ''
             params.append(limit + 1)
+            # Only the authenticated panel needs the current workflow step.
+            # The station's paged queue keeps its original, smaller contract.
+            teacher_info = ',workflow,physical_done' if filters is not None else ''
+            if filters is not None:
+                stations = [{'id': row['id'], 'name': row['name']} for row in db.execute(
+                    'SELECT id, name FROM laser_stations WHERE enabled=1 AND workflow IS NOT NULL '
+                    'ORDER BY name COLLATE NOCASE, id LIMIT 100')]
             rows = db.execute(
                 'SELECT id,created_at,student,classroom,project,status,details,payload_available,modes AS imageModes,'
-                'station_id,workflow_authorized,handoff_claimed,workflow_complete,workflow_step,workflow_version '
+                'station_id,workflow_authorized,handoff_claimed,workflow_complete,workflow_step,workflow_version' + teacher_info + ' '
                 'FROM jobs LEFT JOIN image_settings ON jobs.id=image_settings.job_id' + where +
                 ' ORDER BY created_at DESC,id DESC LIMIT ?', params).fetchall()
         more = len(rows) > limit
@@ -384,8 +416,15 @@ class Inbox:
                 'handoff_claimed': bool(row['handoff_claimed']), 'workflow_complete': bool(row['workflow_complete']),
                 'workflow_step': row['workflow_step'], 'workflow_version': row['workflow_version'],
             })
+            if filters is not None:
+                result[-1].update(linked=bool(row['workflow']), width=details.get('width'), height=details.get('height'))
+                if row['workflow'] and active:
+                    result[-1]['workflow'] = self.workflows._public_job(row)
         next_cursor = f'{rows[-1]["created_at"]}|{rows[-1]["id"]}' if more else None
         body = {'jobs': result, 'nextCursor': next_cursor}
+        if filters is not None:
+            body['classrooms'] = classes
+            body['stations'] = stations
         if len(json.dumps(body, ensure_ascii=False).encode('utf-8')) > SUMMARY_MAX_BYTES:
             raise ValueError('Køsiden er for stor selv i den begrænsede side. Reducér billedmængden på jobbet.')
         return body
@@ -395,11 +434,14 @@ class Inbox:
             row = db.execute('SELECT svg,payload_available FROM jobs WHERE id=?',(job_id,)).fetchone()
         return row[0] if row and row[1] else None
 
-    def status(self, job_id, status, actor='teacher:' + '0' * 32):
+    def status(self, job_id, status, actor='teacher:' + '0' * 32, *, expected=None):
         if status not in STATUSES:
             raise ValueError('Vælg Modtaget, Klar eller Færdig.')
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
+            if expected is not None and not db.execute(
+                    'SELECT 1 FROM jobs WHERE id=? AND status=? AND workflow IS NULL', (job_id, expected)).fetchone():
+                raise ConfigConflict('Afleveringen er ændret eller har en arbejdsgang. Hent køen igen.')
             if self.workflows.legacy_status(job_id, status, actor, db=db):
                 return
             row = db.execute('SELECT status FROM jobs WHERE id=?',(job_id,)).fetchone()
@@ -512,6 +554,44 @@ class Handler(BaseHTTPRequestHandler):
                 or not hmac.compare_digest(auth[0].encode(), ('Bearer ' + self.inbox.makerspace_key).encode())):
             raise PermissionError('Laseradministrationen kræver lokal tjenesteadgang.')
 
+    def drawing(self, job_id, *, source=False, preview=False, download=False):
+        try:
+            svg = self.inbox.svg(job_id) if source else self.inbox.prepared(job_id, not preview)
+        except ValueError as error:
+            return self.reply(409, {'error': str(error)})
+        if svg is None:
+            return self.reply(404, {'error': 'Afleveringen findes ikke.'})
+        if preview:
+            tree = ET.fromstring(svg)
+            for group in tree.findall(f'{{{NS}}}g'):
+                group.set('stroke-width', '0.4')
+            svg = ET.tostring(tree, encoding='unicode')
+        headers = {'Content-Disposition': f'attachment; filename="tegning-{job_id[:8]}.svg"'} if download else None
+        return self.reply(200, svg, 'image/svg+xml', headers)
+
+    def panel_read(self, resource):
+        try:
+            self.require_makerspace()
+            if resource == 'jobs':
+                query = parse_qs(urlparse(self.path).query, max_num_fields=5)
+                if set(query) - {'cursor', 'limit', 'classroom', 'status', 'query'} or any(
+                        len(values) != 1 or len(values[0]) > 200 for values in query.values()):
+                    raise ValueError('Kontrollér søgningen i laserkøen.')
+                options = {key: values[0] for key, values in query.items()}
+                return self.reply(200, self.inbox.summary_page(
+                    limit=int(options.pop('limit', SUMMARY_PAGE_SIZE)), cursor=options.pop('cursor', None),
+                    filters=options))
+            match = re.fullmatch(r'jobs/([a-f0-9]{32})/(source|download|preview)', resource)
+            if not match:
+                return self.reply(404, {'error': 'Ukendt laserfunktion.'})
+            return self.drawing(match[1], source=match[2] == 'source', preview=match[2] == 'preview')
+        except PermissionError as error:
+            return self.reply(401, {'error': str(error)})
+        except (ValueError, TypeError):
+            return self.reply(400, {'error': 'Kontrollér søgningen i laserkøen.'})
+        except (sqlite3.Error, OSError):
+            return self.reply(503, {'error': 'Laserkøen er midlertidigt utilgængelig.'})
+
     def do_GET(self):
         route = unquote(urlparse(self.path).path)
         teacher_surface = self.server.surface == 'teacher'
@@ -526,6 +606,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, appearance)
         if route.startswith('/api/') and not teacher_surface:
             return self.reply(404,{'error':'Siden findes ikke.'})
+        if route.startswith('/api/makerspace/laser/panel/'):
+            return self.panel_read(route.removeprefix('/api/makerspace/laser/panel/'))
         if route == '/api/makerspace/laser':
             try:
                 self.require_makerspace()
@@ -560,18 +642,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.teacher():
                 return
             query=parse_qs(urlparse(self.path).query)
-            preview_requested=query.get('preview')==['1']
-            try:svg = self.inbox.svg(match[1]) if query.get('source')==['1'] else self.inbox.prepared(match[1],not preview_requested)
-            except ValueError as error:return self.reply(409,{'error':str(error)})
-            if svg is None:
-                return self.reply(404,{'error':'Afleveringen findes ikke.'})
-            if preview_requested:
-                preview = ET.fromstring(svg)
-                for group in preview.findall(f'{{{NS}}}g'):
-                    group.set('stroke-width','0.4')
-                svg = ET.tostring(preview,encoding='unicode')
-            headers = {'Content-Disposition':f'attachment; filename="tegning-{match[1][:8]}.svg"'} if query.get('download')==['1'] else None
-            return self.reply(200,svg,'image/svg+xml',headers)
+            return self.drawing(match[1], source=query.get('source') == ['1'],
+                                preview=query.get('preview') == ['1'], download=query.get('download') == ['1'])
         if route == '/project-import-config.js' and not teacher_surface:
             origins = getattr(self.server, 'project_origins', DEFAULT_PROJECT_ORIGINS)
             script = ('Object.defineProperty(window, \"ElevhubProjectOrigins\", '
@@ -589,9 +661,12 @@ class Handler(BaseHTTPRequestHandler):
         # on the pupil computer by the installed-app gateway
         # (laser_local.create_installed_servers). This server has no editor
         # pages: /laser.html, /folie.html and /laservaerksted/ are 404 here.
-        if teacher_surface and route == '/':
-            route = '/laser-teacher.html'
-        surface_files = {'/laser-teacher.html','/laser-teacher.js','/laser-teacher.css'} if teacher_surface else {'/project-import.js'}
+        if teacher_surface and route in ('/', '/laser-teacher.html'):
+            origin = installed_teacher_panel(self.server.data_root)
+            if not origin:
+                return self.reply(410, 'Åbn Laser i skolens lærerpanel.', 'text/plain; charset=utf-8')
+            return self.reply(302, b'', headers={'Location': origin + '/#laser'})
+        surface_files = set() if teacher_surface else {'/project-import.js'}
         allowed = route in surface_files | {'/laser.css','/laser-workshop.css','/vinyl-workshop.css','/desktop-studio.css','/school-theme.css','/school-theme.js','/favicon.svg','/assets/workshop-laser-v1.webp','/assets/workshop-vinyl-v1.webp','/assets/workshop-3d-bauhaus-v1.png','/assets/metrophobic-latin.ttf','/assets/klostermarksskolen-logo.png','/assets/Metrophobic-OFL.txt','/assets/Paper-MIT.txt','/assets/OpenType-MIT.txt','/assets/ImageTracer-UNLICENSE.txt','/assets/Clipper-LICENSE.txt'}
         file = ROOT / 'web' / route.lstrip('/')
         if not allowed or not file.is_file():
@@ -605,7 +680,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             route = urlparse(self.path).path
-            if route in ('/api/makerspace/laser/commands', '/api/makerspace/laser/maintenance'):
+            panel = route.startswith('/api/makerspace/laser/panel/')
+            if panel or route in ('/api/makerspace/laser/commands', '/api/makerspace/laser/maintenance'):
                 try:
                     self.require_makerspace()
                 except PermissionError as error:
@@ -628,6 +704,23 @@ class Handler(BaseHTTPRequestHandler):
             student_routes = {'/api/laser/submit', '/api/laser/boxes'}
             if (not teacher_surface and route not in student_routes) or (teacher_surface and route in student_routes):
                 return self.reply(404,{'error':'Funktionen findes ikke.'})
+            if panel:
+                match = re.fullmatch(r'/api/makerspace/laser/panel/jobs/([a-f0-9]{32})/(status|image-mode)', route)
+                if not match:
+                    return self.reply(404, {'error': 'Ukendt laserfunktion.'})
+                if (set(data) != {'actor', 'params'} or not isinstance(data['actor'], str)
+                        or not re.fullmatch(r'teacher:[a-f0-9]{32}', data['actor']) or not isinstance(data['params'], dict)):
+                    raise ValueError('Ugyldig laserhandling.')
+                params = data['params']
+                if match[2] == 'image-mode':
+                    if set(params) != {'imageId', 'mode'} or not all(isinstance(v, str) for v in params.values()):
+                        raise ValueError('Vælg en metode til billedet.')
+                    return self.reply(200, {'imageModes': self.inbox.image_mode(match[1], params['imageId'], params['mode'])})
+                if (set(params) != {'status', 'expected', 'confirmed'} or params['confirmed'] is not True
+                        or not all(isinstance(params[key], str) and params[key] in STATUSES for key in ('status', 'expected'))):
+                    raise ValueError('Vælg en aflevering og bekræft handlingen.')
+                self.inbox.status(match[1], params['status'], actor=data['actor'], expected=params['expected'])
+                return self.reply(200, {'ok': True})
             if route == '/api/makerspace/laser/maintenance':
                 self.require_makerspace()
                 if set(data) != {'action', 'holder_id'}:
@@ -757,12 +850,12 @@ def main(argv=None):
         teacher_thread = threading.Thread(target=teacher_server.serve_forever,daemon=True)
         teacher_thread.start()
         teacher_started = True
-        print(f'Laserværksted: http://{args.host}:{args.port}/',flush=True)
-        print(f'Lærerside: http://{args.teacher_host}:{args.teacher_port}/',flush=True)
-        if server.inbox.shared_code_file is None:
-            print(f'Lærerkoden ligger i {data / "laererkode.txt"}',flush=True)
-        else:
-            print('Log ind med den lærerkode, der er valgt i skolens kontrolpanel.', flush=True)
+        print(f'Laserkøen modtager opgaver på port {args.port}.', flush=True)
+        panel = installed_teacher_panel(data)
+        if panel:
+            print(f'Lærerpanel: {panel}/#laser',flush=True)
+        elif server.inbox.shared_code_file is None:
+            print(f'Lokal kø uden tilknyttet lærerpanel. Koden ligger i {data / "laererkode.txt"}', flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
         pass

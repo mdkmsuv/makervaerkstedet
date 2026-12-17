@@ -23,7 +23,7 @@ function Enable-PrintLan([string]$InstallPath, [int]$Port, [string]$TaskName) {
         }
     }
     $options = @{Name=$ruleName; DisplayName='Printvaerksted - skolens lokalnet';
-        Description='Elevside og laererside fra samme lokale netvaerk.';
+        Description='Printkoe paa skolens lokale netvaerk.';
         Enabled='True'; Direction='Inbound'; Action='Allow'; Profile='Any';
         Program=$pythonPath; Protocol='TCP'; LocalPort=$Port;
         RemoteAddress='LocalSubnet'; EdgeTraversalPolicy='Block'}
@@ -54,7 +54,7 @@ function Write-PrintNetworkInfo([string]$InstallPath, [int]$Port) {
         "http://$($env:COMPUTERNAME):$Port/", '',
         'Hvis computernavnet ikke virker, proev en af disse IP-adresser:')
     foreach ($address in $addresses) { $lines += "http://${address}:$Port/" }
-    $lines += @('', 'Laerersiden har /laerer efter adressen og bruger den aftalte laererkode.',
+    $lines += @('', 'Aabn Laererpanel paa skolens server, og vaelg 3D-printere for at se printopgaver.',
         'Alle bruger samme printere og samme koe. Installer kun koeprogrammet paa vaertscomputeren.',
         'Vaertscomputeren skal vaere taendt og paa netvaerket. Browseren maa gerne vaere lukket.',
         'Adgangen er begraenset til det lokale subnet. Skolens netvaerk kan have yderligere spaerringer.',

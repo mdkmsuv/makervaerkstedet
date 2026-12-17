@@ -18,7 +18,7 @@ import secrets
 
 from .bambu import BambuPrinter
 from .camera import Cameras
-from .core import Queue, SubmissionBlocked
+from .core import FilamentUnavailable, Queue, SubmissionBlocked
 from .maintenance import MaintenanceError, SUBMISSION_MESSAGE
 from .instance import InstanceLock
 from .runtime_health import runtime_snapshot
@@ -40,7 +40,7 @@ from .job_diagnostics import read_diagnostic
 from .school_appearance import (school_appearance, school_appearance_asset,
                                 school_appearance_manifest_present,
                                 render_local_html)
-from .teacher_auth import TeacherAuth, LoginLimited, shared_teacher_code_file
+from .teacher_auth import TeacherAuth, LoginLimited, installed_teacher_panel, shared_teacher_code_file
 from .project_origins import DEFAULT_PROJECT_ORIGINS, validate_project_origins, configured_project_origins
 from .demo_workshop import demo_component, demo_printers, demo_driver
 
@@ -199,7 +199,7 @@ class Application:
         for driver in self.drivers.values():
             driver.start()
         self.cameras = None if demo else Cameras(self.folder, self.queue)
-        self.worker = Worker(self.queue, self.slicer, self.drivers)
+        self.worker = Worker(self.queue, self.slicer, self.drivers, cameras=self.cameras)
         self.worker.start()
         self.firmware = FirmwareChecks(self.folder, enabled=not demo and any(p.get('model') == 'A1 mini' for p in self.settings['printers']))
         self.firmware.start()
@@ -361,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def require_admin(self):
         if not self.is_admin():
-            raise PermissionError('Indtast lærerkoden for at åbne lærersiden.')
+            raise PermissionError('Log ind i lærerpanelet.')
 
     def require_bridge(self):
         authorizations = self.headers.get_all('Authorization', [])
@@ -419,11 +419,80 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         return 'ip:' + str(peer)
 
+    def teacher_resource(self, path):
+        if path == '/api/maintenance':
+            self.send(200, self.app.queue.maintenance_snapshot())
+        elif path == '/api/firmware':
+            self.send(200, self.app.firmware.snapshot())
+        elif path == '/api/library':
+            query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            if set(query) - {'page', 'page_size', 'query'} or any(len(v) != 1 for v in query.values()):
+                raise ValueError('Ugyldige biblioteksparametre.')
+            page = int(query.get('page', ['1'])[0])
+            page_size = int(query.get('page_size', ['25'])[0])
+            self.send(200, self.app.queue.library_page(page, page_size,
+                                                     query.get('query', [''])[0]))
+        elif path == '/api/library/storage':
+            self.send(200, self.app.queue.library_storage())
+        elif path.startswith('/api/library/'):
+            parts = path.strip('/').split('/')
+            if len(parts) != 4 or parts[3] != 'download':
+                self.send(404, {'error': 'Filen blev ikke fundet.'})
+                return
+            file_id = parts[2]
+            if not re.fullmatch(r'[0-9a-f]{64}', file_id):
+                raise ValueError('Ugyldigt fil-id.')
+            payload, filename = self.app.queue.library_download_entry(file_id)
+            safe_name = Path(str(filename or file_id)).name
+            self.send(200, payload, 'application/octet-stream', {'Content-Disposition': "attachment; filename=\"model.stl\"; filename*=UTF-8''" + quote(safe_name, safe='')})
+        elif path.startswith('/api/jobs/diagnostics/'):
+            job_id = path.rsplit('/', 1)[-1]
+            if not re.fullmatch(r'[0-9a-f]{32}', job_id):
+                raise ValueError('Ugyldigt job-id.')
+            if read_diagnostic is None:
+                raise ValueError('Fejloplysninger er ikke tilgængelige.')
+            self.send(200, read_diagnostic(self.app.folder, job_id))
+        elif path.startswith('/api/camera/'):
+            if not self.app.cameras:
+                raise ValueError('Kameraer findes kun i skoleversionen.')
+            parts = path.strip('/').split('/')
+            if len(parts) == 4 and parts[2] == 'image':
+                self.send(200, self.app.cameras.image(parts[3]), 'image/jpeg')
+            elif len(parts) == 4 and parts[2] == 'status':
+                self.send(200, self.app.cameras.status(parts[3]))
+            else:
+                self.send(404, {'error': 'Kameraet blev ikke fundet.'})
+
+    def panel_read(self, resource):
+        image = re.fullmatch(r'camera/image/([A-Za-z0-9][A-Za-z0-9_-]{0,79})/([a-f0-9]{32})', resource)
+        if image and self.app.cameras:
+            return self.send(200, self.app.cameras.image(image[1], token=image[2]), 'image/jpeg')
+        review = re.fullmatch(r'review/([A-Za-z0-9][A-Za-z0-9_-]{0,79})', resource)
+        if review:
+            try:
+                return self.send(200, self.app.queue.printer_review(review[1]))
+            except ConfigConflict as error:
+                return self.send(409, {'error': str(error)})
+        receipt = re.fullmatch(r'receipt/([a-f0-9]{8})', resource)
+        if receipt:
+            return self.send(200, self.app.queue.print_receipt(receipt[1]))
+        if resource == 'issues':
+            return self.send(200, self.app.queue.print_issues())
+        if resource == 'print-access':
+            return self.send(200, {'settings': self.app.queue.print_guard_settings()})
+        if not re.fullmatch(r'(?:maintenance|firmware|library(?:/storage|/[0-9a-f]{64}/download)?'
+                            r'|jobs/diagnostics/[0-9a-f]{32})', resource):
+            return self.send(404, {'error': 'Ukendt printerfunktion.'})
+        return self.teacher_resource('/api/' + resource)
+
     def do_GET(self):
         try:
             if not self.allowed_host():
-                return self.send(403, {'error': 'Denne adresse må ikke åbne Printværkstedet.'})
+                return self.send(403, {'error': 'Denne adresse må ikke åbne 3D-print.'})
             path = urlparse(self.path).path
+            if path.startswith('/api/makerspace/printers/panel/'):
+                self.require_bridge()
+                return self.panel_read(path.removeprefix('/api/makerspace/printers/panel/'))
             if path == '/api/makerspace/printers':
                 self.require_bridge()
                 self.send(200, self.app.printer_bridge.snapshot())
@@ -439,6 +508,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == '/api/auth/status':
                 self.send(200, {'teacher': self.app.auth.session(self.headers.get('Cookie'))})
             elif path == '/api/state':
+                # Older servers ignore this query and return their ordinary pupil snapshot.
+                if urlparse(self.path).query == 'view=colours':
+                    return self.send(200, self.app.queue.filament_snapshot())
                 self.send(200, self.public_state())
             elif path == '/api/print-access':
                 self.require_admin()
@@ -451,55 +523,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.app.printer_bridge.certificate_snapshot()
                 result['queue'] = {'paused': self.app.queue.paused}
                 self.send(200, result)
-            elif path == '/api/maintenance':
+            elif path in ('/api/maintenance', '/api/firmware', '/api/library') or path.startswith(
+                    ('/api/library/', '/api/jobs/diagnostics/', '/api/camera/')):
                 self.require_admin()
-                self.send(200, self.app.queue.maintenance_snapshot())
-            elif path == '/api/firmware':
-                self.require_admin()
-                self.send(200, self.app.firmware.snapshot())
-            elif path == '/api/library':
-                self.require_admin()
-                query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
-                if set(query) - {'page', 'page_size', 'query'} or any(len(v) != 1 for v in query.values()):
-                    raise ValueError('Ugyldige biblioteksparametre.')
-                page = int(query.get('page', ['1'])[0])
-                page_size = int(query.get('page_size', ['25'])[0])
-                self.send(200, self.app.queue.library_page(page, page_size,
-                                                         query.get('query', [''])[0]))
-            elif path == '/api/library/storage':
-                self.require_admin()
-                self.send(200, self.app.queue.library_storage())
-            elif path.startswith('/api/library/'):
-                self.require_admin()
-                parts = path.strip('/').split('/')
-                if len(parts) != 4 or parts[3] != 'download':
-                    self.send(404, {'error': 'Filen blev ikke fundet.'})
-                    return
-                file_id = parts[2]
-                if not re.fullmatch(r'[0-9a-f]{64}', file_id):
-                    raise ValueError('Ugyldigt fil-id.')
-                payload, filename = self.app.queue.library_download_entry(file_id)
-                safe_name = Path(str(filename or file_id)).name
-                self.send(200, payload, 'application/octet-stream', {'Content-Disposition': "attachment; filename=\"model.stl\"; filename*=UTF-8''" + quote(safe_name, safe='')})
-            elif path.startswith('/api/jobs/diagnostics/'):
-                self.require_admin()
-                job_id = path.rsplit('/', 1)[-1]
-                if not re.fullmatch(r'[0-9a-f]{32}', job_id):
-                    raise ValueError('Ugyldigt job-id.')
-                if read_diagnostic is None:
-                    raise ValueError('Fejloplysninger er ikke tilgængelige.')
-                self.send(200, read_diagnostic(self.app.folder, job_id))
-            elif path.startswith('/api/camera/'):
-                self.require_admin()
-                if not self.app.cameras:
-                    raise ValueError('Kameraer findes kun i skoleversionen.')
-                parts = path.strip('/').split('/')
-                if len(parts) == 4 and parts[2] == 'image':
-                    self.send(200, self.app.cameras.image(parts[3]), 'image/jpeg')
-                elif len(parts) == 4 and parts[2] == 'status':
-                    self.send(200, self.app.cameras.status(parts[3]))
-                else:
-                    self.send(404, {'error': 'Kameraet blev ikke fundet.'})
+                self.teacher_resource(path)
             elif path == '/api/health':
                 self.send(200, {'ok': True, 'demo': self.app.demo, 'instance': instance_id(self.app.folder), **self.server.runtime_health})
             elif path == '/api/school-appearance':
@@ -522,7 +549,13 @@ class Handler(BaseHTTPRequestHandler):
                 body = ('Object.defineProperty(window, "ElevhubProjectOrigins", '
                         '{value: Object.freeze(' + json.dumps(self.server.project_origins) + ')});')
                 self.send(200, body.encode('utf-8'), 'text/javascript; charset=utf-8')
-            elif path in ('/', '/laerer'):
+            elif path in ('/laerer', '/laerer/', '/laerer.html'):
+                origin = installed_teacher_panel(self.app.folder)
+                if not origin:
+                    return self.send(410, 'Åbn 3D-print i skolens lærerpanel.'.encode(), 'text/plain; charset=utf-8')
+                # No fragment: browsers retain existing #printer-ID bookmarks.
+                return self.send(302, b'', headers={'Location': origin + '/?vis=printopgaver'})
+            elif path == '/':
                 appearance = school_appearance(self.app.folder)
                 if appearance is None and school_appearance_manifest_present(self.app.folder):
                     return self.send(503, {'error': 'Den lokale skoleprofil kunne ikke valideres.'})
@@ -565,7 +598,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             if not self.allowed_host():
-                return self.send(403, {'error': 'Denne adresse må ikke ændre Printværkstedet.'})
+                return self.send(403, {'error': 'Denne adresse må ikke ændre printkøen.'})
             host = self.headers.get('Host', '')
             origin = self.headers.get('Origin')
             if origin and origin not in (f'http://{host}', f'https://{host}'):
@@ -580,7 +613,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= limit:
                 self.send(413, {'error': 'Filen eller forespørgslen er for stor.'})
                 return
-            if path in ('/api/makerspace/printers/commands', '/api/makerspace/printers/maintenance',
+            panel = path.startswith('/api/makerspace/printers/panel/')
+            if panel or path in ('/api/makerspace/printers/commands', '/api/makerspace/printers/maintenance',
                         '/api/makerspace/printers/plates', '/api/makerspace/printers/print-access',
                         '/api/makerspace/printers/print-queue'):
                 self.require_bridge()
@@ -599,6 +633,32 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(body)
             if not isinstance(data, dict):
                 raise ValueError('Ugyldig forespørgsel.')
+            if panel:
+                if (set(data) != {'actor', 'params'} or not isinstance(data['actor'], str)
+                        or not re.fullmatch('teacher:[a-f0-9]{32}', data['actor']) or not isinstance(data['params'], dict)):
+                    raise ValueError('Ugyldig printerhandling.')
+                actor, data = data['actor'], data['params']
+                resource = path.removeprefix('/api/makerspace/printers/panel/')
+                if resource in ('release', 'resolve'):
+                    if (data.get('confirmed') is not True or not isinstance(data.get('id'), str)
+                            or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}', data['id'])):
+                        raise ValueError('Vælg en printer og bekræft handlingen.')
+                    if resource == 'release':
+                        if set(data) != {'id', 'token', 'confirmed'} or not isinstance(data['token'], str):
+                            raise ValueError('Kontrollér den aktuelle plade.')
+                        return self.send(200, self.app.queue.confirm_plate(data['id'], data['token'], actor=actor))
+                    if (set(data) != {'id', 'job', 'result', 'confirmed'} or not isinstance(data['job'], str)
+                            or not re.fullmatch('[a-f0-9]{32}', data['job']) or not isinstance(data['result'], str)):
+                        raise ValueError('Vælg et aktuelt print.')
+                    self.app.queue.resolve_review(data['id'], data['job'], data['result'])
+                    return self.send(200, {'ok': True})
+                # Only this list of existing teacher operations can be called
+                # from the signed-in panel. No service, upload or auth routes.
+                if not re.fullmatch(r'(?:camera/capture|library/(?:policy|[a-f0-9]{64}/(?:reprint|retry|delete))'
+                                    r'|maintenance/complete|firmware/(?:check|acknowledge)|print-access/settings'
+                                    r'|printers/discover|demo/finish)', resource):
+                    return self.send(404, {'error': 'Ukendt printerfunktion.'})
+                path = '/api/' + resource
             if path == '/api/makerspace/printers/print-access':
                 if set(data) != {'id'}:
                     raise ValueError('Vælg en blokering fra listen.')
@@ -754,6 +814,9 @@ class Handler(BaseHTTPRequestHandler):
                       headers={'Retry-After': 1})
         except PermissionError as error:
             self.send(401, {'error': str(error)})
+        except FilamentUnavailable as error:
+            # Keep 400 for older gateways and give new ones a stable reason for retry.
+            self.send(400, {'code': 'colour_unavailable', 'error': str(error)})
         except SubmissionBlocked as error:
             self.send(429, {'error': str(error), 'retry_after': error.retry_after},
                       headers={'Retry-After': error.retry_after} if error.retry_after else None)
@@ -823,13 +886,14 @@ def main():
         server = Server((args.host, args.port), Handler,
                         project_origin_config=app.folder / 'print-project-origins.json')
         server.app = app
-        print(f"Printværksted: http://localhost:{args.port}")
-        print(f"Lærerside: http://localhost:{args.port}/laerer")
-        if app.auth.shared_file is None:
-            print(f"Lærerkoden ligger i: {folder / 'laererkode.txt'}")
-        else:
-            print('Brug skolens lærerkode fra kontrolpanelet.')
-        print('DEMOVERSION - ingen fysiske printere' if app.demo else 'Skolens printere - tilføj dem på lærersiden')
+        print(f"Printkøen lytter på port {args.port}.")
+        panel = installed_teacher_panel(folder)
+        if panel:
+            print(f"Lærerpanel: {panel}/#printopgaver")
+        elif app.auth.shared_file is None:
+            print(f"Lokal kø uden tilknyttet lærerpanel. Koden ligger i {folder / 'laererkode.txt'}")
+        if app.demo:
+            print('Demotilstand uden fysiske printere.')
         server.serve_forever()
     except KeyboardInterrupt:
         pass

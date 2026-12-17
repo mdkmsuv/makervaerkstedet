@@ -36,10 +36,6 @@ def interrupted(*_):
     raise KeyboardInterrupt
 
 
-signal.signal(signal.SIGTERM, interrupted)
-if hasattr(signal, 'SIGHUP'):  # absent on Windows
-    signal.signal(signal.SIGHUP, interrupted)
-
 NATIVE_WINDOWS = not hasattr(os, 'O_DIRECTORY')
 if NATIVE_WINDOWS:
     # Windows development PC without WSL. Two pupil-computer checks have no
@@ -67,6 +63,11 @@ if NATIVE_WINDOWS:
 
 
 class NoSchool:
+    def colours(self):
+        # The real local colour route, with no central connection or submission.
+        return 200, {'colours': [{'hex': '#3678DC', 'name': 'Blå', 'ready': 1},
+                                {'hex': '#E84142', 'name': 'Rød', 'ready': 0}]}
+
     def health(self):
         return 503, {'error': 'Syntetisk offline-test; ingen skoleforbindelse.'}
 
@@ -101,10 +102,13 @@ class PublicLibrary:
         return {**self.status(), 'svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><path d="M0 0H40V20H0Z" fill="black"/></svg>'}
 
 
-def stage_inputs(stage):
-    for app_id in ('laser', 'folie', '3dprint', 'scratch', 'microbit'):
-        if os.environ.get('MKV_INSTALLED_APP_FILTER') and app_id != os.environ['MKV_INSTALLED_APP_FILTER']:
-            continue
+def stage_inputs(stage, app_ids=None):
+    if app_ids is None:
+        selected = os.environ.get('MKV_INSTALLED_APP_FILTER')
+        app_ids = (selected,) if selected else ('laser', 'folie', '3dprint', 'scratch', 'microbit')
+    for app_id in app_ids:
+        if app_id not in ('laser', 'folie', '3dprint', 'scratch', 'microbit'):
+            raise ValueError('Unknown built-in app fixture')
         folder = stage / 'apps' / app_id
         folder.mkdir(parents=True)
         shutil.copy2(ROOT / 'apps' / app_id / 'app.json', folder / 'app.json')
@@ -136,6 +140,39 @@ def stage_inputs(stage):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
     return shared
+
+
+def project_servers(stage, app_ids=('laser', 'folie', '3dprint'), shelf_port=0):
+    """Serve the package entries and a disposable project store on loopback."""
+    shared = stage_inputs(stage, app_ids)
+    apps = discover_apps(stage / 'apps')
+    assert {a['id'] for a in apps} == set(app_ids)
+    return _servers(stage, apps, shared, stage, shelf_port)
+
+
+def _servers(stage, apps, shared, profile, shelf_port=0):
+    for app in apps:
+        app['port'] = 0
+    store = Projektarkiv(stage / 'archive', apps=apps)
+    sessions = WorkshopSessions(kinds={a['project']['kind'] for a in apps if a.get('project')})
+    shelf = make_server(shelf_port, store, apps=apps, sessions=sessions,
+                        workshops={}, data_root=profile, shared_root=shared)
+    servers = create_installed_servers(apps, NoSchool(), NoSchool(), projects_port=shelf.server_port,
+                                       data_root=profile, shared_root=shared, library_client=PublicLibrary())
+    urls = {}
+    for app in apps:
+        if uses_gateway(app):
+            server = next(s for s in servers if s.descriptor['id'] == app['id'])
+        else:
+            server = make_server(0, store, app=app['id'], assets=app['assets'], apps=apps,
+                                 sessions=sessions, descriptor=app, workshops={},
+                                 data_root=profile, shared_root=shared)
+            servers.append(server)
+        app['port'] = server.server_port
+        app['start'] = f"http://127.0.0.1:{server.server_port}" + (urlsplit(app['start']).path or '/')
+        urls[app['id']] = app['start']
+    shelf.workshop_urls.update(urls)
+    return shelf, servers, urls
 
 
 def stage_profile(stage):
@@ -207,20 +244,16 @@ def stage_home(stage, apps, config):
     return home
 
 
-with tempfile.TemporaryDirectory(prefix='mkv-installed-browser-') as temporary:
+def serve(temporary):
     stage = Path(temporary)
     shared = stage_inputs(stage)
     profile, config = stage_profile(stage)
     apps = discover_apps(stage / 'apps')
     assert len(apps) == (1 if os.environ.get('MKV_INSTALLED_APP_FILTER') else 5)
-    for app in apps:
-        app['port'] = 0
-    store = Projektarkiv(stage / 'state', apps=apps)
-    sessions = WorkshopSessions(kinds={a['project']['kind'] for a in apps if a.get('project')})
-    servers = []
+    shelf, servers, urls = _servers(stage, apps, shared, profile)
     stop = threading.Event()
     token = uuid.uuid4().hex
-    shelf = make_server(0, store, apps=apps, sessions=sessions, workshops={}, data_root=profile,shared_root=shared)
+
     class FixtureHandler(Handler):
         def do_GET(self):
             if self.path == '/qa/catalogue':
@@ -237,21 +270,7 @@ with tempfile.TemporaryDirectory(prefix='mkv-installed-browser-') as temporary:
                 self.dispatch()
     shelf.RequestHandlerClass = FixtureHandler
     servers.append(shelf)
-    gateways = create_installed_servers(apps, NoSchool(), NoSchool(), projects_port=shelf.server_port,
-        data_root=profile, shared_root=shared, library_client=PublicLibrary())
-    servers.extend(gateways)
-    urls = {}
-    for app in apps:
-        if uses_gateway(app):
-            server = next(s for s in gateways if s.descriptor['id'] == app['id'])
-        else:
-            server = make_server(0, store, app=app['id'], assets=app['assets'], apps=apps,
-                sessions=sessions, descriptor=app, workshops={}, data_root=profile,shared_root=shared)
-            servers.append(server)
-        app['port'] = server.server_port
-        app['start'] = 'http://127.0.0.1:' + str(server.server_port) + (urlsplit(app['start']).path or '/')
-        urls[app['id']] = app['start']
-    workshops = {a['id']: a['start'] for a in apps}
+    workshops = dict(urls)
     config['shelf_url'] = 'http://127.0.0.1:' + str(shelf.server_port) + '/_elevhub/projekter/'
     home = stage_home(stage, apps, config)
     for server in servers:
@@ -272,3 +291,11 @@ with tempfile.TemporaryDirectory(prefix='mkv-installed-browser-') as temporary:
         for server in servers:
             server.shutdown()
             server.server_close()
+
+
+if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, interrupted)
+    if hasattr(signal, 'SIGHUP'):
+        signal.signal(signal.SIGHUP, interrupted)
+    with tempfile.TemporaryDirectory(prefix='mkv-installed-browser-') as temporary:
+        serve(temporary)

@@ -11,6 +11,9 @@ const STORE_KEY = 'laserstation-plade';
 
 let state = null;
 let jobs = [];
+let queueRead = 0;
+let savedPlate = null;
+const pendingDrawings = new Map();
 let selected = null;
 let drag = null;
 let busy = false;
@@ -35,14 +38,26 @@ const plate = new Map(); // id -> {id, name, short, x, y, rotation, geometry, no
 // --- hjælpere -----------------------------------------------------------------------
 async function api(route, data) {
   const options = data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) };
-  const response = await fetch(route, options);
+  if (route === '/api/station/state' || route === '/api/station/jobs' || route.endsWith('/geometry')) {
+    options.cache = 'no-store';
+    options.signal = AbortSignal.timeout(route.endsWith('/state') ? 6000 : 15000);
+  }
+  let response;
+  try {
+    response = await fetch(route, options);
+  } catch {
+    if (route === '/api/station/login') throw new Error('Laserstationen svarer ikke. Kontrollér forbindelsen.');
+    throw new Error(data === undefined
+      ? 'Laserstationen svarer ikke. Kontrollér forbindelsen.'
+      : 'Svaret mangler. Kontrollér opgavens status, før du prøver igen.');
+  }
   let body = {};
   try { body = await response.json(); } catch { /* tomt svar */ }
   if (response.status === 401) {
     showLogin();
-    throw new Error(body.error || 'Log ind igen.');
+    throw new Error(body?.error || 'Log ind igen.');
   }
-  if (!response.ok) throw new Error(body.error || `Fejl ${response.status}`);
+  if (!response.ok) throw new Error(body?.error || `Fejl ${response.status}`);
   return body;
 }
 
@@ -319,7 +334,9 @@ function plateChanged(resetResults = true) {
     const bottom = Math.max(...boxes.map((b) => b[3]));
     $('bed-status').textContent = `${count} ${count === 1 ? 'elevprodukt' : 'elevprodukter'} på pladen. Brugt område: ${mm(right)} × ${mm(bottom)} mm fra nulpunktet.`;
   }
-  const blocked = !count || list.length > 0 || busy || !!photoData;
+  const blocked = !count || list.length > 0 || busy || !!photoData || !!savedPlate || pendingDrawings.size > 0;
+  $('queue-count').hidden = Boolean(savedPlate);
+  $('bed-status').hidden = Boolean(savedPlate);
   const transfer = state.directTransfer || {};
   $('check').disabled = blocked;
   $('open').disabled = blocked;
@@ -328,7 +345,7 @@ function plateChanged(resetResults = true) {
   $('send-transfer').disabled = blocked || !transfer.available;
   $('open').className = transfer.available ? 'secondary' : 'primary';
   $('transfer-gate').hidden = !!transfer.available;
-  $('transfer-gate').textContent = transfer.available ? '' : `${transfer.message || 'Direkte overførsel til laseren er ikke sat op.'} Brug Åbn i Beam Studio.`;
+  $('transfer-gate').textContent = transfer.available ? '' : transfer.message || 'Direkte overførsel til laseren er ikke sat op.';
   $('auto-place').disabled = !count || busy;
   $('clear').disabled = !count || busy;
   if (resetResults) {
@@ -339,7 +356,7 @@ function plateChanged(resetResults = true) {
     $('transfer-result').textContent = '';
     $('transfer-result').className = 'result';
   }
-  store(STORE_KEY, { items: [...plate.values()].map(({ id, x, y, rotation }) => ({ id, x, y, rotation })) });
+  if (!savedPlate) store(STORE_KEY, { items: [...plate.values()].map(({ id, x, y, rotation }) => ({ id, x, y, rotation })) });
   updateQueueCount();
   renderNextStep(list);
 }
@@ -349,17 +366,28 @@ function renderNextStep(problems = plateProblems().list) {
   let title, detail, target;
   if (busy) {
     title = 'Arbejder …'; detail = 'Vent på resultatet af den handling, du har valgt.';
+  } else if (pendingDrawings.size) {
+    title = 'Henter tegninger …';
+    detail = 'Du kan fortsætte, når de valgte tegninger er vist på pladen.';
   } else if (photoData) {
     title = 'Gør materialefotoet færdigt'; detail = 'Markér de fire hjørner og kontrollér højden. Vælg Brug foto, eller Annullér foto for at fortsætte uden.'; target = 'calibration';
+  } else if (!plate.size && !$('queue-error').hidden) {
+    title = savedPlate ? 'Opdatér for at gendanne pladen' : 'Opdatér afleveringerne';
+    detail = savedPlate ? 'Den gemte placering er bevaret. Hent alle tegninger, før du fortsætter.'
+      : jobs.length ? 'Listen viser den senest hentede kø.' : 'Afleveringerne kunne ikke hentes.';
+    target = 'refresh';
+  } else if (savedPlate) {
+    title = 'Henter den gemte plade …';
+    detail = 'Venter på tegningerne i køen.';
   } else if (!plate.size) {
     title = '1. Vælg afleveringer';
-    detail = jobs.length ? 'Find klasse eller projekt i køen, vælg eventuel billedmetode, og sæt flueben ved de produkter, der skal på pladen.' : 'Eleverne sender fra laserværkstedet på deres computer. Opdatér køen, når en elev har fået en afleveringskvittering.';
+    detail = jobs.length ? 'Søg på afleveringsnummer, eller vælg en klasse. Sæt flueben ved de opgaver, du vil lægge på pladen.' : 'Eleverne sender fra laserværkstedet på deres computer. Opdatér køen, når en elev har fået en afleveringskvittering.';
     target = jobs.length ? 'job-list' : 'refresh';
   } else if (problems.length) {
-    title = 'Flyt emnet ind på pladen'; detail = problems[0]; target = 'problems';
+    title = 'Kontrollér materiale og placering'; detail = problems[0]; target = 'problems';
   } else if (deliveryState) {
     title = '3. Start ved laseren';
-    detail = deliveryState === 'sent' ? 'Filen er sendt; laseren er ikke startet. Start ved maskinen, og afslut afleveringerne, når produkterne er færdige.' : 'Pladen er åbnet i Beam Studio. Start derfra, og afslut afleveringerne, når produkterne er færdige.';
+    detail = deliveryState === 'sent' ? 'Filen er sendt. Laseren er ikke startet. Start ved maskinen, og afslut afleveringerne, når produkterne er færdige.' : 'Pladen er åbnet i Beam Studio. Start derfra, og afslut afleveringerne, når produkterne er færdige.';
     target = 'done-step';
   } else if (state.directTransfer?.available) {
     title = '2. Vælg materiale og send'; detail = 'Vælg det materiale, der ligger i laseren, og vælg Send til laseren eller Åbn i Beam Studio.'; target = 'send-transfer';
@@ -390,21 +418,57 @@ function jobName(job) {
   return `${job.student} (${job.classroom}), ${job.project}`;
 }
 
-async function addToPlate(job, spot) {
+// Build and validate the drawing off-screen. A failed read cannot leave a
+// job in the production payload without a matching, visible drawing.
+async function prepareItem(job, spot) {
   const geometry = await api(`/api/station/jobs/${job.id}/geometry`);
+  if (!Array.isArray(geometry?.bbox) || geometry.bbox.length !== 4 || !geometry.bbox.every(Number.isFinite)
+      || ![geometry.width, geometry.height].every(n => Number.isFinite(n) && n >= 0)
+      || !Array.isArray(geometry.operations) || !geometry.operations.length
+      || !geometry.operations.every(op => Object.hasOwn(OP_LABEL, op))
+      || !Array.isArray(geometry.parts) || !Array.isArray(geometry.images)
+      || (!geometry.parts.length && !geometry.images.length)
+      || !geometry.parts.every(part => typeof part?.d === 'string' && part.d.trim() && geometry.operations.includes(part.op))
+      || !geometry.images.every(image => typeof image?.href === 'string' && image.href && geometry.operations.includes(image.op))) {
+    throw new Error('Tegningen kunne ikke vises. Prøv at hente den igen.');
+  }
   const place = spot || freeSpot(geometry);
   const item = {
     id: job.id, name: jobName(job), short: `${job.student}: ${job.project}`, geometry,
     x: place ? place.x : MARGIN, y: place ? place.y : MARGIN, rotation: place ? place.rotation : 0,
   };
+  return {item, group: renderItem(item), fits: Boolean(place)};
+}
+
+async function addToPlate(job, request) {
+  const {item, group, fits} = await prepareItem(job);
+  if (pendingDrawings.get(job.id) !== request) return;
+  if (savedPlate || $('station').hidden || !jobs.some(j => j.id === job.id && !j.needsChoice)) {
+    throw new Error('Hent køen igen, før du vælger en tegning.');
+  }
+  if (plate.has(job.id)) return;
+  $('items').append(group);
   plate.set(job.id, item);
-  $('items').append(renderItem(item));
   plateChanged();
-  if (!place && !spot) setStatus(`Der er ikke plads til ${item.short}. Flyt, drej eller tag noget af pladen.`);
+  if (!fits) setStatus(`Der er ikke plads til ${item.short}. Flyt, drej eller tag noget af pladen.`);
 }
 
 function setStatus(text) {
   $('bed-status').textContent = text;
+}
+
+function receiptNumber(id) {
+  return id.slice(0, 8).toUpperCase();
+}
+
+function filteredJobs() {
+  const classroom = $('class-filter').value;
+  const query = $('search').value.trim().toLocaleLowerCase('da');
+  const code = query.replace(/[\s-]/g, '');
+  const byNumber = /^[a-f0-9]{8}$/.test(code);
+  const items = jobs.filter(job => (classroom === 'all' || job.classroom === classroom) &&
+    (byNumber ? job.id.startsWith(code) : `${job.student} ${job.project}`.toLocaleLowerCase('da').includes(query)));
+  return {items, byNumber};
 }
 
 function renderJobs() {
@@ -413,35 +477,45 @@ function renderJobs() {
   const chosen = filter.value;
   filter.replaceChildren(html('option', { value: 'all' }, 'Alle klasser'), ...classes.map((c) => html('option', { value: c }, c)));
   filter.value = classes.includes(chosen) ? chosen : 'all';
-  const query = $('search').value.trim().toLocaleLowerCase('da');
-  const visible = jobs.filter((j) => (filter.value === 'all' || j.classroom === filter.value) &&
-    `${j.student} ${j.project}`.toLocaleLowerCase('da').includes(query));
+  const visible = filteredJobs();
   const list = $('job-list');
-  list.replaceChildren(...visible.map(renderJob));
-  $('queue-empty').hidden = visible.length > 0;
+  const active = list.contains(document.activeElement) && document.activeElement;
+  const row = active && active.closest('li.job');
+  const rowId = row && row.querySelector('input').id;
+  const action = row && [...row.querySelectorAll('button')].indexOf(active);
+  list.replaceChildren(...visible.items.map(renderJob));
+  if (rowId) {
+    const input = $(rowId);
+    const target = action === -1 ? input : input?.closest('li.job').querySelectorAll('button')[action];
+    (target && !target.disabled ? target : $('search')).focus({preventScroll:true});
+  }
+  $('queue-empty').hidden = visible.items.length > 0;
   $('queue-empty').textContent = jobs.length ? 'Ingen afleveringer passer til filteret.' : 'Der er ingen afleveringer, der venter.';
-  updateQueueCount();
+  updateQueueCount(visible);
   renderNextStep();
 }
 
-function updateQueueCount() {
-  const query = $('search').value.trim().toLocaleLowerCase('da');
-  const classroom = $('class-filter').value;
-  const count = jobs.filter(job => (classroom === 'all' || job.classroom === classroom) && `${job.student} ${job.project}`.toLocaleLowerCase('da').includes(query)).length;
-  $('queue-count').textContent = `${count} af ${jobs.length} afleveringer · ${plate.size} på pladen`;
+function updateQueueCount({items, byNumber} = filteredJobs()) {
+  const count = items.length;
+  const label = count === jobs.length ? count + (count === 1 ? ' aflevering' : ' afleveringer') : count + ' af ' + jobs.length + ' vist';
+  $('queue-count').textContent = byNumber && count > 1
+    ? 'Flere afleveringer har samme nummer. Kontrollér elev og projekt.'
+    : `${label} · ${plate.size} på pladen`;
 }
 
 function renderJob(job) {
   const onPlate = plate.has(job.id);
   const li = html('li', { className: `job${onPlate ? ' on-plate' : ''}` });
-  const box = html('input', { type: 'checkbox', id: `job-${job.id}`, checked: onPlate, disabled: job.needsChoice && !onPlate });
+  const pending = pendingDrawings.has(job.id);
+  const box = html('input', { type: 'checkbox', id: `job-${job.id}`, checked: onPlate || pending,
+    disabled: pending || job.needsChoice && !onPlate });
   const label = html('label', { for: `job-${job.id}` });
   label.append(html('span', { className: 'project' }, job.project));
   const when = new Date(job.created);
   const date = Number.isNaN(when.getTime()) ? '' : ` · ${when.toLocaleDateString('da-DK', { day: 'numeric', month: 'short' })}`;
   const who = html('span', { className: 'who' }, `${job.student} · ${job.classroom}${date} `);
   if (STATUS_LABEL[job.status]) who.append(html('span', { className: 'status' }, STATUS_LABEL[job.status]));
-  label.append(who);
+  label.append(who, html('span', {className:'receipt'}, 'Nr. ' + receiptNumber(job.id)));
   li.append(box, label);
   const ops = html('div', { className: 'ops' });
   for (const [op, count] of Object.entries(job.operations)) if (count > 0 && OP_LABEL[op]) ops.append(html('span', { className: `op ${op}` }, OP_LABEL[op]));
@@ -466,15 +540,34 @@ function renderJob(job) {
   box.addEventListener('change', async () => {
     error.textContent = '';
     if (box.checked) {
+      const hadFocus = document.activeElement === box;
+      const request = {};
+      pendingDrawings.set(job.id, request);
       box.disabled = true;
+      plateChanged(false);
+      let failure = '';
       try {
-        await addToPlate(job);
-        li.classList.add('on-plate');
+        await addToPlate(job, request);
       } catch (e) {
-        box.checked = false;
-        error.textContent = e.message;
-      } finally {
-        box.disabled = false;
+        failure = e.message;
+      }
+      if (pendingDrawings.get(job.id) !== request) return;
+      pendingDrawings.delete(job.id);
+      // A filter or a fresh queue response may have replaced the original row.
+      const current = $(box.id);
+      if (current) {
+        const row = current.closest('li.job');
+        current.checked = plate.has(job.id);
+        current.disabled = !current.checked && jobs.some(j => j.id === job.id && j.needsChoice);
+        row.classList.toggle('on-plate', current.checked);
+        row.querySelector('.job-error').textContent = failure;
+      } else if (failure) {
+        $('queue-error').textContent = 'Nr. ' + receiptNumber(job.id) + ' · ' + failure;
+        $('queue-error').hidden = false;
+      }
+      plateChanged(false);
+      if (hadFocus && document.activeElement === document.body && !$('station').hidden) {
+        (current && !current.disabled ? current : $('search')).focus({preventScroll:true});
       }
     } else {
       removeFromPlate(job.id);
@@ -494,31 +587,72 @@ async function chooseImage(job, image, mode, error) {
 }
 
 async function loadJobs() {
+  const read = ++queueRead;
+  $('refresh').setAttribute('aria-busy', 'true');
   try {
     const data = await api('/api/station/jobs');
+    if (read !== queueRead || $('station').hidden) return;
+    if (!Array.isArray(data?.jobs) || !data.jobs.every(job => typeof job?.id === 'string'
+      && typeof job.classroom === 'string' && typeof job.project === 'string' && typeof job.student === 'string'
+      && Array.isArray(job.images) && job.operations && typeof job.operations === 'object')) {
+      throw new Error('Køen gav et ufuldstændigt svar.');
+    }
+    if (savedPlate && !await restorePlate(savedPlate, data.jobs, read)) return;
+    if (read !== queueRead || $('station').hidden) return;
     jobs = data.jobs;
     $('queue-error').hidden = true;
-    // Afleveringer, der er markeret færdige andre steder, forsvinder også fra pladen.
+    $('restore-reset').hidden = true;
     const ids = new Set(jobs.map((j) => j.id));
     for (const id of [...plate.keys()]) if (!ids.has(id)) removeFromPlate(id);
     renderJobs();
   } catch (e) {
-    $('queue-error').textContent = e.message;
+    if (read !== queueRead || $('station').hidden) return;
+    $('queue-error').textContent = (e.message || 'Køen svarer ikke.') + ' Vælg Opdatér for at hente køen igen.';
     $('queue-error').hidden = false;
+    $('restore-reset').hidden = !savedPlate;
+    renderNextStep();
+  } finally {
+    if (read === queueRead) $('refresh').removeAttribute('aria-busy');
   }
 }
 
-async function restorePlate(saved) {
-  if (!saved || !Array.isArray(saved.items)) return;
-  for (const item of saved.items) {
-    const job = jobs.find((j) => j.id === item.id);
-    if (!job || job.needsChoice) continue;
+async function restorePlate(saved, available, read) {
+  const ready = new Map();
+  for (const previous of saved.items) {
+    if (read !== queueRead || saved !== savedPlate) return false;
+    const job = available.find(candidate => candidate.id === previous?.id);
+    if (!job || job.needsChoice || ready.has(job.id) || ![previous.x, previous.y].every(Number.isFinite)
+        || ![0, 90, 180, 270].includes(previous.rotation)) {
+      throw new Error('En gemt opgave er ikke klar i køen.');
+    }
     try {
-      await addToPlate(job, { x: item.x, y: item.y, rotation: item.rotation });
-    } catch { /* afleveringen kan ikke længere bruges */ }
+      ready.set(job.id, await prepareItem(job, previous));
+    } catch {
+      throw new Error('Tegning nr. ' + receiptNumber(job.id) + ' kunne ikke hentes.');
+    }
   }
-  renderJobs();
+  if (read !== queueRead || saved !== savedPlate || $('station').hidden) return false;
+  const fragment = document.createDocumentFragment();
+  for (const entry of ready.values()) fragment.append(entry.group);
+  $('items').replaceChildren(fragment);
+  plate.clear();
+  for (const [id, entry] of ready) plate.set(id, entry.item);
+  savedPlate = null;
+  select(null);
+  plateChanged(false);
+  return true;
 }
+
+$('restore-reset').addEventListener('click', () => {
+  if (!savedPlate || !window.confirm('Start med en tom plade? Den gemte placering fjernes fra denne computer. Afleveringerne bliver i køen.')) return;
+  queueRead++;
+  savedPlate = null;
+  $('restore-reset').hidden = true;
+  $('queue-error').hidden = true;
+  plateChanged(false);
+  $('refresh').focus();
+  void loadJobs();
+});
 
 // --- materiale og handlinger --------------------------------------------------------
 function renderMaterials() {
@@ -659,7 +793,11 @@ function renderLastPlate() {
 function reviewCompletion(ids = state.lastPlate?.ids, names = state.lastPlate ? completionNames(state.lastPlate) : []) {
   if (busy || completing || !ids?.length) return;
   completionIds = [...ids];
-  $('complete-list').replaceChildren(...names.map(name => html('li', {}, name)));
+  $('complete-list').replaceChildren(...ids.map((id, i) => {
+    const name = names[i] || 'Aflevering';
+    const number = receiptNumber(id);
+    return html('li', {}, name === 'Aflevering ' + number ? name : name + ' · Nr. ' + number);
+  }));
   $('complete-result').textContent = '';
   $('confirm-done').disabled = false;
   $('complete-dialog').showModal();
@@ -898,18 +1036,35 @@ async function submitPhoto() {
 
 // --- login og opstart ----------------------------------------------------------------
 function showLogin() {
+  queueRead++;
+  pendingDrawings.clear();
+  jobs = [];
+  $('job-list').replaceChildren();
+  $('queue-error').hidden = true;
+  $('queue-empty').hidden = true;
+  $('restore-reset').hidden = true;
+  $('refresh').removeAttribute('aria-busy');
+  $('class-filter').replaceChildren(html('option', {value:'all'}, 'Alle klasser'));
+  $('search').value = '';
+  $('login-code').value = '';
   if ($('complete-dialog').open) $('complete-dialog').close();
   completionIds = null;
   $('loading').hidden = true;
   $('station').hidden = true;
   $('logout').hidden = true;
   $('login-panel').hidden = false;
-  if (state) $('server-name').textContent = state.server;
   $('login-code').focus();
 }
 
 async function loadState() {
-  state = await api('/api/station/state');
+  const result = await api('/api/station/state');
+  if (typeof result?.loggedIn !== 'boolean' || typeof result.bed?.machine !== 'string'
+      || ![result.bed.width, result.bed.height].every(n => Number.isFinite(n) && n > 0)
+      || (result.loggedIn && (typeof result.presetSource !== 'string' || !Array.isArray(result.materials)
+          || !result.materials.length || !result.materials.every(m => m && typeof m.id === 'string')))) {
+    throw new IncompleteStationState();
+  }
+  state = result;
   if (!$('station').hidden) plateChanged(false);
   if (state.materialScene?.id !== scene?.id || state.materialScene?.revision !== scene?.revision) {
     scene = state.materialScene || null;
@@ -932,36 +1087,69 @@ async function showStation() {
   $('station').hidden = false;
   $('logout').hidden = false;
   const saved = plate.size ? null : load(STORE_KEY);
+  savedPlate = Array.isArray(saved?.items) && saved.items.length ? saved : null;
   renderMaterials();
   renderMaterial();
   renderBed();
   await loadJobs();
-  await restorePlate(saved);
 }
 
+class IncompleteStationState extends Error {}
+let starting = false;
 async function start() {
+  if (starting) return;
+  starting = true;
+  const retry = $('station-retry');
+  retry.setAttribute('aria-disabled', 'true');
+  $('station-loading-message').textContent = 'Åbner laserstationen …';
+  $('loading').hidden = false;
   try {
     await loadState();
-  } catch (e) {
-    $('loading').textContent = `Laserstationen svarer ikke: ${e.message}`;
-    return;
+    $('machine-note').textContent = `${state.bed.machine} · ${state.bed.width} × ${state.bed.height} mm`;
+    retry.hidden = true;
+    if (state.loggedIn) {
+      await showStation();
+      if (!$('station').hidden && document.activeElement === document.body) $('next-action').focus();
+    } else showLogin();
+  } catch (error) {
+    $('station').hidden = true;
+    $('logout').hidden = true;
+    $('login-panel').hidden = true;
+    $('loading').hidden = false;
+    $('station-loading-message').textContent = error instanceof IncompleteStationState
+      ? 'Laserstationen gav et ufuldstændigt svar.'
+      : 'Laserstationen svarer ikke. Kontrollér forbindelsen.';
+    retry.hidden = false;
+  } finally {
+    retry.removeAttribute('aria-disabled');
+    starting = false;
   }
-  $('machine-note').textContent = `${state.bed.machine} · ${state.bed.width} × ${state.bed.height} mm`;
-  $('bed-dimensions').textContent = `PLADEN · ${state.bed.width} × ${state.bed.height} MM`;
-  if (state.loggedIn) await showStation(); else showLogin();
 }
+
+$('station-retry').addEventListener('click', start);
+$('maker-laser')?.addEventListener('maker:laser-open', () => {
+  if (!$('loading').hidden && !$('station-retry').hidden) void start();
+  else if (!$('login-panel').hidden) $('login-code').focus();
+});
 
 $('login-form').addEventListener('submit', async (event) => {
   event.preventDefault();
+  const submit = event.currentTarget.querySelector('button[type="submit"]');
+  if (submit.disabled || starting) return;
+  submit.disabled = true;
   $('login-error').textContent = '';
   const field = $('login-code');
   try {
     await api('/api/station/login', { code: field.value });
     field.value = '';
-    await loadState();
-    await showStation();
+    $('login-panel').hidden = true;
+    await start();
   } catch (e) {
     $('login-error').textContent = e.message;
+    field.focus();
+    field.select();
+  } finally {
+    submit.disabled = false;
   }
 });
 
@@ -1026,7 +1214,8 @@ $('region-finish').addEventListener('click', finishRegion);
 $('region-undo').addEventListener('click', () => { drawing.pop(); renderBed(); renderMaterial(); });
 
 setInterval(() => {
-  if (!drag && !busy && document.visibilityState === 'visible' && !$('station').hidden) loadJobs();
+  if (!drag && !busy && document.visibilityState === 'visible' && !$('maker-laser')?.hidden
+      && !$('station').hidden && !$('refresh').hasAttribute('aria-busy')) loadJobs();
 }, 30000);
 
 start();

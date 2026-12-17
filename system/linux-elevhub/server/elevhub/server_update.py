@@ -11,8 +11,16 @@ import uuid
 
 BASE='/api/admin/server-update'
 STATES={'idle','checking','available','current','downloading','verifying','installing','succeeded','failed','interrupted'}
-VERSION=re.compile(r'\d+\.\d+\.\d+-\d{8}\.\d+')
+VERSION=re.compile(r'(\d+)\.(\d+)\.(\d+)-(\d{8})\.(\d+)')
 HASH=re.compile(r'[a-f0-9]{64}')
+# Same version order and first supported /UPDATEID installer as server_update_worker.py.
+MINIMUM_INSTALLER=(2,1,0,20261117,4)
+
+
+def _version_key(value):
+    if not isinstance(value,str) or len(value)>128 or not value.isascii():return None
+    match=VERSION.fullmatch(value)
+    return tuple(map(int,match.groups())) if match else None
 
 
 def invoke(mode,command_id=None,manifest_sha256=None):
@@ -35,7 +43,7 @@ def invoke(mode,command_id=None,manifest_sha256=None):
     except (OSError,subprocess.SubprocessError,ValueError,UnicodeError):return None
 
 
-def status():
+def status(server=None):
     result=invoke('Status') or {}
     value=result.get('state',{});value=value if isinstance(value,dict) else {}
     installed=value.get('installed_version')
@@ -53,6 +61,17 @@ def status():
     for key,pattern in (('command_id',r'[a-f0-9-]{36}'),('code',r'[a-z_]{1,80}'),('updated_at',r'[0-9T:.+Z-]{1,40}')):
         if isinstance(value.get(key),str) and re.fullmatch(pattern,value[key]):output[key]=value[key]
     if type(value.get('queues_paused')) is bool:output['queues_paused']=value['queues_paused']
+    if (output['available'] and not result.get('pending') and value.get('state') in ('idle','current','succeeded')
+            and output['queues_paused'] is not True):
+        # A first login may precede the Windows task's first search. Compare
+        # against the running server's startup identity, never just a cached result.
+        running=getattr(server,'runtime_health',{}).get('release_id')
+        worker=getattr(getattr(server,'simple_updates',None),'source_worker',None)
+        published=getattr(worker,'published_version',None)
+        current,offered=_version_key(running),_version_key(published)
+        if (current and offered and installed in (None,running)
+                and offered>=MINIMUM_INSTALLER and offered>current):
+            output['published_version']=published
     return output
 
 
@@ -60,7 +79,7 @@ def handle(handler,path,body=None):
     if path not in (BASE,BASE+'/check',BASE+'/install'):return False
     if not handler.logget_ind():handler.svar(401,{'error':'teacher_login_required'});return True
     if handler.command in ('GET','HEAD') and path==BASE:
-        handler.svar(200,status());return True
+        handler.svar(200,status(handler.server));return True
     if handler.command!='POST' or path==BASE:
         handler.svar(405,{'error':'method_not_allowed'});return True
     scheme='https://' if isinstance(handler.connection,ssl.SSLSocket) else 'http://'

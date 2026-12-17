@@ -2,8 +2,9 @@
 
 Wire contract: save({command_id: UUID, expected_revision: int, profile: {
 school_name: str, colour: '#rrggbb', font: standard|manrope|metrophobic,
-logo_mode: keep|replace|remove, logo_png: bare base64 for replace, else null}}).
-All objects have exactly these keys. No paths, URLs or browser CSS are accepted.
+logo_mode: keep|replace|remove, logo_png: bare base64 for replace, else null,
+dark_colour?: '#rrggbb' or null for automatic}}).
+No paths, URLs or browser CSS are accepted.
 
 Publication is serialized with an OS lock and a durable SQLite intent. Immutable
 assets are written first, manifest.json is atomically replaced last, and then
@@ -34,6 +35,10 @@ from school_appearance import school_appearance, school_appearance_asset
 MAX_LOGO_BYTES = 2 * 1024 * 1024
 MAX_DIMENSION = 2048
 FONT_LABELS = {'standard': 'Standard', 'manrope': 'Manrope', 'metrophobic': 'Metrophobic'}
+THEME_COLOURS = {'red': '#c62b2f', 'green': '#26734d', 'yellow': '#e8b300'}
+COLOUR_PATTERN = re.compile('#[0-9a-fA-F]{6}')
+# Explicit pairs use the same threshold as the original school colour import.
+MIN_WHITE_CONTRAST = 5.3
 _LOCAL_LOCK = threading.RLock()
 
 
@@ -136,17 +141,37 @@ def _png(value):
         raise SchoolProfileError('invalid_logo_png') from None
 
 
+def _rgb(colour):
+    return [int(colour[index:index + 2], 16) for index in (1, 3, 5)]
+
+
+def _luminance(values):
+    linear = [(v / 255 / 12.92 if v / 255 <= .04045 else
+               ((v / 255 + .055) / 1.055) ** 2.4) for v in values]
+    return sum(a * b for a, b in zip(linear, (.2126, .7152, .0722)))
+
+
 def _dark_colour(colour):
-    rgb = [int(colour[index:index + 2], 16) for index in (1, 3, 5)]
+    rgb = _rgb(colour)
     # Chosen for white button labels and accent text on a white surface. This
     # calculation is a limited contrast guarantee, not a rendered WCAG audit.
-    def luminance(values):
-        linear = [(v / 255 / 12.92 if v / 255 <= .04045 else
-                   ((v / 255 + .055) / 1.055) ** 2.4) for v in values]
-        return sum(a * b for a, b in zip(linear, (.2126, .7152, .0722)))
-    while luminance(rgb) > .175:
+    while _luminance(rgb) > .175:
         rgb = [int(value * .9) for value in rgb]
     return '#' + ''.join(f'{value:02x}' for value in rgb)
+
+
+def _colour_pair_error(colour, dark):
+    if not isinstance(dark, str) or not COLOUR_PATTERN.fullmatch(dark):
+        return 'invalid_profile_dark_colour'
+    primary_light = _luminance(_rgb(colour))
+    dark_light = _luminance(_rgb(dark))
+    if 1.05 / (primary_light + .05) < MIN_WHITE_CONTRAST:
+        return 'profile_colour_too_light'
+    if 1.05 / (dark_light + .05) < MIN_WHITE_CONTRAST:
+        return 'profile_dark_colour_too_light'
+    if dark_light > primary_light:
+        return 'profile_dark_colour_lighter'
+    return None
 
 
 class SchoolProfileAdmin:
@@ -255,6 +280,17 @@ class SchoolProfileAdmin:
         except (OSError, SchoolProfileError):
             raise SchoolProfileError('profile_font_unavailable') from None
 
+    def _base_theme(self, appearance):
+        try:
+            school = json.loads(_read(self.root.parent / 'school.json', 65536))
+            if isinstance(school, dict) and school.get('schemaVersion') == 1:
+                theme = school.get('theme')
+                if isinstance(theme, str) and theme in THEME_COLOURS:
+                    return theme
+        except (OSError, ValueError):
+            pass
+        return appearance.get('theme', 'red')
+
     def _overview(self, db):
         meta = db.execute('SELECT * FROM meta WHERE id=1').fetchone()
         digest = self._manifest_hash()
@@ -269,15 +305,19 @@ class SchoolProfileAdmin:
                            (digest,))
         meta = db.execute('SELECT * FROM meta WHERE id=1').fetchone()
         appearance = school_appearance(self.root)
+        theme = self._base_theme(appearance or {})
         managed = meta['profile'] is not None and digest == meta['manifest_hash']
         if managed:
             profile = json.loads(meta['profile'])
+            profile.setdefault('dark_colour', None)
         else:
-            profile = {'school_name': (appearance or {}).get('school_name', 'Makerværkstedet'),
-                       'colour': (appearance or {}).get('brand', {
-                           'red': '#c62b2f', 'green': '#26734d', 'yellow': '#e8b300'
-                       }.get((appearance or {}).get('theme'), '#c62b2f')),
-                       'font': 'standard'}
+            colour = (appearance or {}).get('brand', THEME_COLOURS[theme])
+            dark = (appearance or {}).get('brand_dark')
+            profile = {
+                'school_name': (appearance or {}).get('school_name', 'Makerværkstedet'),
+                'colour': colour, 'font': 'standard',
+                'dark_colour': dark if dark and not _colour_pair_error(colour, dark) else None,
+            }
         fonts = []
         for selected, label in FONT_LABELS.items():
             try:
@@ -289,7 +329,8 @@ class SchoolProfileAdmin:
         legacy = digest is not None or appearance is not None
         return {'revision': meta['revision'], 'managed': managed,
                 'state': 'managed' if managed else ('legacy' if legacy else 'default'),
-                'profile': profile, 'fonts': fonts,
+                'profile': profile, 'fonts': fonts, 'theme': theme,
+                'defaultColour': THEME_COLOURS[theme],
                 'logoPreviewPath': '/school-appearance/logo' if
                 appearance and appearance.get('style', {}).get('logo') else None}
 
@@ -353,15 +394,21 @@ class SchoolProfileAdmin:
         if type(revision) is not int or not 0 <= revision < 2 ** 63 - 1:
             raise SchoolProfileError('invalid_profile_revision')
         profile = body['profile']
-        if not isinstance(profile, dict) or set(profile) != {
+        if not isinstance(profile, dict) or profile.keys() - {'dark_colour'} != {
                 'school_name', 'colour', 'font', 'logo_mode', 'logo_png'}:
             raise SchoolProfileError('invalid_profile_fields')
         name = profile['school_name']
         if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 120
                 or any(unicodedata.category(char).startswith('C') for char in name)):
             raise SchoolProfileError('invalid_school_name')
-        if not isinstance(profile['colour'], str) or not re.fullmatch('#[0-9a-fA-F]{6}', profile['colour']):
+        colour = profile['colour']
+        if not isinstance(colour, str) or not COLOUR_PATTERN.fullmatch(colour):
             raise SchoolProfileError('invalid_profile_colour')
+        dark = profile.get('dark_colour')
+        if dark is not None:
+            error = _colour_pair_error(colour, dark)
+            if error:
+                raise SchoolProfileError(error)
         if not isinstance(profile['font'], str) or profile['font'] not in FONT_LABELS:
             raise SchoolProfileError('invalid_profile_font')
         mode = profile['logo_mode']
@@ -369,7 +416,8 @@ class SchoolProfileAdmin:
             raise SchoolProfileError('invalid_logo_mode')
         if mode == 'replace' and not isinstance(profile['logo_png'], str):
             raise SchoolProfileError('invalid_logo_png')
-        return {'school_name': name.strip(), 'colour': profile['colour'].lower(), 'font': profile['font']}
+        return {'school_name': name.strip(), 'colour': colour.lower(), 'font': profile['font'],
+                'dark_colour': dark.lower() if dark is not None else None}
 
     def _asset(self, content, suffix):
         digest = _digest(content)
@@ -392,11 +440,11 @@ class SchoolProfileAdmin:
                     temporary.unlink()
         return relative, digest
 
-    def _manifest(self, profile, logo, font):
+    def _manifest(self, profile, logo, font, theme):
         accent = profile['colour']
         brand = _dark_colour(accent)
-        dark = '#' + ''.join(f'{int(int(brand[i:i + 2], 16) * .75):02x}' for i in (1, 3, 5))
-        rgb = [int(accent[i:i + 2], 16) for i in (1, 3, 5)]
+        dark = profile['dark_colour'] or '#' + ''.join(f'{int(v * .75):02x}' for v in _rgb(brand))
+        rgb = _rgb(accent)
         soft = '#' + ''.join(f'{round(v * .1 + 255 * .9):02x}' for v in rgb)
         targets = ':root,body,body:not(.picker),body:not(.picker)[data-theme]'
         css = (f'{targets}{{--school-accent:{accent};--brand:{brand};--brand-dark:{dark};'
@@ -421,7 +469,7 @@ class SchoolProfileAdmin:
             relative, digest = self._asset(content, suffix)
             style.update(logo=relative, logo_sha256=digest)
         return _canonical({'schemaVersion': 1, 'school_name': profile['school_name'],
-                           'theme': 'red', 'brand': brand, 'brand_dark': dark,
+                           'theme': theme, 'brand': brand, 'brand_dark': dark,
                            'font': profile['font'],
                            'style': style}).encode('utf-8')
 
@@ -438,6 +486,10 @@ class SchoolProfileAdmin:
                 state = self._overview(db)
                 if body['expected_revision'] != state['revision']:
                     raise SchoolProfileError('stale_profile_revision', 409)
+                previous_dark = state['profile']['dark_colour']
+                if ('dark_colour' not in body['profile'] and previous_dark
+                        and not _colour_pair_error(profile['colour'], previous_dark)):
+                    profile['dark_colour'] = previous_dark
                 old_hash = self._manifest_hash()
                 font = self._font(profile['font'])
                 logo = None
@@ -459,7 +511,7 @@ class SchoolProfileAdmin:
                             raise SchoolProfileError('existing_logo_unavailable', 409)
                         logo = (asset[0], suffix)
                 _plain(self.base).mkdir(parents=True, exist_ok=True)
-                manifest = self._manifest(profile, logo, font)
+                manifest = self._manifest(profile, logo, font, state['theme'])
                 receipt = {'command_id': body['command_id'], 'revision': state['revision'] + 1,
                            'status': 'saved'}
                 with db:

@@ -1,5 +1,5 @@
 """Local fixtures only: no GitHub contact, GPG claims, apt or installation."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import gzip
 import hashlib
 import http.client
@@ -95,6 +95,51 @@ class ImportTests(ImportFixture, unittest.TestCase):
     def setUp(self):
         self.initialize_import()
 
+    def server_release(self, **changes):
+        baseline = self.independent_baseline('2.1.0-20261209.10')
+        metadata = {'tag_name': self.feed['release_tag'], 'draft': False, 'prerelease': False,
+                    'assets': [{'name': name} for name in ('Makervaerkstedet-server-Setup.exe',
+                        'makervaerkstedet-server.json', 'makervaerkstedet-server.json.minisig')]}
+        self.responses[imp.GITHUB_RELEASES + '/latest'] = json.dumps(metadata | changes).encode()
+        return baseline
+
+    def test_server_hint_needs_a_recent_successful_import_and_no_extra_request(self):
+        self.server_release()
+        self.assertTrue(self.importer.refresh(), self.importer.status())
+        self.assertEqual(self.importer.published_version, '2.1.0-20261209.10')
+        self.assertCountEqual([url for url, _ in self.requests], self.responses.keys())
+        self.now += timedelta(seconds=self.importer.interval + 1)
+        self.assertIsNone(self.importer.published_version)
+
+    def test_server_assets_cannot_hint_at_a_tag_outside_the_verified_feed(self):
+        self.server_release()
+        descriptor = next(url for url in self.responses if url.endswith('/' + imp.DESCRIPTOR))
+        self.responses[descriptor] = json.dumps(self.feed | {'release_tag': 'v2.1.0-20261209.9'}).encode()
+        self.assertFalse(self.importer.refresh())
+        self.assertEqual(self.importer.status()['code'], 'feed_release_binding_mismatch')
+        self.assertIsNone(self.importer.published_version)
+
+    def test_server_hint_clears_during_refresh_and_on_failure(self):
+        self.server_release()
+        self.assertTrue(self.importer.refresh())
+        self.server_release()
+        self.importer.publication_hook = lambda _: self.assertIsNone(self.importer.published_version)
+        self.assertTrue(self.importer.refresh())
+        self.assertIsNotNone(self.importer.published_version)
+        self.server_release()
+        self.responses[self.snapshot_url] = OSError('synthetic disconnection')
+        self.assertFalse(self.importer.refresh())
+        self.assertIsNone(self.importer.published_version)
+
+    def test_incomplete_or_unstable_server_release_does_not_affect_student_import(self):
+        for changes in ({'draft': True}, {'prerelease': True}, {'assets': None},
+                        {'assets': [{'name': 'Makervaerkstedet-server-Setup.exe'},
+                                    {'name': 'makervaerkstedet-server.json'}]}):
+            with self.subTest(changes=changes):
+                self.server_release(**changes)
+                self.assertTrue(self.importer.refresh(), self.importer.status())
+                self.assertIsNone(self.importer.published_version)
+
     def app_source(self, baseline, *, sequence=10, mutate=None):
         from app import app_catalog
         from app_admin import AppAdmin
@@ -162,9 +207,10 @@ class ImportTests(ImportFixture, unittest.TestCase):
         self.config['source']['app_releases'] = True
         self.importer = imp.UpdateImporter(self.service, opener=self.open, feed_verifier=FEED.verify_descriptor)
         self.addCleanup(self.importer.stop)
-        baseline = self.independent_baseline()
+        baseline = self.server_release()
         app_hash = self.independent_app(baseline)
         self.assertTrue(self.importer.refresh(), self.importer.status())
+        self.assertEqual(self.importer.published_version, '2.1.0-20261209.10')
         self.assertEqual(self.importer.status()['active_sequence'], self.sequence)
         self.assertEqual(self.service.overview()['catalog'][0]['manifest_sha256'], self.component_hash)
         self.assertEqual(self.service.app_admin.overview()['catalog'][0]['catalog_sha256'], app_hash)
@@ -172,6 +218,7 @@ class ImportTests(ImportFixture, unittest.TestCase):
         self.responses[imp.APP_RELEASES_URL] = OSError('synthetic app channel outage')
         self.assertTrue(self.importer.refresh(), self.importer.status())
         self.assertEqual(self.current(), published)
+        self.assertEqual(self.importer.published_version, '2.1.0-20261209.10')
 
     def test_committed_app_index_survives_exit_at_the_end_of_publication(self):
         self.config['source']['app_releases'] = True

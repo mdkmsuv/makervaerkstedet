@@ -426,6 +426,7 @@ class Bjaelke:
         self._style(self.konf)
         self.tjek_tema()
 
+        self._melding = None
         self.rod.after(500, self.meld)
         self.rod.after(1000, self.tjek_usb)
         self.rod.after(1000, self.tjek_batteri)
@@ -454,6 +455,11 @@ class Bjaelke:
         self.batteri_advarsel.configure(font=(family, -13))
         self.power.accent, self.power.accent_dark = bg, dark
         self.style.apply(bg, dark, family)
+        if self.workshop_launcher is not None:
+            # Share the toolbar's validated palette with the already open home page.
+            theme = appearance.get('theme')
+            self.workshop_launcher.colours = {
+                'theme': theme if theme in THEME_COLORS else 'red', 'brand': bg, 'brand_dark': dark}
 
     def tjek_tema(self):
         manifest = self.config_path.parent / 'local-appearance' / 'manifest.json'
@@ -604,7 +610,11 @@ class Bjaelke:
 
     # --- melding til elevhubben ---------------------------------------------------------
     def meld(self):
-        threading.Thread(target=self._meld, daemon=True).start()
+        # A request can outlast the poll interval. A late timeout from an
+        # earlier poll must never unlock a pause confirmed by a newer one.
+        if self._melding is None or not self._melding.is_alive():
+            self._melding = threading.Thread(target=self._meld, daemon=True)
+            self._melding.start()
         self.rod.after(3000, self.meld)
 
     def _meld(self):
@@ -649,18 +659,17 @@ class Bjaelke:
                 self.server_status = 'online'
                 self.internet_aaben = False
             return
-        try:
-            # Reaching the hub is enough to leave offline mode; malformed or
-            # policy-invalid replies must not inherit the offline allowance.
-            self.server_status = 'online'
-            if not isinstance(svar, dict) or not isinstance(svar.get('apps'), list):
-                raise ValueError('ugyldigt UI-svar')
-            internet = next((a for a in svar['apps']
-                             if isinstance(a, dict) and a.get('id') == self.konf['internet_app']), None)
-            self.internet_aaben = bool(internet and type(internet.get('aaben')) is bool and internet['aaben'])
-        except (TypeError, ValueError, AttributeError):
+        self.server_status = 'online'
+        if not isinstance(svar, dict) or not isinstance(svar.get('apps'), list):
             self.internet_aaben = False
             return
+        # Match the start page's whole-list check. A bad app entry closes
+        # Internet but must not suppress a separate screen pause.
+        gyldig_liste = all(isinstance(app, dict) and isinstance(app.get('id'), str)
+                           and app['id'].strip() and type(app.get('aaben')) is bool
+                           for app in svar['apps'])
+        self.internet_aaben = gyldig_liste and next(
+            (app['aaben'] for app in svar['apps'] if app['id'] == self.konf['internet_app']), False)
         if pending_navigation is not None:
             # Do not acknowledge a navigation state that the hub did not
             # accept.  A service restart gets a fresh version and therefore

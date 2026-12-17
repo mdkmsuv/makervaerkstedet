@@ -9,7 +9,7 @@ assert(end > 0, 'app.js render functions not found');
 const harness = String.raw`
 const nodes = contextNodes; globalThis.__nodes = nodes;
 const node = id => { const value = {id, textContent:'', innerHTML:'', hidden:false}; nodes.set(id, value); return value; };
-['queue-count','queue-list','mini-queue-summary','mini-queue-list','print-confirmation-filename','print-confirmation-status','print-confirmation-demo','receipt'].forEach(node);
+['queue-count','open-queue','queue-list','mini-queue-summary','mini-queue-list','print-confirmation-filename','print-confirmation-status','print-confirmation-demo','receipt'].forEach(node);
 state = {paused:false, demo:false, ready:1, printers:[{id:'p1',name:'P1S',status:'printing'}], colours:[], jobs:[]};
 recentJob = 'job1';
 recentReceipt = {id:'job1', status:'queued', filename:'mit-eget-print.stl'};
@@ -45,7 +45,7 @@ assert(!nodes.get('mini-queue-list').innerHTML.includes('Afventer fysisk kontrol
 state.jobs = [];
 renderReceipt();
 assert.equal(nodes.get('print-confirmation-filename').textContent, 'mit-eget-print.stl', 'expired live job may use own receipt');
-assert(nodes.get('print-confirmation-status').textContent.includes('Din model er i kø.'));
+assert(nodes.get('print-confirmation-status').textContent.includes('Den seneste status kan ikke ses'));
 console.log('print receipt live merge fixture: OK');
 `;
 const contextNodes = new Map();

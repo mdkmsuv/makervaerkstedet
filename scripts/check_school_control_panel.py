@@ -212,7 +212,10 @@ def run(package: Path, scratch_parent: Path) -> dict:
                 if computer.get("version_status") != expected_status:
                     raise QaFailure(f"Panel version status was not {expected_status}")
 
-            for route, marker in (("/kontrolpanel", b"system-overview.js"), ("/system-overview.js", b"systemGeneration"), ("/system-overview.css", b"system-") , ("/LICENSE", b"MIT") ):
+            for route, marker in (("/", b"kontrolpanel.js"), ("/kontrolpanel.js", b"serverFacts"),
+                                  ("/kontrolpanel.css", b".server-facts"), ("/LICENSE", b"MIT"),
+                                  ("/panel-vaerktoejer", b"makerspace-printer-setup"),
+                                  ("/laser-inbox.js", b"inbox-detail")):
                 status, headers, payload = https_call(ports["teacher"], context, "GET", route)
                 if status != 200 or not isinstance(payload, bytes) or marker not in payload:
                     raise QaFailure(f"Teacher asset failed: {route}")

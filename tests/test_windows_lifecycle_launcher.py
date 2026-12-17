@@ -7,10 +7,13 @@ import os
 """Program/pause invariants using synthetic files and an explicit fake OS edge."""
 import importlib.util
 import base64
+import errno
 import hashlib
 import json
 from pathlib import Path
+import stat
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 import uuid
@@ -61,6 +64,16 @@ class LifecycleTests(unittest.TestCase):
         (self.package/'main.py').write_bytes(b'new program')
         self.data=self.root/'projects.sqlite3';self.data.write_bytes(b'original project and queue bytes')
         self.journal=self.root/'journals'/str(uuid.uuid4())
+    def test_school_admin_check_happens_before_stopping_or_creating_a_journal(self):
+        native=life.NativeWindows.__new__(life.NativeWindows)
+        native.program=self.program
+        native.state=self.root/'state'
+        with patch('app.server_update_preflight.school_admin_open',return_value=True):
+            with self.assertRaisesRegex(ValueError,'Luk Elevhub skoleadmin'):
+                life.update_server(self.package,self.program,self.journal,native)
+        self.assertFalse(self.journal.exists())
+        self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
+
     def test_first_update_holds_old_print_without_leaving_its_manual_cache_paused(self):
         from app.core import Queue
         from app import maintenance
@@ -94,6 +107,70 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue(native.release_hold(self.journal.name))
         native.barrier.release.assert_called_once_with('laser')
         self.assertIsNone(maintenance.current_holder(queue.db))
+
+    def test_late_program_lock_is_reported_as_restored_after_services_return(self):
+        native=FakeOS(self.data)
+        rename=Path.rename
+        def lock_program(path,target):
+            if path==self.program:
+                raise PermissionError('synthetic program lock')
+            return rename(path,target)
+        with patch.object(Path,'rename',lock_program),patch.object(life.time,'sleep'):
+            with self.assertRaises(PermissionError):
+                life.update_server(self.package,self.program,self.journal,native)
+        receipt=life.read(self.journal/'state.json')
+        self.assertEqual(receipt['phase'],'program_restored_paused')
+        self.assertTrue(receipt['hold_released'])
+        self.assertIn('restore_owned',native.events)
+
+    def hold_program_directory(self):
+        # Use the interpreter directly so the test has one local child and no network traffic.
+        return subprocess.Popen([_layout_sys._base_executable,'-I','-S','-c','import time; time.sleep(60)'],
+                                cwd=self.program,creationflags=subprocess.CREATE_NO_WINDOW)
+
+    @unittest.skipUnless(os.name=='nt','Windows folder locks')
+    def test_open_program_in_the_folder_is_named_before_anything_is_stopped(self):
+        from app.server_update_preflight import program_folder_users
+        self.assertEqual(program_folder_users(self.program),[])
+        process=self.hold_program_directory()
+        try:
+            name=Path(process.args[0]).name
+            self.assertIn(name.lower(),[user.lower() for user in program_folder_users(self.program)])
+            native=life.NativeWindows.__new__(life.NativeWindows)
+            native.program=self.program;native.state=self.root/'state'
+            with self.assertRaisesRegex(ValueError,'programmappe er i brug af') as failure:
+                life.update_server(self.package,self.program,self.journal,native)
+            self.assertIn(name.lower(),str(failure.exception).lower())
+        finally:process.kill();process.wait()
+        self.assertFalse(self.journal.exists())
+        self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
+
+    @unittest.skipUnless(os.name=='nt','Windows folder locks')
+    def test_update_waits_for_a_short_real_folder_lock(self):
+        native=FakeOS(self.data)
+        process=self.hold_program_directory()
+        def release(_seconds):process.kill();process.wait()
+        try:
+            with patch.object(life.time,'sleep',side_effect=release) as waited:
+                result=life.update_server(self.package,self.program,self.journal,native)
+        finally:process.kill();process.wait()
+        self.assertTrue(waited.called)
+        self.assertEqual(result['status'],'complete_paused')
+        self.assertEqual((self.program/'main.py').read_bytes(),b'new program')
+
+    def test_new_and_parked_program_both_locked_still_leaves_the_old_program(self):
+        native=FakeOS(self.data);rename=Path.rename
+        def lock(path,target):
+            if '.candidate-' in path.name or '.previous-' in path.name:
+                raise PermissionError('synthetic folder lock')
+            return rename(path,target)
+        with patch.object(Path,'rename',lock),patch.object(life.time,'sleep'):
+            with self.assertRaises(PermissionError):
+                life.update_server(self.package,self.program,self.journal,native)
+        self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
+        receipt=life.read(self.journal/'state.json')
+        self.assertEqual(receipt['phase'],'program_restored_paused');self.assertTrue(receipt['hold_released'])
+        self.assertIn('restore_owned',native.events)
 
     def test_restore_simple_uses_installer_payload_for_updater_hook(self):
         native=life.NativeWindows.__new__(life.NativeWindows)
@@ -189,6 +266,77 @@ class LifecycleTests(unittest.TestCase):
             life.update_server(self.package,self.program,self.journal,native,expected_files=expected)
         self.assertEqual(native.events,[]);self.assertFalse(self.journal.exists())
         self.assertEqual((self.program/'main.py').read_bytes(),b'old program')
+
+    def test_transient_directory_read_after_copy_does_not_hide_signed_files(self):
+        (self.package/'runtime').mkdir()
+        (self.package/'runtime'/'support.txt').write_text('package file',encoding='ascii')
+        expected=life.tree(self.package)
+        native=FakeOS(self.data)
+        copytree=life.shutil.copytree
+        scandir=os.scandir
+        copied=False
+        interrupted_reads=0
+
+        def copy(source,destination,*args,**kwargs):
+            nonlocal copied
+            result=copytree(source,destination,*args,**kwargs)
+            if source==self.package:copied=True
+            return result
+
+        def scan(path):
+            nonlocal interrupted_reads
+            if copied and Path(path)==self.package/'runtime' and interrupted_reads==0:
+                interrupted_reads+=1
+                raise OSError(errno.EIO,'synthetic storage retry')
+            return scandir(path)
+
+        with patch.object(life.shutil,'copytree',side_effect=copy), patch.object(os,'scandir',side_effect=scan):
+            result=life.update_server(self.package,self.program,self.journal,native,expected_files=expected)
+        self.assertEqual(interrupted_reads,1)
+        self.assertEqual(result['status'],'complete_paused')
+        self.assertEqual((self.program/'runtime'/'support.txt').read_text(encoding='ascii'),'package file')
+
+    def test_persistent_directory_read_error_cannot_form_a_partial_program_inventory(self):
+        (self.package/'runtime').mkdir()
+        scandir=os.scandir
+
+        def scan(path):
+            if Path(path)==self.package/'runtime':raise OSError(errno.EIO,'synthetic storage failure')
+            return scandir(path)
+
+        with patch.object(os,'scandir',side_effect=scan), self.assertRaises(OSError):
+            life.tree(self.package)
+
+    def test_transient_metadata_read_can_complete_inventory(self):
+        path=self.package/'main.py'
+        expected=life.tree(self.package)
+        original_stat=Path.stat
+        reads=0
+
+        def read_metadata(entry, *, follow_symlinks=True):
+            nonlocal reads
+            if entry==path and not follow_symlinks:
+                reads+=1
+                if reads==1:raise OSError(errno.EIO,'synthetic metadata retry')
+            return original_stat(entry,follow_symlinks=follow_symlinks)
+
+        with patch.object(Path,'stat',read_metadata):
+            self.assertEqual(life.tree(self.package),expected)
+        self.assertEqual(reads,2)
+
+    @unittest.skipUnless(hasattr(stat,'IO_REPARSE_TAG_MOUNT_POINT'),'Windows junction metadata required')
+    def test_inventory_refuses_junction_from_no_follow_metadata(self):
+        directory=self.package/'runtime'
+        directory.mkdir()
+        original_stat=Path.stat
+        junction=Mock(st_mode=stat.S_IFDIR,st_reparse_tag=stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+        def read_metadata(entry, *, follow_symlinks=True):
+            if entry==directory and not follow_symlinks:return junction
+            return original_stat(entry,follow_symlinks=follow_symlinks)
+
+        with patch.object(Path,'stat',read_metadata), self.assertRaisesRegex(life.LifecycleError,'linked_path_rejected'):
+            life.tree(self.package)
 
     def test_changed_backup_never_overwrites_program(self):
         backup=self.root/'backup';expected=life.backup_program(self.program,backup);(backup/'main.py').write_bytes(b'tampered')
@@ -313,21 +461,14 @@ class BuilderInputTests(unittest.TestCase):
         compiler=self.root/'compiler';compiler.mkdir();(compiler/'ISCC.exe').write_bytes(b'synthetic compiler; never executed')
         package=self.root/'package';package.mkdir();self.package=package
         required={'runtime/python.exe','runtime/python314.dll','runtime/python314.zip','runtime/python314._pth','elevhub-package.json','school-package.json','makerspace-release.json','integrity.json','CREDITS.md','server/install.ps1','server/public-apt-cache-acl.ps1','server/verify.py','deployment/school-setup/Setup-School.ps1','deployment/school-setup/enrollment.py','hub/konfiguration.windows.json','hub/simple_updates.py','app/simple_release.py'}
-        required |= {'app/update_queue_gate.py','server/server-update.ps1','server/server_update_worker.py','server/server-update-lifecycle.ps1','hub/server_update.py','hub/web/server-update.js'}
+        required |= {'app/server_update_preflight.py','app/update_queue_gate.py','server/server-update.ps1','server/server_update_worker.py','server/server-update-lifecycle.ps1','hub/server_update.py','hub/web/server-update.js'}
+        required |= {'runtime/Lib/site-packages/psutil/__init__.py','runtime/Lib/site-packages/psutil/_psutil_windows.pyd'}
         from app.laser_station_install import REQUIRED as station_required
         required |= station_required | {'deployment/school-setup/Setup-LaserStation.ps1'}
         for name in required:
             file=package/name;file.parent.mkdir(parents=True,exist_ok=True);file.write_bytes(b'synthetic fixture')
         (package/'elevhub-package.json').write_text(json.dumps({'requiresGenerationLayout':False}),encoding='utf-8')
-        # Keep the real model3d receipt and all hash-bound runtime assets intact.
-        receipt=source_path('web/vendor/model3d-vendor-manifest.json', ROOT)
-        model3d=json.loads(receipt.read_text(encoding='utf-8'))
-        names=[Path('web/vendor/model3d-vendor-manifest.json'),Path('web/assets/model3d/Metrophobic-Regular.ttf')]
-        names += [Path('web/vendor')/name for name in model3d['outputs']]
-        names += [Path('web/assets/licenses/model3d')/name for name in model3d['license_sha256']]
-        for name in names:
-            target=package/name;target.parent.mkdir(parents=True,exist_ok=True)
-            target.write_bytes(source_path(name.as_posix(), ROOT).read_bytes())
+        # A standalone server package needs no locally built student app assets.
         verifier=self.root/'minisign.exe';verifier.write_bytes(b'synthetic verifier; never executed')
         license_file=self.root/'LICENSE';license_file.write_bytes(b'synthetic license fixture')
         provenance=self.root/'provenance.json';provenance.write_text('{"fixture":true}')
@@ -347,6 +488,20 @@ class BuilderInputTests(unittest.TestCase):
         helper.unlink();del self.value['files']['server/public-apt-cache-acl.ps1']
         with self.assertRaisesRegex(ValueError,'complete_role_runtime_required'):
             build.validate(self.value,test_artifact=True)
+    def test_server_package_requires_the_preflight_module_and_native_process_inspection(self):
+        for name in ('app/server_update_preflight.py','runtime/Lib/site-packages/psutil/__init__.py',
+                     'runtime/Lib/site-packages/psutil/_psutil_windows.pyd'):
+            with self.subTest(name=name):
+                path=self.package/name
+                contents=path.read_bytes()
+                path.unlink()
+                pin=self.value['files'].pop(name)
+                try:
+                    with self.assertRaisesRegex(ValueError,'complete_role_runtime_required'):
+                        build.validate(self.value,test_artifact=True)
+                finally:
+                    path.write_bytes(contents)
+                    self.value['files'][name]=pin
     def test_both_exe_roles_require_complete_station_assets_before_build(self):
         # Server EXE also offers the all-in-one role, which starts a local station.
         for role in ('server','laser_station'):
@@ -383,6 +538,11 @@ class BuilderInputTests(unittest.TestCase):
                 self.assertEqual(json.loads((staged/'runtime-release.json').read_text()),
                                  {'schema':1,'role':role,'release_id':self.value['version']})
                 self.assertTrue(all((staged/name).is_file() for name in station_required))
+                if role=='server':
+                    config=json.loads((staged/'hub/konfiguration.windows.json').read_text(encoding='utf-8'))
+                    source=config['simple_updates']['source']
+                    self.assertIs(source['enabled'],True)
+                    self.assertIs(source['app_releases'],True)
     def test_server_exe_rejects_generation_only_or_invalid_layout_before_build(self):
         marker=self.package/'elevhub-package.json'
         for flag in (True,'true',1,None):

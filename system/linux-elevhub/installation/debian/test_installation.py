@@ -1,6 +1,7 @@
 """Synthetic extracted-package tests; never install, boot or contact a school."""
 import importlib.util,json,os,sys,tempfile,unittest,subprocess,gzip,hashlib,shutil
 from pathlib import Path
+import secrets
 from unittest.mock import patch
 HERE=Path(__file__).parent
 sys.path.insert(0,str(HERE));sys.path.insert(0,str(HERE.parent));sys.path.insert(0,str(HERE.parents[1]/"administration"))
@@ -12,13 +13,31 @@ class Installation(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory(prefix="mkv-iso-test-",dir="/tmp");self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
     def validator(self):
         namespace={};exec(build_iso.pure_validator(HERE.parent/"firstboot.py"),namespace);return namespace["validate_profile"]
+    def test_pupil_login_omits_console_banner_and_journals_kiosk_output(self):
+        home = self.root / "home/elev"
+        home.mkdir(parents=True)
+        getty = self.root / "etc/systemd/system/getty@tty1.service.d/autologin.conf"
+        install_payload.configure_kiosk_login(home, getty)
+        self.assertTrue((home / ".hushlogin").is_file())
+        self.assertIn("--autologin elev --noissue --skip-login", getty.read_text())
+        profile = home / ".bash_profile"
+        subprocess.run(["bash", "-n", str(profile)], check=True)
+        self.assertIn("exec startx /usr/local/lib/elevhub/kiosk-session", profile.read_text())
+        self.assertIn("systemd-cat --identifier=makervaerkstedet-kiosk", profile.read_text())
     def extract(self):
         for name in ("MKV_CORE_DEB","MKV_UPDATER_DEB"):
             if name not in os.environ:raise RuntimeError(name+" is required, not skipped")
             subprocess.run(["dpkg-deb","--extract",os.environ[name],str(self.root)],check=True)
     def profile(self,**extra):
         folder=self.root/"etc/elevhub-install";folder.mkdir(parents=True,mode=0o700)
-        values={"settings.json":json.dumps({"computer":"synthetic-01","server":"10.0.0.2","theme":"green","school_name":"Synthetic"}),"device.json":json.dumps({"computer":"synthetic-01","token":"R"*43,"ui_token":"U"*43}),"ca.crt":"-----BEGIN CERTIFICATE-----\nSYNTHETIC\n-----END CERTIFICATE-----\n","admin.pub":"ssh-ed25519 "+"A"*68}
+        self.root_key=secrets.token_urlsafe(32)
+        self.browser_key=secrets.token_urlsafe(32)
+        values={
+            "settings.json":json.dumps({"computer":"synthetic-01","server":"192.0.2.2","theme":"green","school_name":"Synthetic"}),
+            "device.json":json.dumps({"computer":"synthetic-01","token":self.root_key,"ui_token":self.browser_key}),
+            "ca.crt":"-----BEGIN CERTIFICATE-----\nSYNTHETIC\n-----END CERTIFICATE-----\n",
+            "admin.pub":"ssh-ed25519 "+"A"*68,
+        }
         if extra:values["settings.json"]=json.dumps({**json.loads(values["settings.json"]),**extra})
         for name,text in values.items():
             path=folder/name;path.write_text(text);path.chmod(0o600)
@@ -30,8 +49,8 @@ class Installation(unittest.TestCase):
         self.assertEqual((self.root/"etc/elevhub/enhed.json").stat().st_mode&0o777,0o600)
         html=(self.root/"usr/local/share/elevhub/start.html").read_text()
         kiosk=(self.root/"etc/elevhub/kiosk.json").read_text()
-        self.assertNotIn("R"*43,html+kiosk);self.assertIn("U"*43,kiosk)
-        self.assertIn("https://10.0.0.2:8773/apt/",(self.root/"etc/apt/sources.list.d/makervaerkstedet.sources").read_text())
+        self.assertNotIn(self.root_key,html+kiosk);self.assertIn(self.browser_key,kiosk)
+        self.assertIn("https://192.0.2.2:8773/apt/",(self.root/"etc/apt/sources.list.d/makervaerkstedet.sources").read_text())
     def test_enrollment_carries_school_colours_to_kiosk_config_and_start_page(self):
         self.extract();self.profile(brand="#1f5a8c",brand_dark="#143c5e")
         with patch.object(enroll_device,"validator",self.validator):enroll_device.apply_profile(self.root)
@@ -46,18 +65,31 @@ class Installation(unittest.TestCase):
         validate(base,device,ca,key);validate({**base,"brand":"#1f5a8c","brand_dark":"#143c5e"},device,ca,key)
         for bad in ({"brand":"#1f5a8c"},{"brand_dark":"#143c5e"},{"brand":"#1F5A8C","brand_dark":"#143c5e"},{"brand":"#1f5a8c","brand_dark":None}):
             with self.subTest(bad=bad),self.assertRaises(ValueError):validate({**base,**bad},device,ca,key)
+    def test_iso_recipe_carries_the_teacher_rules_and_masks_the_distribution_proxy(self):
+        self.assertLessEqual({"nftables","squid-openssl"},set(build_iso.recipe_dependencies("python3","base")))
+        source=(HERE/"install_payload.py").read_text()
+        self.assertLess(source.index('"mask","squid.service"'),source.index('"enable",*units'))
     def test_existing_different_identity_is_preserved(self):
         self.extract();self.profile();target=self.root/"etc/elevhub/enhed.json";target.parent.mkdir(parents=True);target.write_text('{"computer":"old","token":"KEEP"}');target.chmod(0o600)
         with patch.object(enroll_device,"validator",self.validator),self.assertRaisesRegex(ValueError,"existing_identity"):enroll_device.apply_profile(self.root)
         self.assertIn("KEEP",target.read_text());self.assertFalse((target.parent/"kiosk.json").exists())
-    def test_preseed_keeps_guard_and_has_no_identity_or_ssh_server(self):
+    def test_preseed_keeps_guard_and_installs_ssh_without_an_identity(self):
         source=HERE.parents[1]/"testmiljoe/vm/preseed-usb.skabelon.cfg"
         text=build_iso.preseed(source,"a"*64,["python3",*build_iso.EXTRA_DEBIAN])
         self.assertIn("/dev/elevhub-unselected",text);self.assertIn("sha256sum -c -",text)
-        self.assertNotIn("openssh-server",text);self.assertNotIn("NOPASSWD: ALL",text);self.assertNotIn("@@",text)
+        self.assertIn("openssh-server",text);self.assertNotIn("NOPASSWD: ALL",text);self.assertNotIn("@@",text)
         self.assertIn("d-i passwd/user-password-crypted password !",text)
         validator=build_iso.pure_validator(HERE.parent/"firstboot.py")
         self.assertNotIn("ansible",validator.lower());self.assertNotIn("def main",validator)
+
+    def test_enrollment_authorizes_only_the_school_key_from_the_server(self):
+        self.extract()
+        self.profile()
+        with patch.object(enroll_device, "validator", self.validator):
+            enroll_device.apply_profile(self.root)
+        key = self.root / "etc/ssh/makervaerkstedet-admin.pub"
+        self.assertEqual(key.read_text(), 'from="192.0.2.2" ssh-ed25519 ' + 'A' * 68 + '\n')
+        self.assertEqual(key.stat().st_mode & 0o777, 0o644)
     def test_release_hash_lines_and_exact_four_package_binding(self):
         self.extract();repo=self.root/"repo";(repo/"pool").mkdir(parents=True)
         shutil.copyfile(self.root/"usr/share/makervaerkstedet/trust/makervaerkstedet.gpg",repo/"makervaerkstedet.gpg")
@@ -79,7 +111,7 @@ class Installation(unittest.TestCase):
         with patch.object(build_iso,'verify_repository_signatures'),self.assertRaisesRegex(ValueError,"index_hash_mismatch"):
             build_iso.validated_repository(repo,receipt,build_iso.sha(receipt),release_set='legacy')
 
-    def test_late_command_disables_installer_cdrom_before_payload_apt(self):
+    def test_late_command_applies_hidden_boot_menu_and_cleans_cdrom_before_payload(self):
         # Reproduce Debian finish-install ordering: 07preseed precedes the
         # normal 10apt-cdrom-setup hook, leaving a CD source active at this point.
         cdrom=self.root/"cdrom/elevhub";cdrom.mkdir(parents=True)
@@ -94,7 +126,16 @@ class Installation(unittest.TestCase):
         cleanup.chmod(0o755)
         commands=self.root/"bin";commands.mkdir()
         in_target=commands/"in-target"
-        in_target.write_text("#!/bin/sh\nif grep -q '^deb cdrom:' '"+str(sources)+"'; then echo active_cdrom_source >&2; exit 73; fi\ntest -d '"+str(target/"opt/makervaerkstedet-install")+"'\n")
+        calls=self.root/"in-target.log"
+        in_target.write_text(
+            "#!/bin/sh\nset -eu\n"
+            "printf '%s\\n' \"$1\" >> '"+str(calls)+"'\n"
+            "if [ \"$1\" = update-grub ]; then\n"
+            "  . '"+str(target/"etc/default/grub.d/90-makervaerkstedet.cfg")+"'\n"
+            "  test \"$GRUB_TIMEOUT_STYLE\" = hidden && test \"$GRUB_TIMEOUT\" = 3\n"
+            "  exit $?\nfi\n"
+            "if grep -q '^deb cdrom:' '"+str(sources)+"'; then exit 73; fi\n"
+            "test -d '"+str(target/"opt/makervaerkstedet-install")+"'\n")
         in_target.chmod(0o755)
         text=build_iso.preseed(HERE.parents[1]/"testmiljoe/vm/preseed-usb.skabelon.cfg",build_iso.sha(payload),["python3"])
         command=text.split("d-i preseed/late_command string ",1)[1].split("\n\n",1)[0]
@@ -102,6 +143,7 @@ class Installation(unittest.TestCase):
         command=command.replace("/usr/lib/finish-install.d/10apt-cdrom-setup",str(cleanup))
         result=subprocess.run(["/bin/sh","-c",command],env={**os.environ,"PATH":str(commands)+":/usr/bin:/bin"},capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(calls.read_text().splitlines(),["update-grub","python3"])
         self.assertIn("deb https://deb.debian.org/debian trixie main",sources.read_text())
 
     def test_inert_payload_check_rejects_changed_bytes(self):

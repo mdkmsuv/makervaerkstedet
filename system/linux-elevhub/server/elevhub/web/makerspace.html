@@ -1,80 +1,20 @@
-<!doctype html>
-<html lang="da">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#c62b2f">
-  <title>Makerværkstedet · Administration</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/makerspace.css">
-  <script src="/makerspace.js" defer></script>
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>
-      <div class="brand-name"><span class="brand-school" data-school-name>Makerværkstedet</span><strong>Makerværkstedet</strong></div>
-    </div>
-    <a class="sekundaer" href="/kontrolpanel">Lærerpanel</a>
-  </header>
-  <main>
-    <section class="intro"><h1>Maskiner og opgaver</h1></section>
-    <nav id="machine-nav" class="machine-nav" aria-label="Maskiner og opgaver">
-      <a href="#printopgaver">Print</a>
-      <a href="#laseropgaver">Laser</a>
-      <a href="#manuelle-opgaver">Manuelle opgaver</a>
-      <a href="#maskinopsaetning">Opsætning</a>
-    </nav>
-    <p id="status" class="forbindelse" role="status">Henter overblik …</p>
-    <button id="state-refresh" class="sekundaer" type="button">Hent ny status</button>
-    <p id="error" class="fejl" role="alert"></p>
-    <button id="retry-command" class="sekundaer" type="button" hidden>Afklar sidste ændring</button>
-
-    <div id="printopgaver" class="machine-page" data-machine-page>
-    <section id="makerspace-print-tasks" class="section-band" aria-labelledby="print-workflows-title">
-      <div class="section-heading"><h2 id="print-workflows-title" tabindex="-1">Printopgaver</h2><button id="print-workflow-refresh" class="sekundaer" type="button">Hent printstatus</button></div>
+<!-- Inert sections for the teacher panel. No separate page, navigation or session. -->
+<template id="makerspace-print-tasks">
+  <div class="section-band">
       <p id="print-workflow-status" class="forbindelse" role="status"></p>
       <p id="print-workflow-error" class="fejl" role="alert"></p>
       <p id="print-workflow-feedback" role="status" tabindex="-1"></p>
       <button id="print-workflow-retry" class="sekundaer" type="button" hidden>Afklar sidste printændring</button>
-      <h3>Printkø</h3><p id="print-queue-status" role="status">Henter printkøens status …</p>
-      <p><a href="/kontrolpanel#serveropdatering">Opdatér server og køer</a></p>
-      <h3>Print med arbejdsgang</h3><div id="print-workflow-jobs" class="list-grid"></div>
+      <p id="print-queue-status" role="status">Henter printkøens status …</p>
+      <h3 id="print-workflow-jobs-title">Print med arbejdsgang</h3><div id="print-workflow-jobs" class="list-grid"></div>
       <details class="machine-options"><summary>Vælg arbejdsgang for en printer</summary>
-      <p>Et valgt workflow gælder, når et nyt job reserverer printeren. Igangværende job beholder deres revision. Læreren bekræfter printstart; printerens kontrol af forbindelse, filament og plade gælder fortsat.</p>
+      <p>Valget gælder nye print. Igangværende print beholder deres arbejdsgang.</p>
         <div id="print-workflow-bindings" class="list-grid"></div>
       </details>
-    </section>
-    <section class="section-band" aria-labelledby="observed-title"><div class="section-heading"><div><h2 id="observed-title" tabindex="-1">Seneste maskinstatus</h2></div></div><div id="observed" class="list-grid"></div></section>
-    </div>
-    <div id="laseropgaver" class="machine-page" data-machine-page hidden>
-    <section class="section-band" aria-labelledby="lasers-title">
-      <div class="section-heading"><div><h2 id="lasers-title" tabindex="-1">Laseropgaver</h2></div><button id="laser-refresh" class="sekundaer" type="button">Hent laserstatus</button></div>
-      <p>Fysisk start sker ved laseren.</p>
-      <p id="laser-status" class="forbindelse" role="status"></p><p id="laser-error" class="fejl" role="alert"></p>
-      <button id="laser-retry" class="sekundaer" type="button" hidden>Afklar sidste laserændring</button>
-      <h3>Laseropgaver og bekræftelser</h3><div id="laser-jobs" class="list-grid"></div>
-      <details class="machine-options"><summary>Administrér laserstationer</summary>
-      <p>Registrér en installeret laserstation med dens lokale stations-ID, for eksempel laser-fhexa1. Vælg model og workflow, og aktivér stationen efter kontrol. Nye registreringer starter deaktiveret.</p>
-      <form id="laser-form" class="editor-form">
-        <label>Stationens ID<input id="laser-id" required maxlength="40" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="laser-fhexa1"></label>
-        <label>Navn<input id="laser-name" required maxlength="80"></label>
-        <label>Placering<input id="laser-location" maxlength="80"></label>
-        <label>Lasermodel<select id="laser-model"><option value="fbb2">FLUX Beambox II</option><option value="fhexa1">FLUX HEXA</option></select></label>
-        <label class="check"><input id="laser-enabled" type="checkbox"> Aktiv station</label>
-        <div class="form-actions"><button id="laser-save" class="primaer" type="submit" disabled>Gem laserstation</button><button id="laser-cancel" class="sekundaer" type="button">Ny station</button></div>
-      </form>
-      <div id="laser-stations" class="list-grid"></div>
-      </details>
-    </section>
-    </div>
-    <div id="manuelle-opgaver" class="machine-page" data-machine-page hidden>
-    <section class="section-band" aria-labelledby="jobs-title"><div class="section-heading"><div><h2 id="jobs-title" tabindex="-1">Manuelle opgaver</h2></div></div>
-      <form id="job-form" class="editor-form inline-form"><label>Titel<input id="job-title" required maxlength="80"></label><label>Station<select id="job-machine" required><option value="">Vælg station</option></select></label><button class="primaer" type="submit">Start opgave</button></form><div id="jobs" class="list-grid"></div>
-    </section>
-    </div>
-    <div id="maskinopsaetning" class="machine-page" data-machine-page hidden>
-      <h2 tabindex="-1" id="setup-heading">Maskinopsætning</h2>
-    <section id="makerspace-printer-setup" class="section-band" aria-labelledby="printers-title"><div class="section-heading"><h2 id="printers-title" tabindex="-1">Printere</h2><div class="setup-actions"><button id="printer-add" class="primaer btn primary" type="button">Tilføj printer</button><button id="printer-refresh" class="sekundaer btn" type="button">Hent printerstatus</button></div></div>
+  </div>
+</template>
+<template id="makerspace-printer-setup">
+    <section id="makerspace-printer-setup" class="section-band"><div class="section-heading"><div class="setup-actions"><button id="printer-add" class="primaer btn primary" type="button">Tilføj printer</button><button id="printer-refresh" class="sekundaer btn" type="button">Hent printerstatus</button></div></div>
       <p id="printer-status" class="forbindelse" role="status"></p><p id="printer-error" class="fejl" role="alert"></p>
       <p id="printer-feedback" role="status" tabindex="-1"></p>
       <button id="printer-retry" class="sekundaer" type="button" hidden>Afklar sidste printerændring</button>
@@ -107,26 +47,59 @@
       <p id="printer-filter-result" class="muted" role="status" tabindex="-1"></p>
       <div id="printers" class="list-grid"></div>
     </section>
-    <section class="section-band" aria-labelledby="machines-title"><div class="section-heading"><div><h2 id="machines-title" tabindex="-1">Manuelle stationer</h2></div><button id="machine-reset" class="sekundaer" type="button">Ny station</button></div>
+</template>
+<template id="makerspace-laser-tasks">
+  <div class="machine-tools">
+    <div class="section-heading">
+      <h2 tabindex="-1">Laserstationer</h2>
+      <button id="laser-add" class="primaer" type="button" disabled>Ny laserstation</button>
+      <button id="laser-refresh" class="sekundaer" type="button">Hent laserstatus</button>
+    </div>
+      <p id="laser-status" class="forbindelse" role="status"></p><p id="laser-error" class="fejl" role="alert"></p>
+      <p id="laser-feedback" role="status" tabindex="-1"></p>
+      <button id="laser-retry" class="sekundaer" type="button" hidden>Afklar sidste laserændring</button>
+      <form id="laser-form" class="editor-form" aria-labelledby="laser-editor" hidden>
+        <h3 id="laser-editor" class="editor-title">Ny laserstation</h3>
+        <p id="laser-hint" class="editor-title">Brug ID’et fra lasercomputeren. En ny station er inaktiv, indtil du har kontrolleret den.</p>
+        <label>Stationens ID<input id="laser-id" required maxlength="40" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="laser-fhexa1"></label>
+        <label>Navn<input id="laser-name" required maxlength="80"></label>
+        <label>Placering<input id="laser-location" maxlength="80"></label>
+        <label>Lasermodel<select id="laser-model"><option value="fbb2">FLUX Beambox II</option><option value="fhexa1">FLUX HEXA</option></select></label>
+        <label class="check" id="laser-activation"><input id="laser-enabled" type="checkbox"> Aktiv station</label>
+        <div class="form-actions"><button id="laser-save" class="primaer" type="submit" disabled>Gem laserstation</button><button id="laser-cancel" class="sekundaer" type="button">Annullér</button></div>
+      </form>
+      <div id="laser-stations" class="list-grid"></div>
+      <p class="small muted" id="laser-no-flow" hidden>Opret en <a href="#arbejdsgange">arbejdsgang til laser</a>, hvis stationen skal følge faste trin.</p>
+  </div>
+</template>
+<template id="makerspace-manual">
+  <div class="machine-tools">
+    <div class="task-feedback">
+    <p id="task-status" class="forbindelse" role="status">Henter opgaver …</p>
+    <button id="state-refresh" class="sekundaer" type="button">Hent ny status</button>
+    <p id="task-error" class="fejl" role="alert"></p>
+    <button id="retry-command" class="sekundaer" type="button" hidden>Afklar sidste ændring</button>
+    </div>
+    <section data-manual-page="manuelle-opgaver" class="section-band" hidden aria-labelledby="jobs-title"><div class="section-heading"><div><h2 id="jobs-title" tabindex="-1">Manuelle opgaver</h2></div></div>
+      <p id="job-empty" hidden>Vælg en aktiv arbejdsgang til en <a href="#stationer">station</a> for at starte en opgave.</p>
+      <form id="job-form" class="editor-form inline-form"><label>Titel<input id="job-title" required maxlength="80"></label><label>Station<select id="job-machine" required><option value="">Vælg station</option></select></label><button class="primaer" type="submit">Start opgave</button></form><div id="jobs" class="list-grid"></div>
+    </section>
+    <section data-manual-page="stationer" class="section-band" hidden aria-labelledby="machines-title"><div class="section-heading"><div><h2 id="machines-title" tabindex="-1">Manuelle stationer</h2></div><button id="machine-reset" class="sekundaer" type="button">Ny station</button></div>
       <form id="machine-form" class="editor-form" hidden aria-labelledby="machine-editor-title"><h3 id="machine-editor-title" class="editor-title">Ny station</h3><input id="machine-id" type="hidden"><label>Navn<input id="machine-name" required maxlength="80"></label><label>Placering<input id="machine-location" maxlength="80"></label>
         <label class="check"><input id="machine-enabled" type="checkbox"> Aktiv station</label><label>Arbejdsgang<select id="machine-workflow"><option value="">Ingen arbejdsgang</option></select></label>
         <div class="form-actions"><button class="primaer" type="submit">Gem station</button><button id="machine-cancel" class="sekundaer" type="button">Annuller</button></div>
       </form><div id="machines" class="list-grid"></div>
-    </section>
-    <section class="section-band" aria-labelledby="workflows-title"><div class="section-heading"><div><h2 id="workflows-title" tabindex="-1">Arbejdsgange</h2></div><button id="workflow-reset" class="sekundaer" type="button">Ny arbejdsgang</button></div>
-      <p>Opret og aktivér arbejdsgange her. Vælg derefter en bestemt revision til hver printer eller laserstation. Allerede tilknyttede opgaver beholder deres revision.</p>
+        <details class="machine-options"><summary>Seneste maskinstatus</summary>
+          <div id="observed" class="list-grid"></div>
+        </details>
+      </section>
+    <section data-manual-page="arbejdsgange" class="section-band" hidden aria-labelledby="workflows-title"><div class="section-heading"><div><h2 id="workflows-title" tabindex="-1">Arbejdsgange</h2></div><button id="workflow-reset" class="sekundaer" type="button">Ny arbejdsgang</button></div>
       <form id="workflow-form" class="editor-form" hidden aria-labelledby="workflow-editor-title"><h3 id="workflow-editor-title" class="editor-title">Ny arbejdsgang</h3><input id="workflow-id" type="hidden"><label>Navn<input id="workflow-name" required maxlength="80"></label><label>Type<select id="workflow-kind"><option value="manual">Manuel</option><option value="3d_print">3D-print</option><option value="laser">Laser</option></select></label>
         <fieldset><legend>Trin</legend><div id="workflow-steps"></div><button id="add-step" class="sekundaer" type="button">Tilføj trin</button></fieldset>
-        <p>Gem kladden, og vælg Aktivér på workflowkortet, når den skal bruges til nye opgaver. Kontrollér trin uden at gemme med Validér kladde.</p>
+        <p>Når du aktiverer kladden, gælder den kun nye opgaver.</p>
         <p id="workflow-validation" role="status"></p>
-        <div class="form-actions"><button class="primaer" type="submit">Gem arbejdsgang</button><button id="workflow-validate" class="sekundaer" type="button">Validér kladde</button><button id="workflow-cancel" class="sekundaer" type="button">Annuller</button></div>
+        <div class="form-actions"><button class="primaer" type="submit">Gem arbejdsgang</button><button id="workflow-validate" class="sekundaer" type="button">Kontrollér trin</button><button id="workflow-cancel" class="sekundaer" type="button">Annuller</button></div>
       </form><div id="workflows" class="list-grid"></div>
     </section>
-    </div>
-  </main>
-  <footer class="sidefod">Udviklet af Mathias Kusk Damgaard · <a href="/om">Om og kreditering</a></footer>
-  <script src="/makerspace-printers.js" defer></script>
-  <script src="/makerspace-print-workflows.js" defer></script>
-  <script src="/makerspace-lasers.js" defer></script>
-</body>
-</html>
+  </div>
+</template>

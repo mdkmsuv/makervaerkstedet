@@ -43,7 +43,8 @@ class SchoolAdminActiveTests(unittest.TestCase):
         self._write_selection()
 
     def _copy_admin_and_reseal(self):
-        shutil.copy2(source_path('app/school_admin.py', embedded.ROOT), self.package / 'app/school_admin.py')
+        for module in ('app/school_admin.py', 'app/teacher_auth.py'):
+            shutil.copy2(source_path(module, embedded.ROOT), self.package / module)
         manifest_path = self.package / 'makerspace-release.json'
         manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
         manifest['files'] = {
@@ -74,9 +75,9 @@ class SchoolAdminActiveTests(unittest.TestCase):
         if installation_id is not None:
             command[command.index('--entry'):command.index('--entry')] = ['--expected-installation-id', installation_id]
         return subprocess.run(command, cwd=self.root,
-                                            capture_output=True, text=True, timeout=25)
+                                            capture_output=True, text=True, encoding='locale', timeout=25)
 
-    def _write_common_config(self, role='vm', teacher='192.168.1.20', server='192.168.1.20'):
+    def _write_common_config(self, role='vm', teacher='192.0.2.20', server='192.0.2.20'):
         self.data.mkdir(parents=True, exist_ok=True)
         (self.data / 'konfiguration.json').write_text(json.dumps({
             'laerer_adresse': teacher, 'elev_adresse': server, 'laerer_port': 8780,
@@ -108,12 +109,14 @@ class SchoolAdminActiveTests(unittest.TestCase):
         result = self._run('urls')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {
-            'teacher': 'https://192.168.1.20:8780',
-            'design': 'http://127.0.0.1:8767',
-            'controlpanel': 'https://192.168.1.20:8780/kontrolpanel',
+            'teacher': 'https://192.0.2.20:8780',
+            'controlpanel': 'https://192.0.2.20:8780',
             'laser': None,
         })
         (self.data / 'school.json').write_text(json.dumps({'role': 'makerspace'}), encoding='utf-8')
+        without_station = self._run('urls')
+        self.assertEqual(without_station.returncode, 0, without_station.stderr)
+        self.assertIsNone(json.loads(without_station.stdout)['laser'])
         station = self.data / 'laserstation'
         station.mkdir()
         (station / 'laser-installation.json').write_text(json.dumps({'port': 8790}), encoding='utf-8')
@@ -122,7 +125,7 @@ class SchoolAdminActiveTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['laser'], 'http://127.0.0.1:8790/')
 
     def test_unsafe_config_restore_hold_and_selection_mismatch_fail_closed(self):
-        self._write_common_config(teacher='10.0.0.8', server='192.168.1.20')
+        self._write_common_config(teacher='192.0.2.8', server='192.0.2.20')
         result = self._run('urls')
         self.assertNotEqual(result.returncode, 0)
         (self.data / '.restore-hold.json').write_text('{}', encoding='utf-8')

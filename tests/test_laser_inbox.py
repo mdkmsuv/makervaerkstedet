@@ -82,7 +82,9 @@ class LaserInboxTests(unittest.TestCase):
                       '/laservaerksted/laser-editor.js','/vendor/laser.js','/vendor/laser-trace-worker.js']:
             self.assertEqual(self.request(route)[0],404,route)
             self.assertEqual(self.request(route,teacher=True)[0],404,route)
-        self.assertIn(b'laser-teacher.js',self.request('/',teacher=True)[2])
+        self.assertEqual(self.request('/',teacher=True)[0],410)
+        for route in ('/laser-teacher.js', '/laser-teacher.css'):
+            self.assertEqual(self.request(route,teacher=True)[0],404)
 
     def test_teacher_files_and_queue_require_session(self):
         job=json.loads(self.request('/api/laser/submit',self.payload())[2])['id']

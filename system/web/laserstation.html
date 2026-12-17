@@ -15,18 +15,21 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <div><span class="brand-school" data-school-name>Makerværkstedet</span><h1>Laserstation</h1></div>
     </div>
-    <div class="header-note" id="machine-note">Laserstation</div>
+    <div class="header-note" id="machine-note"></div>
     <button id="station-help" class="secondary" type="button">Sådan bruger du laseren</button>
     <button id="logout" class="quiet" type="button" hidden>Log ud</button>
   </header>
 
   <main>
-    <p id="loading" class="loading">Indlæser …</p>
+    <div id="loading" class="loading">
+      <p id="station-loading-message" role="status">Åbner laserstationen …</p>
+      <button id="station-retry" type="button" class="primary" hidden>Prøv igen</button>
+    </div>
 
     <section id="login-panel" class="login-panel" hidden aria-labelledby="login-title">
       <p class="eyebrow">FOR LÆRERE</p>
       <h2 id="login-title">Log ind på laserkøen</h2>
-      <p>Brug den lærerkode, der blev valgt på serveren. Den er den samme til laser, 3D-print og administration. Afleveringerne ligger på serveren <strong id="server-name"></strong>.</p>
+      <p>Brug samme kode som til lærerpanelet.</p>
       <form id="login-form">
         <input class="visually-hidden" type="text" name="username" autocomplete="username" value="Laserlærer" readonly tabindex="-1" aria-hidden="true">
         <label for="login-code">Lærerkode</label>
@@ -38,14 +41,13 @@
 
     <section id="station" class="station" hidden>
       <section class="station-overview" aria-labelledby="next-title">
-        <div><p class="eyebrow">FRA AFLEVERING TIL FÆRDIGT PRODUKT</p><h2 id="next-title">Vælg afleveringer</h2><p id="next-detail" role="status"></p></div>
+        <div><h2 id="next-title">Vælg afleveringer</h2><p id="next-detail" role="status"></p></div>
         <button id="next-action" class="secondary" type="button">Vis næste trin</button>
         <p id="station-message" role="status" hidden></p>
       </section>
       <aside class="queue-panel" aria-labelledby="queue-title">
         <div class="panel-heading">
           <div>
-            <p class="eyebrow">FRA ELEVERNE</p>
             <h2 id="queue-title">Afleveringer</h2>
           </div>
           <button id="refresh" class="secondary small" type="button" title="Hent køen igen">Opdatér ↻</button>
@@ -53,11 +55,12 @@
         <div class="queue-filters">
           <label for="class-filter" class="visually-hidden">Klasse</label>
           <select id="class-filter"><option value="all">Alle klasser</option></select>
-          <label for="search" class="visually-hidden">Søg</label>
-          <input id="search" type="search" placeholder="Søg elev eller projekt">
+          <label for="search" class="visually-hidden">Søg på nummer, elev eller projekt</label>
+          <input id="search" type="search" placeholder="Søg på nummer, elev eller projekt">
           <p id="queue-count" class="queue-count" role="status"></p>
         </div>
         <p id="queue-error" class="error" role="status" hidden></p>
+        <button id="restore-reset" class="secondary" type="button" hidden>Vælg opgaver på ny</button>
         <ul id="job-list" class="job-list"></ul>
         <p id="queue-empty" class="empty" hidden>Der er ingen afleveringer, der venter.</p>
       </aside>
@@ -65,7 +68,6 @@
       <section class="bed-panel" aria-labelledby="bed-title">
         <div class="panel-heading">
           <div>
-            <p class="eyebrow" id="bed-dimensions">LASERPLADEN</p>
             <h2 id="bed-title">Laserpladen</h2>
           </div>
           <div class="bed-tools" role="toolbar" aria-label="Pladen">
@@ -102,7 +104,6 @@
       </section>
 
       <aside class="action-panel" aria-labelledby="action-title">
-        <p class="eyebrow">SKÆR OG GRAVÉR</p>
         <h2 id="action-title">Send til laseren</h2>
 
         <div class="station-step">
@@ -125,7 +126,7 @@
           <p class="step-title">3. Når laseren er færdig</p>
           <ul id="done-list" class="done-list"></ul>
           <button id="mark-done" class="secondary" type="button">Afslut afleveringer …</button>
-          <p class="explain">Filerne fjernes fra køen; historikken bevares.</p>
+          <p class="explain">Filerne fjernes fra køen. Historikken bevares.</p>
           <p id="done-result" class="result" role="status"></p>
         </div>
 

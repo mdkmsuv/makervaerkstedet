@@ -90,16 +90,16 @@ function Get-SetupWizardGuidance([Collections.IDictionary]$Plan, [Collections.ID
     } elseif (Test-SetupWizardVerifiedStatus $Status) {
         $title = 'Tag værkstedet i brug'
         if ($station) {
-            $text = "1. Åbn skrivebordsgenvejen Makerværkstedet, og log ind med koden oprettet på serveren.`n2. Åbn genvejen Laserstation. Dens særskilte kode findes på serveren: Manage-School.cmd → punkt 5.`n3. Send en prøveaflevering, og kontrollér, at den samme opgave ses i serverens kø og på laserstationen."
+            $text = "1. Åbn skrivebordsgenvejen Makerværkstedet, og log ind med koden oprettet på serveren.`n2. Åbn genvejen Laserstation, og brug skolens lærerkode.`n3. Send en prøveaflevering, og kontrollér, at den samme opgave ses i serverens kø og på laserstationen."
         } else {
             $folder = Join-Path $env:PUBLIC 'Documents\Elevvaerkstedet'
             $text = "1. Åbn skrivebordsgenvejen Makerværkstedet på denne server, og opret en lærerkode på mindst otte tegn.`n2. Åbn Stifinder, klik i adresselinjen, og indsæt denne mappe: $folder"
             if ($Plan -and $Plan.Contains('values') -and $Plan.values['deployment'] -eq 'separate-computers') {
                 $text += "`n3. Kopiér den nye laser-station-connection.json til lasercomputeren. Åbn samme pakkes START.cmd dér, og vælg Server og separat lasercomputer → Lasercomputeren."
             } else {
-                $text += "`n3. Åbn genvejen Elevhub Laserstation, når læreren vil arbejde med laserkøen. Stationens særskilte kode findes i Manage-School.cmd → punkt 5."
+                $text += "`n3. Åbn genvejen Elevhub Laserstation, og brug skolens lærerkode til laserkøen."
             }
-            $text += "`n4. Hvis der skal tilføjes Linux-elevcomputere: kopiér school-connection.json til USB. Åbn Manage-School.cmd → punkt 1, og opret et computernavn og en engangskode. Vælg skolefilen på elevcomputeren, og indtast det samme navn og koden."
+            $text += "`n4. Åbn Computere → Tilknyt enheder i Makerværkstedet for at tilmelde Linux-elevcomputere. Opret en tilkoblingskode, og hent skolens forbindelsesfil til USB. Vælg skolefilen på elevcomputeren, og indtast det samme computernavn og koden."
         }
         $text += "`nPrøv skolens netværk og fysiske udstyr med en kontrolleret prøveopgave, før eleverne tager værkstedet i brug."
     } elseif ($state -eq 'failed') {

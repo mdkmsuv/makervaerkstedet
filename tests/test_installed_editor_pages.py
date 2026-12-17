@@ -49,11 +49,13 @@ class InstalledEditorPageTests(unittest.TestCase):
             self.addCleanup(server.shutdown)
         self.laser, self.folie, self.model = servers
 
-    def request(self, server, path, method='GET', body=None):
+    def request(self, server, path, method='GET', body=None, headers=None):
         connection = http.client.HTTPConnection('127.0.0.1', server.port, timeout=5)
         origin = f'http://127.0.0.1:{server.port}'
+        request_headers = {'Origin': origin} if method == 'POST' else {}
+        request_headers.update(headers or {})
         try:
-            connection.request(method, path, body, {'Origin': origin} if method == 'POST' else {})
+            connection.request(method, path, body, request_headers)
             response = connection.getresponse()
             return response.status, response.read(), dict(response.getheaders())
         finally:
@@ -112,6 +114,30 @@ class InstalledEditorPageTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.request(self.model, path)[0], 404)
         self.assertEqual(self.request(self.model, '/api/laser/submit', 'POST', b'{}')[0], 404)
+
+    def test_3d_guide_videos_support_browser_seeking(self):
+        route = '/assets/model3d/guide-demo/terning/1.webm'
+        fixture = self.school.parent / 'assets'
+        asset = fixture / route.lstrip('/')
+        asset.parent.mkdir(parents=True)
+        data = bytes(range(40))
+        asset.write_bytes(data)
+        self.model.descriptor['assets'] = str(fixture)
+
+        status, content, headers = self.request(self.model, route)
+        self.assertEqual((status, content), (200, data))
+        self.assertEqual(headers['Content-Type'], 'video/webm')
+        self.assertEqual(headers.get('Accept-Ranges'), 'bytes')
+        for requested, start, end in (('bytes=0-9', 0, 9), ('bytes=32-', 32, 39),
+                                       ('bytes=-7', 33, 39), ('bytes=36-99', 36, 39)):
+            with self.subTest(requested=requested):
+                status, content, headers = self.request(self.model, route, headers={'Range': requested})
+                self.assertEqual((status, content), (206, data[start:end + 1]))
+                self.assertEqual(headers['Content-Range'], f'bytes {start}-{end}/40')
+        status, content, headers = self.request(self.model, route, headers={'Range': 'bytes=40-50'})
+        self.assertEqual((status, content), (416, b''))
+        self.assertEqual(headers['Content-Range'], 'bytes */40')
+        self.assertEqual(self.request(self.laser, route, headers={'Range': 'bytes=0-9'})[0], 404)
 
     def test_school_theme_is_served_and_a_tampered_profile_is_rejected(self):
         write_manifest(self.school, css=b'/* synthetic school theme */')

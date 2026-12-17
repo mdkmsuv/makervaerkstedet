@@ -12,10 +12,12 @@
     </div>
   </header>
   <main>
-    <h1>Ryd printplade</h1>
-    <p>Fjern printet og alle rester. Bekræft ved den rigtige printer, når pladen er tom. Så kan næste print i køen starte.</p>
-    <p id="notice" role="status" tabindex="-1"></p>
-    <p id="error" role="alert"></p>
+    <h1 id="page-title" tabindex="-1">Ryd printplade</h1>
+    <p>Fjern printet og alle rester. Bekræft ved den rigtige printer, <strong>når pladen er tom</strong>. Så kan næste print i køen starte.</p>
+    <div class="plate-error">
+      <p id="error" role="alert" tabindex="-1"></p>
+      <button id="retry" type="button" hidden>Hent status igen</button>
+    </div>
     <section id="plates" aria-label="3D-printere"></section>
     <p id="empty" role="status">Henter printere …</p>
   </main>

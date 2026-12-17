@@ -12,7 +12,7 @@ En Windows-server i en VM følger samme vej som en fysisk Windows-server.
 
 | Eksisterende format | Opdateringsvej |
 | --- | --- |
-| `school-flat-v1`: ElevhubServer og separat Printværksted på de faste Windows-stier | GitHub-controllerens serveradapter eller den lokale `Invoke-SchoolUpdate.ps1` nedenfor. |
+| `school-flat-v1`: ElevhubServer og separat Printværksted på de faste Windows-stier | Lærerpanelet som beskrevet nedenfor. Skolens IT kan også bruge den lokale `Invoke-SchoolUpdate.ps1`. |
 | `generation-v1`: fælles program-/datavalg i `control/active-generation.json` | Installationens `Maintain-School.cmd`; se det særskilte afsnit nedenfor. |
 | Andet eller ukendt layout | Stop og få installationen identificeret. Ingen af værktøjerne må bruges som skjult geninstallation. |
 
@@ -23,15 +23,38 @@ Se [opdateringskøen](OPDATERINGSKOE.md) og
 
 ## Normal opdatering gennem lærerens panel
 
-Følg [GitHub-opdateringer](GITHUB-OPDATERINGER.md) for engangsopsætningen af
-den separate opdateringstjeneste og lærerens kø. Den valgte udgivelseskilde er
-[`mdkmsuv/makervaerkstedet`](https://github.com/mdkmsuv/makervaerkstedet).
+**Planlæg et kort driftsstop.** Vent helst til en pause i undervisningen.
+Kun serverprogrammet genstarter. Printkøen og laserkøen lukker for nye job
+under installationen. Allerede afleverede job bevares. Gennemgå tjeklisten
+i afsnittet **Før serveren stoppes** nedenfor.
 
-1. Vælg **Opdatér computere → Programopdateringer → Søg efter opdateringer**.
-2. Kontrollér version og udgivelsesnoter, og vælg **Hent og klargør opdatering**.
-3. Vælg udgivelsen i opdateringskøen, markér hovedserveren og bestil opdateringen.
-4. Regn med, at kontrolpanelet er utilgængeligt, mens serveren opdateres.
-5. Kontrollér den bekræftede installerede version og driften, før køerne åbnes.
+1. Åbn **Makerværkstedet** på hovedserverens skrivebord, og log ind i
+   lærerpanelet. Luk **Elevhub skoleadmin**, hvis programmet er åbent.
+2. Hvis forsiden viser en ny serverversion, så vælg **Server og køer** i beskeden.
+   **Elevcomputere** og **Apps på elevcomputerne** har hver deres opdateringer.
+   Vælg **Ikke nu** for at vente og **Vis opdateringer** for at åbne beskeden igen.
+   Du kan også gå via **Opdateringer og indstillinger → Opdatér server og køer**.
+   Vælg **Søg efter opdatering** for at kontrollere serverpakken.
+3. Hvis der er en opdatering, så sammenlign **Nuværende version** og **Ny version**.
+   Vælg **Opdatér server og køer**. Læs advarslen om driftsstoppet, før du
+   bekræfter med **Start opdateringen**.
+4. Lad panelet stå åbent. Serveren henter og kontrollerer selv den
+   [signerede serverpakke](GITHUB-OPDATERINGER.md).
+   Forbindelsen til lærerpanelet kan kortvarigt forsvinde. Log ind igen,
+   hvis panelet beder om det. Opdateringen fortsætter imens.
+5. Kontrollér, at panelet bekræfter den nye version, og at **begge køer**
+   er åbnet automatisk. Hvis køstatus er ukendt, så tjek begge køer, før
+   eleverne sender nye job. Kontakt IT, hvis køerne stadig er blokeret.
+
+Mangler serverens svar på bestillingen, så vælg **Tjek min bestilling**.
+Hvis panelet viser et uafklaret resultat efter en afbrydelse, så vælg
+**Afklar opdateringen**. Det kontrollerer det tidligere forsøg uden at
+starte en ny installation. Kontakt IT, hvis resultatet stadig er uafklaret.
+
+### Til IT ved brug af den særskilte opdateringskø
+
+Se [opdateringskøen](OPDATERINGSKOE.md) for controllerens opsætning.
+Udgivelserne kommer fra [`mdkmsuv/makervaerkstedet`](https://github.com/mdkmsuv/makervaerkstedet).
 
 Et almindeligt commit er ingen installationsbestilling. Fundet, hentet og
 importeret pakke er heller ikke bevis for installation. Controlleren kræver

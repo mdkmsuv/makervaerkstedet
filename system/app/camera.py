@@ -144,7 +144,9 @@ class Cameras:
             return {'id': pid, 'latest': self.load(pid).get('latest'),
                     'message': 'Kontrollér pladen, og vælg Pladen er ryddet for at frigive den.'}
 
-    def image(self, pid):
+    def image(self, pid, *, token=None):
         with self.lock(pid):
+            if token is not None and (self.load(pid).get('latest') or {}).get('token') != token:
+                raise ValueError('Billedet er ændret. Hent et nyt billede.')
             folder, _ = self.paths(pid)
             return (folder / 'latest.jpg').read_bytes()

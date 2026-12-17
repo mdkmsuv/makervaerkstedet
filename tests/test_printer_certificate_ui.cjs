@@ -1,66 +1,94 @@
+// Certificate UI is part of Printeropsætning. All device commands terminate in this fixture.
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-class Node{
-  constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.listeners={};this.dataset={};this.value='';this.textContent='';this.disabled=false;this.hidden=false;this.open=false;this.checked=false;}
-  appendChild(node){this.children.push(node);return node}
-  removeChild(node){this.children.splice(this.children.indexOf(node),1)}
-  get firstChild(){return this.children[0]}
-  addEventListener(name,fn){(this.listeners[name]??=[]).push(fn)}
-  reset(){} focus(){} showModal(){this.open=true} close(){this.open=false}
-}
-const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id)};
-const log=[];
-const printer={id:'mini',name:'Mini',version:2,model:'A1 mini',host:'192.168.1.40',serial:'S1',enabled:false};
-const pending={host:printer.host,serial:printer.serial,version:2,old_fingerprint:'a'.repeat(64),new_fingerprint:'b'.repeat(64)};
-const operation={id:'mini',channel:'mqtt',expected_version:1,request_id:'e'.repeat(32),actor:'teacher:'+'f'.repeat(32),status:'error',error:'Printeropsætningen er ændret.'};
-const window={teacherSessionReady:true,teacherPrinterApi:async(path,body)=>{
-  log.push({path,body});
-  if(path==='/api/settings')return {printers:[printer],models:['A1 mini'],demo:false};
-  if(path==='/api/printers/certificates')return {printers:[{id:'mini',certificate_repair_available:true,certificate_trust:{channels:{mqtt:{pending}}}}],certificate_operations:[operation]};
-  if(body&&window.failOnce){window.failOnce=false;throw Error('Mistet svar')}
-  return {ok:true};
-}};
-const context={window,console,document:{getElementById:get,createElement:tag=>new Node(tag)},crypto:{randomUUID:()=> '01234567-89ab-cdef-0123-456789abcdef'},confirm:()=>true};
-vm.runInNewContext(fs.readFileSync('system/web/printer-settings.js','utf8'),context);
-const tick=()=>new Promise(resolve=>setImmediate(resolve));
-const walk=node=>[node,...node.children.flatMap(walk)];
-function click(button){for(const fn of get('printer-settings-list').listeners.click||[])fn({target:{closest:selector=>{
-  if(selector==='[data-certificate-probe]'&&button.dataset.certificateProbe)return button;
-  if(selector==='[data-certificate-confirm]'&&button.dataset.certificateConfirm)return button;
-  if(selector==='[data-certificate-cancel]'&&button.dataset.certificateCancel)return button;
-  return null;
-}},preventDefault(){}})}
-(async()=>{
-  await tick();await tick();
-  let card=get('printer-settings-list');
-  assert(walk(card).some(node=>node.textContent.includes(pending.new_fingerprint)));
-  assert(walk(card).some(node=>node.dataset.certificateProbe==='mini'));
-  const confirmation=()=>walk(card).find(node=>node.dataset.certificateConfirm==='mini');
-  context.confirm=()=>false;click(confirmation());await tick();
-  assert(!log.some(item=>item.path.endsWith('/confirm')));
-  context.confirm=()=>true;window.failOnce=true;click(confirmation());await tick();await tick();
-  let posts=log.filter(item=>item.path.endsWith('/confirm'));
-  assert.equal(posts.length,1);assert.equal(posts[0].body.repair,true);assert.equal(posts[0].body.expected_version,2);
-  assert.equal(posts[0].body.fingerprint,pending.new_fingerprint);assert.match(posts[0].body.request_id,/^[a-f0-9]{32}$/);
-  click(confirmation());await tick();await tick();
-  posts=log.filter(item=>item.path.endsWith('/confirm'));
-  assert.equal(posts[1].body.request_id,posts[0].body.request_id);
-  assert(get('printer-settings-status').textContent.includes('plade'));
-  click(walk(card).find(node=>node.dataset.certificateProbe==='mini'));await tick();await tick();
-  assert(log.some(item=>item.path.endsWith('/probe')&&item.body.expected_version===2));
-  const cancellation=()=>walk(card).find(node=>node.dataset.certificateCancel==='mini');
-  context.confirm=()=>false;click(cancellation());await tick();
-  assert(!log.some(item=>item.path.endsWith('/cancel')));
-  context.confirm=()=>true;window.failOnce=true;click(cancellation());await tick();await tick();
-  click(cancellation());await tick();await tick();
-  const cancellations=log.filter(item=>item.path.endsWith('/cancel'));
-  assert.equal(cancellations.length,2);
-  assert.equal(cancellations[0].body.request_id,cancellations[1].body.request_id);
-  assert.equal(cancellations[0].body.operation_actor,operation.actor);
-  assert.equal(cancellations[0].body.operation_request_id,operation.request_id);
-  assert.equal(cancellations[0].body.expected_version,2,'finish a stale journal using the current printer version');
-  assert(get('printer-settings-status').textContent.includes('tillid bevares'));
-  window.teacherSessionReady=false;window.teacherPrinterSettings.clear();
-  assert(!walk(card).some(node=>node.textContent.includes(pending.new_fingerprint)));
-  console.log('printer certificate teacher UI: OK');
-})().catch(error=>{console.error(error);process.exitCode=1});
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const teacherBrowser=require('./teacher_browser.cjs');
+
+teacherBrowser(async ({info,page,out})=>{
+  const lost=new Set(['confirm','cancel']), posts=[], errors=[];
+  const old='a'.repeat(64), fresh='b'.repeat(64);
+  const channel={status:'confirmation_required',pending:{old_fingerprint:old,new_fingerprint:fresh}};
+  const printer={id:'mini',name:'Mini',location:'Lokale',version:2,model:'A1 mini',host:'192.0.2.40',
+    serial:'S1',enabled:false,bed_type:'Textured PEI Plate',certificate_repair_available:true,
+    certificate_trust:{channels:{mqtt:channel,ftp:{status:'trusted',pinned_fingerprint:old}}}};
+  const operation={id:'mini',channel:'mqtt',expected_version:1,request_id:'e'.repeat(32),
+    actor:'teacher:'+'f'.repeat(32),status:'error',error:'Printeropsætningen er ændret.'};
+  const config={status:'ok',printers:[printer],models:[printer.model],bed_types:[printer.bed_type],
+    certificate_operations:[operation]};
+  page.setDefaultTimeout(7500);
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/api/makerspace/state',route=>route.fulfill({json:{printer_administration:config}}));
+  await page.route('**/api/makerspace/commands',route=>{
+    const cmd=route.request().postDataJSON();
+    posts.push(cmd);
+    const kind=cmd.action.split('.').at(-1);
+    if(lost.delete(kind))return route.abort('failed');
+    const result={id:printer.id,version:printer.version};
+    if(kind==='confirm'){
+      Object.assign(result,{channel:'mqtt',fingerprint:fresh,reconnected:false});
+      printer.certificate_trust.channels.mqtt={status:'trusted',pinned_fingerprint:fresh};
+    }else if(kind==='probe'){
+      Object.assign(result,{channels:printer.certificate_trust.channels,identity:{serial:printer.serial}});
+    }else if(kind==='cancel'){
+      Object.assign(result,{operation_request_id:operation.request_id,cancelled:true,trust_preserved:true});
+      config.certificate_operations=[];
+    }
+    return route.fulfill({json:{ok:true,action:cmd.action,result}});
+  });
+  const button=name=>page.getByRole('button',{name,exact:true});
+  async function answer(name,accept){
+    const waiting=page.waitForEvent('dialog');
+    const pressed=button(name).press('Enter');
+    const prompt=await waiting;
+    assert.ok(prompt.message().includes(printer.name));
+    if(accept)await prompt.accept();else await prompt.dismiss();
+    await pressed;
+  }
+  const retry=page.locator('#printer-retry'), feedback=page.locator('#printer-feedback');
+  async function repeat(name,message){
+    const start=posts.length;
+    await answer(name,false);
+    assert.equal(posts.length,start);
+    await answer(name,true);
+    await retry.waitFor();
+    await page.waitForFunction(()=>document.activeElement?.id==='printer-retry');
+    assert.match(await page.locator('#printer-error').innerText(),/Forbindelsen blev afbrudt/);
+    await page.keyboard.press('Enter');
+    await feedback.filter({hasText:message}).waitFor();
+    await page.waitForFunction(()=>!document.querySelector('#printer-refresh').disabled);
+    assert.equal(posts.length,start+2);
+    const request=posts[start];
+    assert.match(request.request_id,/^[a-f0-9]{32}$/);
+    assert.deepEqual(posts.at(-1),request);
+    assert.equal(request.expected_version,printer.version);
+    return request.params;
+  }
+  await page.goto(info.url+'/#printeropsaetning');
+  await page.fill('#password',info.code);
+  await page.locator('#login-submit').press('Enter');
+  await page.getByText('Se nyt printercertifikat',{exact:true}).press('Enter');
+  const card=page.locator('#printers article');
+  const text=await card.innerText();
+  assert.ok(text.includes(fresh)&&text.includes(old));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  if(out)await page.screenshot({path:path.join(out,'printercertifikater-1366.png'),fullPage:true});
+  const approval=await repeat('Bekræft MQTT-certifikat','pladen');
+  assert.equal(approval.repair,true);
+  assert.equal(approval.channel,'mqtt');
+  assert.equal(approval.fingerprint,fresh);
+  assert.equal(await button('Bekræft MQTT-certifikat').count(),0);
+  await button('Kontrollér certifikater').click();
+  await feedback.filter({hasText:'er kontrolleret'}).waitFor();
+  await page.waitForFunction(()=>!document.querySelector('#printer-refresh').disabled);
+  assert.equal(posts.at(-1).action,'printer.certificate.probe');
+  assert.equal(posts.at(-1).expected_version,2);
+  const end=await repeat('Afslut gammelt forsøg','er bevaret');
+  assert.equal(end.operation_actor,operation.actor);
+  assert.equal(end.operation_request_id,operation.request_id);
+  assert.equal(await button('Afslut gammelt forsøg').count(),0);
+  await button('Log ud').click();
+  await page.locator('#password').waitFor();
+  assert.ok(!(await page.locator('body').textContent()).includes(fresh));
+  assert.deepEqual(errors,[]);
+  console.log('PASS printer certificates, explicit confirmation, stale record, exact retries, receipt and logout');
+});

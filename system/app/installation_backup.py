@@ -388,7 +388,10 @@ def snapshot(profile, destination):
 def _snapshot_locked(profile, roots, components, config, destination):
     """Internal: caller must retain the complete offline_profile context."""
     registry_lock = _registry_lock(_check_config(config, roots, components), config.parent, roots)
-    ignored = {registry_lock} if registry_lock is not None else set()
+    # A forced enrollment shutdown can leave a capability for its old process.
+    ignored = {root / 'security/enrollment/panel-session.json' for root in roots.values()}
+    if registry_lock is not None:
+        ignored.add(registry_lock)
     # SQLite may create/update its shared-memory reader index while a
     # read-only snapshot is being opened or closed.  It is not database
     # content; WAL and rollback-journal files remain part of the inventory.

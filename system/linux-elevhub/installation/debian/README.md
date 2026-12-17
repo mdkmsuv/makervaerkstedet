@@ -13,9 +13,10 @@ The ISO contains program files, public signing keys and installer sources only.
 No device profile, server address, CA/private key, ticket, password, Wi-Fi secret
 or student data is embedded. Debian mirror access is required during installation
 for normal OS/runtime dependencies. This is a netinstaller, not a fully offline
-live system. The extra existing enrollment dependencies are openssh-client,
-libnss3-tools and ca-certificates; console/keyboard setup is also explicit. No SSH
-server is added. The recipe dependency gate simulates all four program packages
+live system. Enrollment uses openssh-client, openssh-server, libnss3-tools and
+ca-certificates. SSH starts after school enrollment. The school server can log
+in as `elevhub` using its enrolled Ed25519 key from its configured address.
+The installer also configures the console and keyboard. The recipe dependency gate simulates the program packages
 and these OS packages together before image construction.
 
 The existing disk guard selects one eligible internal disk, excludes installation
@@ -23,6 +24,13 @@ USB/ambiguous targets and requires explicit confirmation of disk erasure. The
 initial preseed disk is deliberately invalid until the guard succeeds. This is
 CLEAN INSTALLATION ONLY: it erases the selected disk, and must never be used for
 ordinary program updates. Normal updates use apt and preserve identity and data.
+
+On the installed disk, GRUB starts the default system automatically. To open the
+boot menu for maintenance, start tapping F4 when the firmware logo appears and
+continue until the menu opens. GRUB listens for three seconds. Press Enter on
+the first entry to resume normal startup.
+The automatic pupil login skips the console greeting. Kiosk startup messages
+are available with `journalctl -b -t makervaerkstedet-kiosk`.
 
 On first boot, local workshops are rendered offline even without school setup.
 A short optional console prompt offers the EXISTING school-connection.json USB
@@ -41,6 +49,11 @@ update. No role is inferred from the enrollment client. This introduces no pupil
 login or storage scheme. Projects remain /home/elev/Projekter. The transition of
 an existing computer (`bootstrap_existing.py`) empties old pupil projects once;
 see OVERGANG-OG-VEDLIGEHOLDELSE.md. Normal apt updates never delete projects.
+
+After enrollment, firstboot prepares the teacher rules on the ISO's nftables and
+squid-openssl and enables `elevhub-regler.service`. It reports the computer to the
+teacher overview. Debian's own Squid stays masked. Without enrollment the rules stay
+off. A computer with its own or Ansible-managed rules is left untouched.
 
 `install_payload.py --payload <path>` only checks payload hashes. Its explicit
 `--apply` option is invoked by Debian Installer on the freshly partitioned target,

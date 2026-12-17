@@ -4,8 +4,19 @@
   const $=id=>document.getElementById(id),path='/api/admin/school-profile';
   let active=false,epoch=0,state=null,busy=false,dirty=false,pending=null,logo=null,logoMode='keep';
   let readingLogo=false,logoRevision=0;
+  let readingColours=false,colourRevision=0;
+  const primaryColour=$('profile-colour-text'), darkColour=$('profile-dark-colour-text');
+  const colourFile=$('profile-colours-import'), resetColours=$('profile-colours-reset');
+  const colourPattern=/^#[0-9a-f]{6}$/i, maxColourFileBytes=2048;
+  const colourErrors={
+    invalid_profile_colour:'Skriv hovedfarven som # efterfulgt af seks tegn, fx #1f5a8c.',
+    invalid_profile_dark_colour:'Skriv den mørke farve som # efterfulgt af seks tegn, fx #143c5e.',
+    profile_colour_too_light:'Hovedfarven er for lys til hvid tekst. Vælg en mørkere hovedfarve, eller brug automatisk mørk temafarve.',
+    profile_dark_colour_too_light:'Den mørke farve er for lys til hvid tekst. Vælg en mørkere farve.',
+    profile_dark_colour_lighter:'Den mørke temafarve skal være mindst lige så mørk som hovedfarven.',
+  };
   const logoHelp='PNG · højst 2 MB og 2048 × 2048 pixels.';
-  const errors={invalid_school_name:'Skriv skolens navn med højst 120 tegn.',invalid_profile_colour:'Vælg en farve i formatet #123abc.',invalid_profile_font:'Vælg en af skrifttyperne på listen.',profile_font_unavailable:'Skrifttypen er ikke tilgængelig på serveren. Vælg Standard.',invalid_logo_png:'Vælg en almindelig PNG-fil uden animation.',logo_upload_too_large:'Logoet må højst fylde 2 MB.',logo_dimensions_exceeded:'Logoet må højst være 2048 × 2048 pixels.',stale_profile_revision:'Profilen er ændret et andet sted. Indlæs den gemte profil før næste forsøg.',profile_changed_externally:'Profilen er ændret et andet sted. Indlæs den gemte profil.',logo_processing_unavailable:'Serveren mangler billedbehandling til PNG. IT skal klargøre den først.'};
+  const errors={...colourErrors,invalid_school_name:'Skriv skolens navn med højst 120 tegn.',invalid_profile_font:'Vælg en af skrifttyperne på listen.',profile_font_unavailable:'Skrifttypen er ikke tilgængelig på serveren. Vælg Standard.',invalid_logo_png:'Vælg en almindelig PNG-fil uden animation.',logo_upload_too_large:'Logoet må højst fylde 2 MB.',logo_dimensions_exceeded:'Logoet må højst være 2048 × 2048 pixels.',stale_profile_revision:'Profilen er ændret et andet sted. Indlæs den gemte profil før næste forsøg.',profile_changed_externally:'Profilen er ændret et andet sted. Indlæs den gemte profil.',logo_processing_unavailable:'Serveren mangler billedbehandling til PNG. IT skal klargøre den først.'};
   function status(text,error=false){$('profile-status').textContent=text;$('profile-status').classList.toggle('fejl',error);}
   function sync(){
     const locked=!active||busy||!!pending||!state;
@@ -13,16 +24,60 @@
     const remove=$('profile-remove-logo');
     remove.hidden=$('profile-preview-logo').hidden;
     remove.disabled=locked||readingLogo||remove.hidden;
-    $('profile-save').disabled=locked||readingLogo||(!dirty && state.state!=='legacy');
+    resetColours.disabled=locked;
+    $('profile-save').disabled=locked||readingLogo||readingColours||(!dirty && state.state!=='legacy');
     $('profile-draft-note').hidden=!dirty||busy||!!pending;
     $('profile-refresh').disabled=!active||busy||!!pending;
     $('profile-retry').hidden=!pending;
     $('profile-retry').disabled=busy||!active;
   }
   async function request(body){const response=await fetch(path,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const value=await response.json();if(!response.ok){const error=Error(value.error||'request_failed');error.status=response.status;throw error;}return value;}
-  function dark(value){const rgb=[1,3,5].map(i=>parseInt(value.slice(i,i+2),16));const luminance=()=>rgb.map(v=>v/255<=.04045?v/255/12.92:((v/255+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);while(luminance()>.175)rgb.forEach((v,i)=>rgb[i]=Math.floor(v*.9));return '#'+rgb.map(v=>v.toString(16).padStart(2,'0')).join('');}
+  function rgb(value){return [1,3,5].map(index=>parseInt(value.slice(index,index+2),16));}
+  function luminance(channels){
+    return channels.map(value=>value/255<=.04045?value/255/12.92:((value/255+.055)/1.055)**2.4)
+      .reduce((sum,value,index)=>sum+value*[.2126,.7152,.0722][index],0);
+  }
+  function automaticDark(value){
+    let channels=rgb(value);
+    while(luminance(channels)>.175)channels=channels.map(channel=>Math.floor(channel*.9));
+    return '#'+channels.map(channel=>Math.floor(channel*.75).toString(16).padStart(2,'0')).join('');
+  }
+  function colourError(primary, dark){
+    if(!colourPattern.test(primary))return 'invalid_profile_colour';
+    if(!dark)return null;
+    if(!colourPattern.test(dark))return 'invalid_profile_dark_colour';
+    const primaryLight=luminance(rgb(primary)), darkLight=luminance(rgb(dark));
+    if(1.05/(primaryLight+.05)<5.3)return 'profile_colour_too_light';
+    if(1.05/(darkLight+.05)<5.3)return 'profile_dark_colour_too_light';
+    if(darkLight>primaryLight)return 'profile_dark_colour_lighter';
+    return null;
+  }
+  function clearColourErrors(){
+    primaryColour.removeAttribute('aria-invalid');
+    darkColour.removeAttribute('aria-invalid');
+  }
+  function cancelColourRead(){
+    colourRevision++;
+    readingColours=false;
+    colourFile.value='';
+  }
+  function draftColours(primary, dark, message){
+    primaryColour.value=primary;
+    darkColour.value=dark;
+    clearColourErrors();
+    dirty=true;
+    preview();
+    status(message);
+  }
   function preview(){
-    const value=$('profile-colour-text').value.trim();if(/^#[a-f0-9]{6}$/i.test(value)){$('profile-preview').style.setProperty('--profile-colour',value);$('profile-preview-button').style.backgroundColor=dark(value);$('profile-colour').value=value;}
+    const primary=primaryColour.value.trim(), dark=darkColour.value.trim();
+    if(colourPattern.test(primary)){
+      const auto=automaticDark(primary);
+      $('profile-preview').style.setProperty('--profile-colour',primary);
+      $('profile-preview-button').style.backgroundColor=dark&&!colourError(primary,dark)?dark:auto;
+      $('profile-colour').value=primary;
+      $('profile-dark-colour').value=colourPattern.test(dark)?dark:auto;
+    }
     $('profile-preview-name').textContent=$('profile-name').value||'Skolens navn';
     $('profile-preview').style.fontFamily=({standard:'system-ui, sans-serif',manrope:'Manrope, sans-serif',metrophobic:'Metrophobic, sans-serif'})[$('profile-font').value];
     const source=logoMode==='remove'?null:logoMode==='replace'?'data:image/png;base64,'+logo:state?.logoPreviewPath?state.logoPreviewPath+'?revision='+state.revision:null;
@@ -30,7 +85,9 @@
     sync();
   }
   function populate(){
-    $('profile-name').value=state.profile.school_name;$('profile-colour').value=state.profile.colour;$('profile-colour-text').value=state.profile.colour;
+    $('profile-name').value=state.profile.school_name;primaryColour.value=state.profile.colour;
+    darkColour.value=state.profile.dark_colour||'';
+    cancelColourRead();clearColourErrors();
     $('profile-font').replaceChildren(...state.fonts.map(font=>{const option=new Option(font.label+(font.available?'':' (ikke tilgængelig)'),font.id);option.disabled=!font.available;return option;}));$('profile-font').value=state.profile.font;
     $('profile-legacy').hidden=state.state!=='legacy';logo=null;logoMode='keep';$('profile-logo').value='';$('profile-logo-info').textContent=logoHelp;dirty=false;readingLogo=false;logoRevision++;preview();
   }
@@ -43,12 +100,46 @@
     catch(error){if(confirmed){state=null;if(active&&run===epoch)status('Skoleprofilen er gemt, men kunne ikke indlæses. Tryk Indlæs gemt profil.',true);}else if(error.status>=400&&error.status<500&&error.status!==401||error.message==='logo_processing_unavailable'){pending=null;if(active&&run===epoch)status(errors[error.message]||(error.status===409?'Profilen er ændret. Indlæs den gemte profil og kontroller dine valg.':error.status===401?'Log ind igen.':'Profilen blev ikke gemt. Kontroller felterne og prøv igen.'),true);}else if(active&&run===epoch)status(error.status===401?'Log ind igen, og afklar derefter samme gemning.':'Svaret mangler. Afklar samme gemning, før du ændrer flere felter.',true);}
     finally{busy=false;sync();}}
   $('school-profile-form').addEventListener('input',event=>{
-    if(event.target.id==='profile-logo')return;
-    if(!['profile-name','profile-colour','profile-colour-text','profile-font'].includes(event.target.id))return;
+    const id=event.target.id;
+    if(['profile-colour','profile-colour-text','profile-dark-colour','profile-dark-colour-text'].includes(id)){
+      cancelColourRead();
+      clearColourErrors();
+      if(id==='profile-colour')primaryColour.value=event.target.value;
+      if(id==='profile-dark-colour')darkColour.value=event.target.value;
+    }else if(!['profile-name','profile-font'].includes(id))return;
     dirty=true;status('');
-    if(event.target.id==='profile-colour')$('profile-colour-text').value=event.target.value;
     preview();
   });
+  colourFile.addEventListener('change',async()=>{
+    const file=colourFile.files[0],run=epoch,choice=++colourRevision;
+    if(!file){readingColours=false;sync();return;}
+    readingColours=true;sync();status('Læser farvefil …');
+    try{
+      if(file.size>maxColourFileBytes)throw Error('colour_file_too_large');
+      const text=await file.text();
+      if(!active||run!==epoch||choice!==colourRevision)return;
+      const value=JSON.parse(text);
+      if(!value||typeof value.brand!=='string'||typeof value.brand_dark!=='string'||
+         Object.keys(value).length!==2||!value.brand_dark)throw Error('invalid_colour_file');
+      const error=colourError(value.brand,value.brand_dark);
+      if(error)throw Error(error);
+      draftColours(value.brand.toLowerCase(),value.brand_dark.toLowerCase(),'Farverne er indlæst i kladden. Gem skoleprofilen for at bruge dem.');
+    }catch(error){
+      if(active&&run===epoch&&choice===colourRevision){
+        status(colourErrors[error.message]||(error.message==='colour_file_too_large'
+          ?'Farvefilen må højst fylde 2 KB.'
+          :'Vælg en JSON-fil med kun hovedfarven (brand) og den mørke farve (brand_dark).'),true);
+      }
+    }finally{
+      if(active&&run===epoch&&choice===colourRevision){
+        readingColours=false;colourFile.value='';sync();
+      }
+    }
+  });
+  resetColours.onclick=()=>{
+    cancelColourRead();
+    draftColours(state.defaultColour,'','Grundtemaets farver bruges, når du gemmer.');
+  };
   $('profile-logo').addEventListener('change',async()=>{
     const file=$('profile-logo').files[0],run=epoch,choice=++logoRevision;
     readingLogo=Boolean(file);sync();
@@ -86,9 +177,25 @@
     $('profile-logo').value='';$('profile-logo-info').textContent=logoHelp;
     $('profile-logo').focus();preview();status('Logoet fjernes, når du gemmer.');
   };
-  $('school-profile-form').addEventListener('submit',event=>{event.preventDefault();if(busy||pending||readingLogo||!state||$('profile-save').disabled||!$('school-profile-form').reportValidity())return;void save({command_id:crypto.randomUUID(),expected_revision:state.revision,profile:{school_name:$('profile-name').value.trim(),colour:$('profile-colour-text').value.trim(),font:$('profile-font').value,logo_mode:logoMode,logo_png:logoMode==='replace'?logo:null}});});
+  $('school-profile-form').addEventListener('submit',event=>{
+    event.preventDefault();
+    if(busy||pending||readingLogo||readingColours||!state||$('profile-save').disabled||!event.currentTarget.reportValidity())return;
+    const colour=primaryColour.value.trim(), dark=darkColour.value.trim();
+    const error=colourError(colour,dark);
+    if(error){
+      const field=error==='invalid_profile_colour'||error==='profile_colour_too_light'?primaryColour:darkColour;
+      field.setAttribute('aria-invalid','true');
+      status(colourErrors[error],true);
+      field.focus();
+      return;
+    }
+    void save({command_id:crypto.randomUUID(),expected_revision:state.revision,profile:{
+      school_name:$('profile-name').value.trim(),colour,dark_colour:dark||null,font:$('profile-font').value,
+      logo_mode:logoMode,logo_png:logoMode==='replace'?logo:null,
+    }});
+  });
   $('profile-refresh').onclick=()=>{if(dirty){$('profile-discard').showModal();$('profile-discard-cancel').focus();}else void load(true);};
   $('profile-discard-confirm').onclick=()=>{$('profile-discard').close();void load(true);};$('profile-discard-cancel').onclick=()=>$('profile-discard').close();
   $('profile-retry').onclick=()=>pending&&void save(pending);
-  window.SchoolProfile={start(){if(active)return;active=true;epoch++;if(!state)void load();else sync();},stop(){active=false;epoch++;readingLogo=false;logoRevision++;if($('profile-discard').open)$('profile-discard').close();sync();}};
+  window.SchoolProfile={start(){if(active)return;active=true;epoch++;if(!state)void load();else sync();},stop(){active=false;epoch++;readingLogo=false;logoRevision++;cancelColourRead();if($('profile-discard').open)$('profile-discard').close();sync();}};
 })();

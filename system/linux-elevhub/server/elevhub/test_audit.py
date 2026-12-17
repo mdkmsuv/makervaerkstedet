@@ -125,7 +125,8 @@ class NetworkHardeningTests(unittest.TestCase):
                 conn.request('GET', '/api/laerer/oversigt', headers={'Cookie': cookie, 'Host': 'evil.example'})
                 payload = json.loads(conn.getresponse().read())
                 self.assertNotIn('evil.example', json.dumps(payload))
-                self.assertEqual(payload['apps'][0]['laererside'], '')
+                self.assertNotIn('laererside', payload['apps'][0])
+                self.assertNotIn('laererside_note', payload['apps'][0])
                 conn.close()
             finally:
                 server.shutdown()

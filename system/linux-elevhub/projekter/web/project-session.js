@@ -16,7 +16,11 @@
   let adapter, bound = null, naming = null, saved = null, initial = null;
   let busy = false, importing = false, approved = false, finishing = null;
   let dialog, status, cancelDialog, currentRequest = null, polling = false, backupBusy = false;
-  let started = false, historical = false;
+  let started = false, historical = false, opening = null;
+  function cancelOpen() {
+    opening?.abort();
+    opening = null;
+  }
   const node = (tag, text, attrs = {}) => {
     const n = document.createElement(tag);
     if (text !== undefined) n.textContent = text;
@@ -26,10 +30,15 @@
   const button = (text, id) => node('button', text, {type:'button', id});
   const say = (text, error = false) => { status.textContent = error && text ? 'Fejl: ' + text : text; status.classList.toggle('error', error); };
   async function request(url, options = {}) {
-    const r = await fetch(url, {cache:'no-store', ...options});
+    let r;
+    try { r = await fetch(url, {cache:'no-store', ...options}); }
+    catch (error) {
+      if (options.signal?.aborted) throw error;
+      throw Error('Ingen forbindelse til projektarkivet på denne computer. Prøv igen.');
+    }
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
-      throw Error(d.error || 'Projektet kunne ikke gemmes. Dit arbejde er stadig åbent.');
+      throw Error(d.error || 'Projektarkivet kunne ikke svare. Prøv igen.');
     }
     return r;
   }
@@ -40,7 +49,16 @@
     const data = await (await adapter.export(context)).arrayBuffer();
     return [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].join(',');
   }
-  const dirty = async () => await signature() !== saved;
+  async function dirty() {
+    const changed = await signature() !== saved;
+    if (changed && !busy && !importing && !approved && !status.classList.contains('error')
+        && status.textContent.startsWith('Gemt på denne computer')) {
+      say('Du har ændringer, som ikke er gemt.');
+    }
+    return changed;
+  }
+  // A clean switch must not discard an interrupted project from before this page load.
+  const recoveryOwner = crypto.randomUUID();
   function recovery(mode, value) {
     return new Promise((resolve, reject) => {
       const open = indexedDB.open('elevhub-workshop-recovery', 1);
@@ -49,14 +67,20 @@
       open.onsuccess = () => {
         const db = open.result, tx = db.transaction('copies', mode === 'get' ? 'readonly' : 'readwrite');
         const store = tx.objectStore('copies');
-        const op = mode === 'get' ? store.get(key) : mode === 'put' ? store.put(value, key) : store.delete(key);
-        tx.oncomplete = () => { db.close(); resolve(op.result); };
+        const op = mode === 'put' ? store.put({...value, owner:recoveryOwner}, key) :
+          mode === 'delete' ? store.delete(key) : store.get(key);
+        let cleared = false;
+        if (mode === 'retire') op.onsuccess = () => {
+          cleared = !op.result || op.result.owner === recoveryOwner;
+          if (cleared && op.result) store.delete(key);
+        };
+        tx.oncomplete = () => { db.close(); resolve(mode === 'retire' ? cleared : op.result); };
         tx.onerror = () => { db.close(); reject(tx.error); };
       };
     });
   }
   async function backup() {
-    if (busy || importing || finishing || approved || backupBusy) return;
+    if (busy || importing || finishing || opening || approved || backupBusy) return;
     backupBusy = true;
     try {
       if (await dirty()) await recovery('put', {blob:await adapter.export(), bound, naming, saved, historical, time:Date.now(), kind:adapter.type});
@@ -67,9 +91,14 @@
   const fileName = n => [n.classroom, n.student, n.title].join(' - ').replace(/[\\/:*?"<>|]/g, '-').slice(0, 160) + adapter.extension;
   function show(content) {
     if (dialog.open) dialog.close();
-    dialog.replaceChildren(content); dialog.showModal();
+    const heading = content.querySelector('h2');
+    if (heading) { heading.id = 'project-dialog-title'; dialog.setAttribute('aria-labelledby', heading.id); }
+    else dialog.removeAttribute('aria-labelledby');
+    dialog.replaceChildren(content);
+    dialog.classList.toggle('project-picker', Boolean(content.querySelector('iframe')));
+    dialog.showModal();
   }
-  const saveContextReady = () => !!(started && naming && !historical && !importing && !finishing && !approved && !dialog.open);
+  const saveContextReady = () => !!(started && naming && !historical && !importing && !finishing && !opening && !approved && !dialog.open);
   const saveState = () => ({ready:!busy && saveContextReady(), stored:!!bound && Number(bound.expected) > 0, historical});
   async function save(options = {}) {
     if (!bound || busy) return false;
@@ -80,18 +109,20 @@
     try {
       if (adapter.prepareSave) await adapter.prepareSave(context);
       if (options.background === true && !backgroundCurrent()) return null;
-      if (naming && adapter.setName && adapter.name()) {
-        naming.title = clean(adapter.name(), 100);
-        target.name = naming.title; target.filename = fileName(naming);
-      }
+      const title = naming && adapter.setName && adapter.name() ? clean(adapter.name(), 100) : '';
+      const update = title ? {name:title, filename:fileName({...naming, title})} : {};
       const sig = await signature(context), blob = await adapter.export(context);
       if (options.background === true && !backgroundCurrent()) return null;
       if (target !== bound) throw Error('Projektet blev skiftet. Gem det nye projekt igen.');
-      const query = new URLSearchParams({...target, kind:adapter.type,
+      const query = new URLSearchParams({...target, ...update, kind:adapter.type,
         ...(options.background === true ? {autosave:'1'} : {})});
       const meta = await (await request(base + 'save?' + query, {method:'POST',
-        headers:{'Content-Type':'application/octet-stream', 'X-Elevhub-Project':'1'}, body:blob})).json();
+        headers:{'Content-Type':'application/octet-stream', 'X-Elevhub-Project':'1'}, body:blob})).json().catch(() => null);
       if (target !== bound) return false;
+      if (!Number.isSafeInteger(meta?.revision) || meta.revision < 1 || (meta.id && meta.id !== target.id)) {
+        throw Error('Arkivet har ikke bekræftet gemningen. Hold projektet åbent, og prøv igen.');
+      }
+      if (title) { naming.title = title; Object.assign(target, update); }
       target.expected = meta.revision; saved = sig;
       if (!context.background) historical = false;
       say('Gemt på denne computer · ' + target.folder + ' · ' + target.name);
@@ -100,52 +131,115 @@
     } catch (error) { say(error.message, true); return false; }
     finally { busy = false; }
   }
-  function saveDialog(copy = false, starting = false) {
+  function saveDialog(copy = false, starting = false, draft = null, warning = '') {
     return new Promise(resolve => {
-      const form = node('form');
-      form.append(node('h2', starting ? 'Hvad vil du arbejde på?' : copy ? 'Gem en kopi' : 'Gem dit projekt'), node('p', starting ? 'Start et nyt projekt med klasse og navn, eller åbn et projekt, du har gemt.' : 'Vælg klasse, skriv dit fornavn og giv projektet et navn. Projektet gemmes på denne computer.'));
-      const classroom = node('input', undefined, {id:'project-classroom', required:'', maxlength:'40', list:'project-class-options', autocomplete:'off'});
-      const student = node('input', undefined, {id:'project-student', required:'', maxlength:'60', autocomplete:'off'});
-      const title = node('input', undefined, {id:'project-title', required:'', maxlength:'100', autocomplete:'off'});
-      classroom.value = naming?.classroom || ''; student.value = naming?.student || ''; title.value = naming?.title || adapter.name() || '';
-      classroom.placeholder = 'Vælg eller skriv din klasse'; student.placeholder = 'Fx Alma K.';
+      const form = node('form', undefined, {novalidate:'', autocomplete:'off'});
+      form.append(node('h2', starting ? 'Nyt projekt' : copy ? 'Gem en kopi' : 'Gem dit projekt'));
+      const fields = node('div', undefined, {class:'project-fields'});
+      const maxTitle = adapter.titleLimit || 100;
+      const classroom = node('input', undefined, {id:'project-classroom', required:'', maxlength:'40', list:'project-class-options'});
+      const student = node('input', undefined, {id:'project-student', required:'', maxlength:'60'});
+      const title = node('input', undefined, {id:'project-title', required:'', maxlength:maxTitle});
+      classroom.value = draft?.classroom ?? naming?.classroom ?? '';
+      student.value = draft?.student ?? naming?.student ?? '';
+      title.value = draft?.title ?? (adapter.name() || naming?.title || '');
+      classroom.placeholder = 'Fx 4.B';
+      student.placeholder = 'Fx Alma';
+      title.placeholder = 'Giv dit projekt et navn';
       for (const [text, input] of [['Klasse', classroom], ['Dit fornavn', student], ['Projektets navn', title]]) {
-        const label = node('label', text); label.append(input); form.append(label);
+        const label = node('label', text, {for:input.id});
+        input.autocomplete = 'off';
+        label.append(input); fields.append(label);
       }
-      const options = node('datalist', undefined, {id:'project-class-options'}); form.append(options);
-      request(base + 'list').then(r => r.json()).then(data => {
-        for (const value of [...new Set(data.projects.map(p => p.folder.split(' · ')[0]).filter(Boolean))].sort()) options.append(node('option', undefined, {value}));
-      }).catch(() => {});
-      const submit = node('button', starting ? 'Start projekt' : 'Gem projekt', {id:starting ? 'project-start-confirm' : 'project-save-confirm', type:'submit'});
-      const cancel = button(starting ? 'Åbn projekt' : 'Arbejd videre', starting ? 'project-start-open' : 'project-save-cancel'), error = node('p', '', {role:'alert'});
-      form.append(error, submit, cancel);
-      let settled = false;
+      const options = node('datalist', undefined, {id:'project-class-options'});
+      form.append(fields, options);
+      request(base + 'list?view=classrooms').then(r => r.json()).then(data => {
+        if (!form.isConnected) return;
+        // An older shelf may return the full list. Never suggest loose folder names as a class.
+        const classes = data.classrooms || (data.projects || []).map(p => p.folder.split(' · '))
+          .filter(parts => parts.length === 2).map(parts => parts[0]);
+        for (const value of [...new Set(classes)].sort((a, b) => a.localeCompare(b, 'da', {numeric:true}))) {
+          options.append(node('option', undefined, {value}));
+        }
+      }).catch(() => { /* The class can always be entered by hand. */ });
+      const submit = node('button', starting ? 'Start projekt' : copy ? 'Gem kopi' : 'Gem projekt',
+        {id:starting ? 'project-start-confirm' : 'project-save-confirm', type:'submit'});
+      const cancel = button(starting ? 'Åbn projekt' : 'Arbejd videre', starting ? 'project-start-open' : 'project-save-cancel');
+      const error = node('p', warning, {id:'project-form-error', role:'alert', tabindex:'-1'});
+      const actions = node('div', undefined, {class:'project-dialog-actions'});
+      actions.append(submit, cancel);
+      form.append(node('p', 'Projektet gemmes på denne computer.', {class:'project-form-hint'}), error, actions);
+      let settled = false, submitting = false;
       const done = value => { if (settled) return; settled = true; cancelDialog = null; dialog.close(); resolve(value); };
-      cancel.onclick = () => { if (!busy) { done(false); if (starting) shelf(); } };
-      cancelDialog = () => { if (!busy && !starting) done(false); };
+      function clearError() {
+        error.textContent = '';
+        for (const field of [classroom, student, title]) {
+          field.removeAttribute('aria-invalid'); field.removeAttribute('aria-describedby');
+        }
+      }
+      function invalid(field, message) {
+        field.setAttribute('aria-invalid', 'true');
+        field.setAttribute('aria-describedby', error.id);
+        error.textContent = message;
+        field.focus();
+      }
+      form.addEventListener('input', clearError);
+      cancel.onclick = () => {
+        if (busy || submitting) return;
+        done(false);
+        if (starting) shelf({classroom:classroom.value, student:student.value, title:title.value});
+      };
+      cancelDialog = () => { if (!busy && !submitting && !starting) done(false); };
+      const newId = crypto.randomUUID().replaceAll('-', '');
       form.onsubmit = async event => {
-        event.preventDefault(); if (busy) return;
-        const value = {classroom:clean(classroom.value, 40), student:clean(student.value, 60), title:clean(title.value, 100)};
-        if (Object.values(value).some(v => !v)) { error.textContent = 'Udfyld klasse, navn og projektnavn.'; return; }
-        const old = bound, oldNaming = naming;
-        naming = value;
-        submit.disabled = cancel.disabled = true;
+        event.preventDefault();
+        if (busy || submitting || settled) return;
+        clearError();
+        const value = {classroom:clean(classroom.value, 40), student:clean(student.value, 60), title:clean(title.value, maxTitle)};
+        if (!value.classroom) return invalid(classroom, 'Skriv din klasse.');
+        if (!value.student) return invalid(student, 'Skriv dit fornavn.');
+        if (!value.title) return invalid(title, 'Skriv et navn til dit projekt.');
+        if (title.value.trim().length > maxTitle) return invalid(title, 'Brug højst ' + maxTitle + ' tegn til projektets navn.');
+        if (value.classroom.includes(' · ') || value.student.includes(' · ')) {
+          return invalid(value.classroom.includes(' · ') ? classroom : student, 'Fjern midterprikken fra feltet.');
+        }
+        const folder = value.classroom + ' · ' + value.student;
+        if ([...folder].length > 100) return invalid(student, 'Brug en kortere klasse eller et kortere fornavn.');
+        const old = bound, oldNaming = naming, oldName = adapter.name();
+        submitting = submit.disabled = cancel.disabled = true;
+        for (const field of [classroom, student, title]) field.readOnly = true;
         try {
           if (adapter.setName) await adapter.setName(value.title);
+          naming = value;
           if (starting) {
-          initial = saved = await signature(); started = true; approved = false; historical = false;
-          say(value.classroom + ' · ' + value.student + ' · ' + value.title);
-          window.dispatchEvent(new CustomEvent('elevhub-project-named', {detail:value}));
+            initial = saved = await signature(); started = true; approved = false; historical = false;
+            say(folder + ' · ' + value.title);
+            window.dispatchEvent(new CustomEvent('elevhub-project-named', {detail:value}));
             done(true); return;
           }
-          bound = {id:copy || !old ? crypto.randomUUID().replaceAll('-', '') : old.id,
-          name:value.title, folder:value.classroom + ' · ' + value.student, filename:fileName(value), expected:copy || !old ? 0 : old.expected};
-          if (await save()) done(true);
-          else { bound = old; naming = oldNaming; error.textContent = status.textContent; }
-        } catch (e) { naming = oldNaming; bound = old; error.textContent = e.message; }
-        finally { if (!settled) submit.disabled = cancel.disabled = false; }
+          bound = {id:copy || !old ? newId : old.id, name:value.title, folder,
+            filename:fileName(value), expected:copy || !old ? 0 : old.expected};
+          if (!await save()) throw Error(status.textContent.replace(/^Fejl: /, ''));
+          done(true);
+        } catch (e) {
+          naming = oldNaming; bound = old;
+          error.textContent = e.message;
+          if (adapter.setName && adapter.name() !== oldName) {
+            try { await adapter.setName(oldName); }
+            catch (_) { error.textContent += ' Kontrollér projektets navn, før du gemmer igen.'; }
+          }
+          error.focus();
+        } finally {
+          if (!settled) {
+            submitting = submit.disabled = cancel.disabled = false;
+            for (const field of [classroom, student, title]) field.readOnly = false;
+          }
+        }
       };
-      show(form); classroom.focus();
+      show(form);
+      if (draft) cancel.focus();
+      else if (copy && classroom.value && student.value) { title.focus(); title.select(); }
+      else classroom.focus();
     });
   }
   const saveProject = (options = {}) => {
@@ -174,34 +268,51 @@
       say('Klar til en ny elev.');
     } finally { importing = false; }
   }
-  async function finishImpl() {
+  async function finishImpl(replacing = null) {
     if (busy || importing) { say('Vent, til projektet er færdigt med at gemme eller åbne.', true); return false; }
     if (adapter.prepareFinish) await adapter.prepareFinish();
-    if (!await dirty()) { await clearWork(); return true; }
+    const changed = await dirty();
+    if (replacing && opening !== replacing) return false;
+    if (!changed) {
+      if (!replacing) await clearWork();
+      return true;
+    }
     return new Promise(resolve => {
       const content = node('div');
-      content.append(node('h2', 'Vil du gemme, inden du går videre?'), node('p', 'Der er ændringer i dit projekt, som du ikke har gemt.'));
+      const project = adapter.name() || naming?.title;
+      content.append(node('h2', 'Vil du gemme, inden du går videre?'),
+        node('p', project ? 'Du har ændret “' + project + '”.' : 'Du har ændringer, som ikke er gemt.'));
       const yes = button('Gem og afslut', 'project-finish-save'), no = button('Afslut uden at gemme', 'project-finish-discard');
-      const back = button('Arbejd videre', 'project-finish-continue'), error = node('p', '', {role:'alert'});
-      content.append(error, yes, no, back);
+      const back = button('Arbejd videre', 'project-finish-continue'), error = node('p', '', {role:'alert', tabindex:'-1'});
+      const actions = node('div', undefined, {class:'project-dialog-actions'});
+      actions.append(yes, back, no);
+      content.append(error, actions);
       let settled = false;
       const done = result => { if (settled) return; settled = true; cancelDialog = null; dialog.close(); resolve(result); };
-      back.onclick = cancelDialog = () => done(false);
+      back.onclick = cancelDialog = () => { if (!back.disabled) done(false); };
       async function complete(saving) {
+        if (settled || yes.disabled) return;
+        error.textContent = '';
         yes.disabled = no.disabled = back.disabled = true;
         try {
-          if (saving && !await saveProject()) { done(false); return; }
+          if (saving && !await saveProject()) {
+            if (!dialog.contains(error)) { done(false); return; }
+            throw Error(status.textContent.replace(/^Fejl: /, '') || 'Projektet kunne ikke gemmes. Prøv igen.');
+          }
           if (currentRequest) {
             const check = await (await request(sessions + 'status?id=' + currentRequest)).json();
             if (check.state !== 'pending') { done(false); return; }
           }
           if (saving && await dirty()) throw Error('Projektet blev ændret under gemning. Gem igen, før du afslutter.');
-          await clearWork(); done(true);
+          // During a switch the current scene stays intact until import has succeeded.
+          if (!replacing) await clearWork();
+          done(true);
         } catch (e) {
           error.textContent = e.message; say(e.message, true);
           yes.disabled = no.disabled = back.disabled = false;
           if (!dialog.open || !dialog.contains(error)) show(content);
-          cancelDialog = () => done(false);
+          cancelDialog = back.onclick;
+          error.focus();
         }
       }
       yes.onclick = () => complete(true); no.onclick = () => complete(false);
@@ -209,6 +320,10 @@
     });
   }
   function finish() {
+    if (opening) {
+      if (busy || !dialog.querySelector('iframe')) return Promise.resolve(false);
+      cancelOpen();
+    }
     if (!finishing) finishing = finishImpl().catch(e => { say(e.message, true); return false; }).finally(() => { finishing = null; });
     return finishing;
   }
@@ -229,43 +344,97 @@
     } catch (e) { say(e.message, true); saveDialog(false, true); return false; }
     finally { importing = false; }
   }
-  async function load(id, revision = '') {
-    if (busy || !/^[a-f0-9]{32}$/.test(id)) return;
-    // Read before asking to replace anything, so a failed lookup keeps the work.
-    let info, blob;
+  async function switchProject(attempt, blob, name) {
+    if (adapter.validateImport) await adapter.validateImport(blob);
+    // MakeCode delivers its latest edits on prepareFinish, before the dirty check.
+    if (opening !== attempt || !await finishImpl(attempt) || opening !== attempt) return null;
+    busy = importing = true;
+    while (backupBusy) await new Promise(resolve => setTimeout(resolve, 25));
+    const previous = started ? {name:adapter.name(), blob:await adapter.export()} : null;
+    let nextSignature;
     try {
-      info = await (await request(base + 'open-info?' + new URLSearchParams({id, revision}))).json();
+      await adapter.import(blob, name);
+      nextSignature = await signature();
+    } catch (error) {
+      if (previous) {
+        try { await adapter.import(previous.blob, previous.name); }
+        catch (_) {
+          await recovery('put', {...previous, bound, naming, saved, historical, time:Date.now(), kind:adapter.type});
+          document.getElementById('elevhub-project-recover').hidden = false;
+          throw Error('Åbningen blev afbrudt. Vælg Gendan efter afbrydelse for at hente dit arbejde.');
+        }
+      }
+      throw error;
+    }
+    return {previous, nextSignature};
+  }
+  async function load(id, revision = '') {
+    if (busy || importing || finishing || (opening && !dialog.querySelector('iframe'))) return;
+    cancelOpen();
+    const attempt = new AbortController();
+    opening = attempt;
+    const current = () => opening === attempt;
+    const read = action => request(base + action + '?' + new URLSearchParams({id, revision}), {signal:attempt.signal});
+    const pickerError = dialog.querySelector('#project-library-error');
+    if (pickerError) pickerError.hidden = true;
+    try {
+      if (!/^[a-f0-9]{32}$/.test(id)) throw Error('Vælg et projekt fra arkivet.');
+      const info = await (await read('open-info')).json();
+      if (!current()) return;
       if (info.program !== adapter.type) throw Error('Projektet hører til et andet værksted.');
-      blob = info.editable ? new Blob([JSON.stringify(info.editable)], {type:'application/json'}) :
-        await (await request(base + 'file?' + new URLSearchParams({id, revision}))).blob();
-      if (adapter.validateImport) await adapter.validateImport(blob);
-      if (await dirty() && !await finish()) return;
-      busy = importing = true;
-      await adapter.import(blob, info.project.name);
-      const m = info.project, parts = m.folder.split(' · ');
+      const m = info.project;
+      if (m?.id !== id || ![m.name, m.filename, m.folder].every(v => typeof v === 'string') ||
+          !Number.isSafeInteger(m.revision) || m.revision < 1) throw Error('Projektoplysningerne kunne ikke læses.');
+      const blob = info.editable ? new Blob([JSON.stringify(info.editable)], {type:'application/json'}) :
+        await (await read('file')).blob();
+      if (!current()) return;
+      const switched = await switchProject(attempt, blob, m.name);
+      if (!switched) return;
+      const {previous, nextSignature} = switched;
+      const parts = m.folder.split(' · ');
       naming = parts.length === 2 ? {classroom:parts[0], student:parts[1], title:m.name} : null;
       bound = m.filename.toLowerCase().endsWith(adapter.extension.toLowerCase()) ?
         {id:m.id, name:m.name, folder:m.folder, filename:m.filename, expected:m.revision} : null;
       historical = !!(revision && Number(revision) !== m.revision);
-      saved = historical ? null : await signature(); approved = false;
+      saved = historical ? null : nextSignature; approved = false;
       started = true;
       if (naming) window.dispatchEvent(new CustomEvent('elevhub-project-named', {detail:naming}));
-      if (dialog.open) dialog.close(); history.replaceState(null, '', location.pathname);
+      cancelDialog = null;
+      if (dialog.open) dialog.close();
+      history.replaceState(null, '', location.pathname);
       say('Åbnet ' + m.name + ' · ' + m.folder);
+      if (previous) {
+        try {
+          if (await recovery('retire')) document.getElementById('elevhub-project-recover').hidden = true;
+        } catch (_) {
+          say('Projektet er åbnet. Den gamle sikkerhedskopi kunne ikke fjernes.', true);
+        }
+      }
     } catch (e) {
-      say(e.message, true);
+      if (!current()) return;
+      const message = e instanceof SyntaxError ? 'Projektet kunne ikke læses. Vælg en anden fil.' : e.message;
+      say(message, true);
       const error = dialog.open && dialog.querySelector('#project-library-error');
-      if (error) { error.hidden = false; error.textContent = e.message; error.focus(); }
-      else if (!started) saveDialog(false, true);
+      if (error) { error.hidden = false; error.textContent = message; error.focus(); }
+      else if (!started) saveDialog(false, true, null, message);
+    } finally {
+      if (current()) { opening = null; busy = importing = false; }
     }
-    finally { busy = importing = false; }
   }
-  function shelf() {
+  function shelf(draft = null) {
+    if (busy || importing || finishing) return;
+    cancelOpen();
     const content = node('div'); content.append(node('h2', 'Åbn et projekt'));
     const error = node('p', '', {id:'project-library-error', role:'alert', tabindex:'-1'}); error.hidden = true;
     const frame = node('iframe', undefined, {title:'Projektarkiv', src:'/_elevhub/projekter/?pick=' + adapter.type});
     const close = button(started ? 'Arbejd videre' : 'Tilbage', 'project-library-close');
-    close.onclick = () => { dialog.close(); if (!started) saveDialog(false, true); };
+    close.onclick = () => {
+      if (busy) return;
+      cancelOpen();
+      cancelDialog = null;
+      dialog.close();
+      if (!started) saveDialog(false, true, draft);
+    };
     cancelDialog = close.onclick;
     content.append(error, frame, close); show(content);
   }
@@ -317,24 +486,30 @@
       if (inline === adapter.inline) recover.className = 'button';
       inline.actions.append(recover);
       inline.save.onclick = () => saveProject();
-      inline.open.onclick = shelf;
+      inline.open.onclick = () => shelf();
       inline.active = true;
     }
     initial = await signature(); saved = adapter.hasContent && await adapter.hasContent() ? null : initial;
-    saveButton.onclick = () => saveProject(); open.onclick = shelf; copy.onclick = () => saveDialog(true);
+    saveButton.onclick = () => saveProject(); open.onclick = () => shelf(); copy.onclick = () => saveDialog(true);
     recover.onclick = async () => {
+      if (opening || importing || finishing || busy) return;
+      const attempt = new AbortController();
+      opening = attempt;
       try {
-        const old = await recovery('get'); if (!old || old.kind !== adapter.type) return;
-        if (await dirty() && !await finish()) return;
-        importing = true; await adapter.import(old.blob, old.bound?.name || 'Gendannet projekt');
+        const old = await recovery('get');
+        if (opening !== attempt || !old || old.kind !== adapter.type) return;
+        const name = old.name || old.naming?.title || old.bound?.name || 'Gendannet projekt';
+        if (!await switchProject(attempt, old.blob, name)) return;
         bound = old.bound; naming = old.naming; saved = old.saved; approved = false;
         // Old recovery records did not distinguish dirty work from an opened
         // historical revision. Keep an ambiguous bound copy read-only to autosave.
         historical = typeof old.historical === 'boolean' ? old.historical : !!(bound && saved === null);
         started = true; if (dialog.open) dialog.close();
         recover.hidden = true; say('Arbejdet er gendannet. Gem projektet, når du er klar.');
-      } catch (e) { say(e.message, true); }
-      finally { importing = false; }
+      } catch (e) { if (opening === attempt) say(e.message, true); }
+      finally {
+        if (opening === attempt) { opening = null; busy = importing = false; }
+      }
     };
     recovery('get').then(v => { recover.hidden = !v; }).catch(() => {});
     window.ElevhubProjectSession = {finish, save:saveProject, saveState, open:shelf, dirty, reset:clearWork,

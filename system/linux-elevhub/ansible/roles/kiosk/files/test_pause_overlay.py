@@ -33,7 +33,7 @@ class PauseOverlayTest(unittest.TestCase):
         self.overlay.update_pause({'paused': False, 'version': 5, 'message': '', 'until': None})
         self.assertEqual(self.overlay.acknowledgement(), {'version': 5, 'shown': False})
 
-    def test_server_loss_keeps_lock_until_original_deadline(self):
+    def test_deadline_expires_without_a_new_status_callback(self):
         self.overlay.update_pause({'paused': True, 'version': 1, 'message': '', 'until': 100, 'remaining': 90})
         self.clock.value = 50
         self.overlay.check_stale()
@@ -94,6 +94,22 @@ class PauseOverlayTest(unittest.TestCase):
         self.overlay.update_workshop_closed(False)
         self.assertTrue(self.overlay.paused)
         self.assertEqual(self.overlay.acknowledgement()['version'], 2)
+
+    def test_offline_reconnect_cannot_extend_a_pause(self):
+        state = {'paused': True, 'version': 3, 'until': 100, 'remaining': 60}
+        self.overlay.update_pause(state)
+        self.clock.value = 25
+        self.overlay.offline()
+        self.assertFalse(self.overlay.paused)
+        self.assertFalse(self.overlay.acknowledgement()['shown'])
+        self.overlay.update_pause(state)
+        self.assertTrue(self.overlay.paused)
+        self.clock.value = 70
+        self.overlay.check_stale()
+        self.assertFalse(self.overlay.paused)
+        self.overlay.offline()
+        self.overlay.update_pause(state)
+        self.assertFalse(self.overlay.paused)
 
     def test_offline_releases_server_pause_and_workshop_closure(self):
         self.overlay.update_pause({'paused': True, 'version': 2, 'until': 100})

@@ -39,6 +39,7 @@ class RepositoryLayoutTests(unittest.TestCase):
         expected={'app/app_catalog.py':'system/app/app_catalog.py',
                   'web/school-theme.js':'system/web/school-theme.js',
                   'web/laser.html':'apps/folie/web/laser.html',
+                  'web/laser.css':'system/web/laser.css',
                   'web/model3d/app.js':'apps/3dprint/web/model3d/app.js',
                   'web/stl-validation.mjs':'sdk/web/stl-validation.mjs',
                   'linux-elevhub/server/microbit-controller/app.js':'apps/microbit/web/app.js'}

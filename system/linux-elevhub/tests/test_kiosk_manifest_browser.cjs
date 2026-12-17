@@ -54,12 +54,40 @@ async function startFixture() {
     const waitCount = n => page.waitForFunction(n => document.querySelectorAll('#apps [data-app]').length === n, n);
     await page.goto(fixture.origin);
     await waitCount(6);
+    const filter = page.locator('[data-filter=kode]');
+    await filter.click();
+    const focused = page.locator('[data-app=scratch] .app-open');
+    await page.keyboard.press('Tab');
+    await focused.focus();
+    const documentStart = await page.evaluate(() => performance.timeOrigin);
+    await set('colours=custom');
+    await page.waitForFunction(() => document.body.dataset.theme === 'green' &&
+      getComputedStyle(document.querySelector('.sidebar')).backgroundColor === 'rgb(31, 90, 140)', null, {timeout:9000});
+    assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+    assert.equal(await focused.evaluate(node => document.activeElement === node), true);
+    assert.equal(await page.evaluate(() => performance.timeOrigin), documentStart);
+    assert.equal(await filter.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(31, 90, 140)');
+    assert.equal(await focused.locator('.launch').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(31, 90, 140)');
+    await set('colours=light');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.sidebar')).backgroundColor === 'rgb(255, 240, 112)');
+    const lightInk = () => page.evaluate(() => ['.sidebar', '[aria-current=page]', '[data-filter][aria-pressed=true]', '.app-open .launch']
+      .map(selector => getComputedStyle(document.querySelector(selector)).color));
+    assert.deepEqual(await lightInk(), Array(4).fill('rgb(0, 0, 0)'));
+    assert.equal(await focused.evaluate(node => getComputedStyle(node).outlineColor), 'rgb(0, 0, 0)');
+    await set('colours=invalid');
+    await page.waitForResponse(response => response.url().endsWith(':8790/apps'));
+    assert.equal(await filter.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(255, 240, 112)');
+    await set('colours=none');
+    await page.waitForFunction(() => document.body.dataset.theme === 'red');
+    await page.locator('[data-filter=alle]').click();
+    await waitCount(6);
     console.log('manifest browser: offline catalogue ready');
     assert.deepEqual(await ids(), ['3dprint','folie','internet','laser','microbit','scratch']);
-    for (const viewport of [{width:1004,height:768}, {width:1366,height:900}]) {
+    for (const viewport of [{width:1004,height:768}, {width:1280,height:680}, {width:1366,height:708}, {width:1920,height:1080}, {width:1366,height:900}]) {
       await page.setViewportSize(viewport);
       const layout = await page.evaluate(() => ({
         viewport: innerWidth, document: document.documentElement.scrollWidth,
+        notice: document.querySelector('#kiosk-notice').getBoundingClientRect().toJSON(),
         actions: [...document.querySelectorAll('#apps > article')].map(card => {
           const button = card.querySelector('.app-open').getBoundingClientRect();
           const launch = card.querySelector('.launch').getBoundingClientRect();
@@ -70,6 +98,10 @@ async function startFixture() {
       assert(layout.document <= layout.viewport, 'menu must fit the real window viewport at ' + viewport.width);
       assert.equal(layout.actions.length,6,'layout check must exercise every rendered workshop');
       for (const {button,launch,title} of layout.actions) {
+        assert(button.right<=layout.notice.left,'Offline notices may not obscure launch buttons');
+        if(viewport.width>=1280) {
+          assert(button.top>=0 && button.bottom<=viewport.height,'All six workshops are reachable without scrolling at '+viewport.width);
+        }
         assert(button.width>0 && button.left>=0 && button.right<=layout.viewport,'full card button stays inside viewport');
         for (const target of [launch,title]) assert(target.width>0 && target.left>=button.left && target.right<=button.right && target.top>=button.top && target.bottom<=button.bottom,'title and launch stay inside their full card button');
       }
@@ -83,7 +115,7 @@ async function startFixture() {
     }
     if (process.env.KIOSK_MANIFEST_LAYOUT_ONLY === '1') {
       assert.deepEqual(errors, []);
-      console.log('kiosk manifest layout: 1004x768 and 1366x900 fit with visible card titles and launch actions: OK');
+      console.log('kiosk manifest layout: visible titles, all six launchers fit 1280x680 through 1920x1080: OK');
       return;
     }
     assert.equal(await page.locator('[data-app=microbit] .app-status').innerText(), 'Kræver internet');
@@ -100,7 +132,11 @@ async function startFixture() {
     assert.equal(await page.evaluate(() => document.activeElement.id), 'workshops-title');
     await set('catalog=installed'); await waitCount(6);
     console.log('manifest browser: offline removal/reinstall and focus passed');
+    await page.locator('[data-filter=byg]').click();
+    await waitCount(3);
     await set('catalog=empty'); await waitCount(1);
+    assert(await page.locator('#workshop-toolbar').isHidden(),'Only Internet remains, so hide categories');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'workshops-title','removed group returns focus to the heading');
     assert.deepEqual(await ids(), ['internet']);
     assert.match(await page.locator('#catalog-status').innerText(), /ingen lokale værksteder installeret/);
     await set('catalog=broken');
@@ -116,6 +152,9 @@ async function startFixture() {
     console.log('manifest browser: catalogue error keeps working Internet popup');
     await set('mode=open&catalog=installed'); await waitCount(4);
     assert.deepEqual(await ids(), ['internet','laser','microbit','scratch']);
+    assert(await page.locator('#workshop-toolbar').isHidden(),'No extra filter row for four workshops');
+    assert.equal(await page.locator('[data-app=laser] .availability').count(),0,'no duplicate open indicator');
+    assert.equal(await page.getByRole('button',{name:'Åbn Laser',exact:true}).count(),1);
     await set('catalog=microbit-removed'); await waitCount(3);
     assert.deepEqual(await ids(), ['internet','laser','scratch'], 'local micro:bit web wrapper requires an installed manifest');
     await set('catalog=installed'); await waitCount(4);
@@ -127,7 +166,11 @@ async function startFixture() {
     await set('catalog=laser-removed'); await waitCount(3);
     assert.deepEqual(await ids(), ['internet','microbit','scratch'], 'laser without a local package is not offered from the server');
     await set('catalog=installed'); await waitCount(4);
+    await page.locator('[data-app=laser] .app-open').focus();
     await set('mode=closed'); await waitCount(1);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'workshops-title');
+    assert.equal(await page.locator('#workshops-title').innerText(),'Dit værksted');
+    assert.equal(await page.locator('[data-filter]:visible').count(),0);
     assert.deepEqual(await ids(), ['scratch'], 'online teacher policy closes laser and Internet');
     await set('catalog=broken'); await waitCount(0);
     assert.equal(await page.evaluate(() => window.CreativeHub.isOffline()), false);

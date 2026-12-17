@@ -1,12 +1,165 @@
-#elevhub-project-bar{position:fixed;top:0;left:0;right:0;z-index:9000;height:54px;background:white;border-bottom:1px solid #ddd;display:flex;align-items:center;gap:10px;padding:6px 14px;font:14px var(--font-body,Metrophobic),Arial,sans-serif;color:#333}#elevhub-project-bar button{font:inherit;padding:7px 12px;min-height:38px;border:1px solid #ccc;background:white;color:#333;border-radius:3px;cursor:pointer}#elevhub-project-bar button:first-child{background:var(--brand,#c62b2f);border-color:var(--brand,#c62b2f);color:white}#elevhub-project-bar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#elevhub-project-bar .error{color:var(--brand,#c62b2f)}body.elevhub-project-ready{padding-top:54px!important;box-sizing:border-box!important}#elevhub-project-dialog{width:min(900px,94vw);max-width:94vw;max-height:92vh;border:1px solid #bbb;padding:20px;font:16px/1.5 var(--font-body,Metrophobic),Arial,sans-serif;color:#333}#elevhub-project-dialog::backdrop{background:#0008}#elevhub-project-dialog label{display:block;margin:12px 0}#elevhub-project-dialog input{display:block;width:100%;padding:10px;font:inherit;border:1px solid #bbb;box-sizing:border-box}#elevhub-project-dialog button{font:inherit;padding:10px 15px;margin:12px 8px 0 0;border:1px solid var(--brand,#c62b2f);background:var(--brand,#c62b2f);color:white;cursor:pointer}#elevhub-project-dialog iframe{width:100%;height:65vh;border:0}#elevhub-project-dialog p{font-size:14px}#elevhub-project-dialog [role=alert]{color:var(--brand,#c62b2f)}@media(max-width:700px){#elevhub-project-bar{font-size:12px;gap:5px}#elevhub-project-bar span{max-width:30vw}}
-#elevhub-project-dialog input{min-height:44px;border-radius:2px}
-#elevhub-project-dialog button{min-height:44px;border-radius:2px}
-#elevhub-project-dialog button:disabled{opacity:.5;cursor:wait}
-#elevhub-project-dialog #project-finish-discard,#elevhub-project-dialog #project-finish-continue,#elevhub-project-dialog #project-save-cancel{background:#fff;color:#333;border-color:#bbb}
-#elevhub-project-dialog button:focus-visible,#elevhub-project-dialog input:focus-visible{outline:3px solid var(--brand,#c62b2f);outline-offset:3px}
-#elevhub-project-bar [hidden]{display:none!important}
-#elevhub-project-bar[hidden]{display:none!important}
-body.elevhub-project-ready.elevhub-project-inline{padding-top:0!important}
-@media(max-width:700px){#elevhub-project-bar{height:auto;min-height:54px;flex-wrap:wrap}#elevhub-project-dialog button{display:block;width:100%;margin:10px 0 0}}
+/* Shared desktop project controls. An editor with its own bar uses the same dialog. */
+#elevhub-project-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 9000;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 10px;
+  height: 54px;
+  padding: 6px 14px;
+  background: white;
+  border-bottom: 1px solid #d5d9dc;
+  font: 14px var(--font-body, Metrophobic), Arial, sans-serif;
+  color: #233740;
+}
+#elevhub-project-bar button {
+  flex: none;
+  padding: 7px 12px;
+  min-height: 38px;
+  border: 1px solid #bac5c9;
+  border-radius: 5px;
+  background: white;
+  color: #20343c;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+#elevhub-project-bar button:first-child {
+  background: var(--brand, #c62b2f);
+  border-color: var(--brand, #c62b2f);
+  color: white;
+}
+#elevhub-project-bar span { overflow-wrap: anywhere; line-height: 1.35; }
+#elevhub-project-bar .error { color: #8e221e; }
+body.elevhub-project-ready { padding-top: 54px !important; box-sizing: border-box !important; }
+body.elevhub-project-ready.elevhub-project-inline { padding-top: 0 !important; }
+#elevhub-project-bar [hidden], #elevhub-project-bar[hidden],
+#elevhub-project-dialog [hidden], #elevhub-project-dialog:not([open]) { display: none !important; }
 
-#elevhub-project-dialog [role=alert]:not(:empty)::before{content:"Fejl: ";font-weight:700}
+#elevhub-project-dialog {
+  box-sizing: border-box;
+  width: min(568px, 94vw);
+  max-width: 94vw;
+  max-height: 94vh;
+  overflow: auto;
+  margin: auto;
+  padding: 26px 28px;
+  color: #192f37;
+  border: 1px solid #c9d1d1;
+  border-radius: 12px;
+  box-shadow: 0 16px 48px #13252a30;
+  background: white;
+  font: 16px/1.45 var(--font-body, Metrophobic), Arial, sans-serif;
+  text-align: left;
+}
+#elevhub-project-dialog::backdrop { background: rgb(18 32 41 / 52%); }
+#elevhub-project-dialog form { display: block; padding: 0; margin: 0; }
+#elevhub-project-dialog h2 {
+  margin: 0 0 20px;
+  color: inherit;
+  font-size: 24px;
+  line-height: 1.22;
+  font-weight: 700;
+}
+#elevhub-project-dialog p {
+  margin: 12px 0;
+  font-size: 16px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+#elevhub-project-dialog .project-fields {
+  display: grid;
+  grid-template-columns: minmax(140px, 2fr) minmax(0, 3fr);
+  gap: 18px;
+}
+#elevhub-project-dialog label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  color: inherit;
+  font-size: 15px;
+  font-weight: 700;
+}
+#elevhub-project-dialog label[for="project-title"] { grid-column: 1 / -1; }
+#elevhub-project-dialog input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  margin: 0;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  color: #15292f;
+  background: white;
+  border: 1px solid #82949b;
+  border-radius: 6px;
+}
+#elevhub-project-dialog input::placeholder { color: #576971; opacity: 1; }
+#elevhub-project-dialog .project-form-hint { color: #455d65; font-size: 14px; }
+#elevhub-project-dialog [role=alert]:empty { display: none; }
+#elevhub-project-dialog [role=alert] {
+  margin: 12px 0;
+  padding: 9px 12px;
+  border-radius: 5px;
+  border-left: 4px solid #a42522;
+  color: #861b1a;
+  background: #fff1ef;
+  font-size: 15px;
+  font-weight: 600;
+}
+#elevhub-project-dialog input[aria-invalid=true] { border-color: #a42522; outline-color: #a42522; }
+#elevhub-project-dialog .project-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+#elevhub-project-dialog button {
+  min-height: 44px;
+  margin: 0;
+  padding: 9px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid var(--brand, #c62b2f);
+  background: var(--brand, #c62b2f);
+  color: white;
+  font: inherit;
+  font-weight: 700;
+}
+#elevhub-project-dialog :is(#project-start-open, #project-finish-continue, #project-save-cancel, #project-library-close) {
+  background: white;
+  color: #203640;
+  border-color: #9eacb3;
+}
+#elevhub-project-dialog #project-finish-discard {
+  background: white;
+  color: #921f1b;
+  border-color: transparent;
+  font-size: 14px;
+  font-weight: 600;
+}
+#elevhub-project-dialog button:hover:not(:disabled), #elevhub-project-bar button:hover:not(:disabled) {
+  filter: brightness(.94);
+}
+#elevhub-project-dialog button:disabled { opacity: .6; cursor: wait; }
+#elevhub-project-bar button:focus-visible,
+#elevhub-project-dialog :is(button,input,[role=alert]):focus-visible {
+  outline: 3px solid var(--brand, #c62b2f);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+#elevhub-project-dialog input[aria-invalid=true]:focus-visible { outline-color: #a42522; }
+#elevhub-project-dialog.project-picker { width: min(1080px, 94vw); padding: 18px 22px; }
+#elevhub-project-dialog.project-picker h2 { margin-bottom: 10px; }
+#elevhub-project-dialog iframe { display: block; width: 100%; height: min(66vh, 700px); margin-bottom: 12px; border: 0; }
+@media (max-width: 700px) {
+  #elevhub-project-bar { height: auto; min-height: 54px; flex-wrap: wrap; font-size: 12px; gap: 5px; }
+  #elevhub-project-dialog .project-fields { grid-template-columns: 1fr; }
+  #elevhub-project-dialog button { display: block; width: 100%; }
+}

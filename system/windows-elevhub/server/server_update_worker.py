@@ -25,6 +25,7 @@ if not (PROGRAM/'app/simple_release.py').is_file():
 else:
     sys.path[:0] = [str(PROGRAM), str(PROGRAM/'hub')]
 from app.simple_release import REPOSITORY, verify_manifest, verify_artifact, artifact_url
+from app.server_update_preflight import program_folder_users, school_admin_open
 from release_feed import open_github, plain, strict_json
 
 HASH = re.compile(r'[a-f0-9]{64}')
@@ -202,6 +203,8 @@ class Worker:
         require(manifest['_manifest_sha256']==command['manifest_sha256'],'selected_release_changed')
         installed=self.installed_version()
         require(version(manifest['version'])>version(installed),'server_already_current')
+        require(not school_admin_open(self.program),'school_admin_open')
+        require(not program_folder_users(self.program),'program_folder_in_use')
         directory=plain(self.store/'downloads'/command['command_id']);directory.mkdir(parents=True,exist_ok=False)
         artifact=manifest['artifacts'][0];exe=directory/artifact['name']
         self.save(state='downloading',command_id=command['command_id'],code=None,total_bytes=artifact['size'],downloaded_bytes=0,queues_paused=None)
@@ -300,6 +303,15 @@ class Worker:
         journal['hold_released']=True
         write(path,journal)
 
+    def settle_previous_attempt(self,current_id):
+        operation=read(self.store/'operation.json')
+        if 'outcome' in operation or operation['command_id']==current_id:
+            return
+        state=self.status()
+        require(state['state']=='interrupted' and state['command_id']==operation['command_id'],
+                'operation_unresolved')
+        require(self.finish(None)['state'] in ('succeeded','failed'),'operation_unresolved')
+
     def finish(self,exit_code):
         operation=read(self.store/'operation.json')
         require(self.status()['command_id']==operation['command_id'],'operation_changed')
@@ -317,7 +329,8 @@ class Worker:
                 # A known terminated EXE that never created a journal failed its
                 # preflight. An unknown interrupted EXE is never inferred safe.
                 stopped_before_start=journal is None and exit_code is not None and exit_code!=0
-                require(rolled_back or stopped_before_start or self.unchanged_before_replace(journal,operation),'installer_completion_unconfirmed')
+                require(rolled_back or stopped_before_start or self.unchanged_before_replace(journal,operation),
+                        'installer_completion_unconfirmed')
                 require(self.health_check(installed) is True,'server_health_unconfirmed')
                 if journal:self.reopen_verified_queues(journal,path,operation)
                 return self.terminal(operation,state='failed',installed_version=installed,code='installer_failed',queues_paused=self.paused())
@@ -334,6 +347,9 @@ class Worker:
         return self.terminal(operation,state='succeeded',installed_version=installed,code=cleanup,queues_paused=self.paused())
 
     def fail(self,code='worker_failed'):
+        status=self.status()
+        if code=='worker_failed' and status['state']=='failed' and status.get('code') in ('school_admin_open','school_admin_check_unavailable','program_folder_in_use'):
+            return status
         operation_path=self.store/'operation.json'
         if operation_path.exists():
             operation=read(operation_path)
@@ -344,7 +360,8 @@ class Worker:
                  'protected_data_changed','server_health_unconfirmed','completion_unconfirmed','worker_failed',
                  'invalid_signature','release_replay_rejected','release_sequence_changed','selected_release_changed',
                  'artifact_hash_mismatch','artifact_size_mismatch','server_already_current','release_tag_mismatch',
-                 'server_version_changed','installer_too_old'}
+                 'server_version_changed','installer_too_old','school_admin_open','school_admin_check_unavailable',
+                 'program_folder_in_use'}
         return self.save(state='failed',code=code if code in allowed else 'worker_failed',queues_paused=self.paused())
 
 

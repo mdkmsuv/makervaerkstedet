@@ -10,18 +10,16 @@ ROOT=Path(sys.argv[1])
 REAL_LAUNCHER='--real-launcher' in sys.argv
 TOKEN='synthetic-local-launcher-token-12345678' if REAL_LAUNCHER else 'fixture-token'
 sys.path[:0]=[str(ROOT),str(source_path('linux-elevhub/projekter', ROOT))]
-from lokal import make_server
-from projektarkiv import Projektarkiv
-from app.laser_local import create_local_servers,create_print_server
+sys.path.insert(0, str(ROOT / 'tests' / 'fixtures'))
+from installed_app_server import project_servers
 spec=importlib.util.spec_from_file_location('kiosk',source_path('linux-elevhub/tests/kiosk_browser_fixture.py', ROOT))
 kiosk=importlib.util.module_from_spec(spec);spec.loader.exec_module(kiosk)
 with tempfile.TemporaryDirectory(prefix='mkv-ux-review-') as temp:
- local=make_server(8791 if REAL_LAUNCHER else 0,Projektarkiv(Path(temp)/'archive'))
+ # Use the same manifests, packaged assets and gateway as an installed
+ # pupil computer. The old queue-only endpoints no longer serve editors.
+ local,gateways,urls=project_servers(Path(temp),shelf_port=8791 if REAL_LAUNCHER else 0)
  local.home_url=f'http://127.0.0.1:{local.server_port}/_elevhub/projekter/home'
- laser,folie=create_local_servers('http://127.0.0.1:1',laser_port=0,folie_port=0,projects_port=local.server_port)
- model=create_print_server('http://127.0.0.1:1',port=0,projects_port=local.server_port)
- urls={'laser':f'http://127.0.0.1:{laser.port}/laser.html','folie':f'http://127.0.0.1:{folie.port}/folie.html','3dprint':f'http://127.0.0.1:{model.port}/model3d.html','projekter':f'http://127.0.0.1:{local.server_port}/'}
- local.workshop_urls.update(urls)
+ urls['projekter']=f'http://127.0.0.1:{local.server_port}/'
  original_manifests=kiosk.manifests
  def manifests(mode):
   result=original_manifests(mode)
@@ -31,7 +29,9 @@ with tempfile.TemporaryDirectory(prefix='mkv-ux-review-') as temp:
  kiosk.manifests=manifests
  original_apps=kiosk.apps
  def apps(mode):
-  result=original_apps(mode)
+  # The manifest fixture already lists these workshops as closed. Override
+  # its policy by ID so rendering and launch see one consistent decision.
+  result=[app for app in original_apps(mode) if app['id'] not in {'folie','3dprint'}]
   for name in ['folie','3dprint']:
    result.append({'id':name,'navn':name,'aaben':mode!='closed','klar':True,'type':'vaerksted','port':8796 if name=='folie' else 8798})
   return result
@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix='mkv-ux-review-') as temp:
  local.kiosk_start_file=home/'start.html'
  local.kiosk_config=Path(temp)/'kiosk.json'
  local.kiosk_config.write_text(json.dumps({'theme':'red','school_name':'Testskolen','hub':f'http://127.0.0.1:{hub.server_port}'}))
- servers=[local,laser,folie,model,hub]
+ servers=[local,*gateways,hub]
  stop=threading.Event()
  if REAL_LAUNCHER:
   sys.path.insert(0,str(source_path('linux-elevhub/ansible/roles/kiosk/files', ROOT)))

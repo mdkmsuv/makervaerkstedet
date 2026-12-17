@@ -47,7 +47,7 @@ window.MakerspacePrinters = (() => {
         if (error.name === 'AbortError') {
           error = new Error('Printerserveren svarede ikke i tide.'); error.retryable = true;
         }
-        if (error instanceof TypeError) error.retryable = true;
+        if (error instanceof TypeError) throw Object.assign(new Error('Forbindelsen blev afbrudt. Vi har ikke fået svar.'), {retryable:true});
         throw error;
       } finally { clearTimeout(timer); controllers.delete(controller); }
     }
@@ -70,8 +70,8 @@ window.MakerspacePrinters = (() => {
         card.hidden = !searchable.includes(query) || (enabled === 'active' && !printer.enabled) || (enabled === 'inactive' && printer.enabled);
         if (!card.hidden) shown++;
       }
-      const text = !available ? '' : !cards.length ? 'Ingen printere er registreret.' : !shown ? 'Ingen printere matcher.'
-        : (shown===cards.length ? shown : `${shown} af ${cards.length}`) + (cards.length===1 ? ' printer' : ' printere');
+      const text = !available || cards.length===1 ? '' : !cards.length ? 'Ingen printere er registreret.' : !shown ? 'Ingen printere matcher.'
+        : (shown===cards.length ? shown : `${shown} af ${cards.length}`) + ' printere';
       const result = $('printer-filter-result');
       if (result.textContent !== text) result.textContent = text;
     }
@@ -91,7 +91,13 @@ window.MakerspacePrinters = (() => {
       const focused = cards.find(entry=>entry.card.contains?.(document.activeElement));
       const action = focused && document.activeElement.getAttribute('data-printer-action');
       const root = $('printers'); root.replaceChildren();
-      $('printer-list-filters').hidden = !config.printers.length;
+      const single = config.printers.length < 2;
+      if (single) {
+        $('printer-search').value = '';
+        $('printer-queue-filter').value = 'all';
+      }
+      $('printer-list-filters').hidden = single;
+      const operations = Array.isArray(config.certificate_operations) ? config.certificate_operations : [];
       cards = [...config.printers].sort((a,b)=>printerOrder.compare(a.name,b.name)).map(printer => {
         const card = document.createElement('article'); card.className = 'item ' + (printer.enabled ? 'active' : '');
         const heading = document.createElement('h3'); heading.textContent = printer.name; card.append(heading);
@@ -119,17 +125,19 @@ window.MakerspacePrinters = (() => {
         const technical = document.createElement('p');
         technical.textContent = [printer.bed_type, 'Version ' + printer.version].filter(Boolean).join(' · ');
         details.append(technical); renderCertificateTrust(details, printer);
-        card.append(details); root.append(card);
+        card.append(details);
+        renderCertificateOperations(card, config.printers, operations.filter(item=>item.id===printer.id));
+        root.append(card);
         return {card, printer, details, summary};
       });
-      renderCertificateOperations(root, config.printers, config.certificate_operations);
+      renderCertificateOperations(root, config.printers, operations.filter(item=>!config.printers.some(p=>p.id===item.id)));
       filterPrinters(); controls();
       if (focused && action) {
         const current = cards.find(entry=>entry.printer.id===focused.printer.id);
         if (current&&!current.card.hidden) {
           (current.card.querySelector(`[data-printer-action="${action}"]`) || current.summary).focus({preventScroll:true});
         } else {
-          (cards.length ? $('printer-queue-filter') : $('printer-filter-result')).focus();
+          (single ? cards[0]?.summary || $('printer-filter-result') : $('printer-queue-filter')).focus();
         }
       }
     }
@@ -137,16 +145,16 @@ window.MakerspacePrinters = (() => {
     function renderCertificateOperations(root, printers, operations) {
       if (!Array.isArray(operations) || !operations.length) return;
       const block = document.createElement('section'); block.className = 'printer-certificate-operations';
-      const heading = document.createElement('h3'); heading.textContent = 'Afventende certifikatforsøg'; block.append(heading);
+      const heading = document.createElement('strong'); heading.textContent = 'Afventende certifikatforsøg'; block.append(heading);
       operations.forEach(operation => {
         const row = document.createElement('p'); row.className = 'small-note';
         const printer = printers.find(item => item.id === operation.id);
-        const label = printer ? `${printer.name} · ` : '';
+        const label = printer ? '' : 'Printeren findes ikke længere · ';
         row.append(document.createTextNode(`${label}${String(operation.channel || '').toUpperCase()} · ` +
           (operation.status === 'error' ? `Fejl: ${operation.error || 'kan ikke genoptages automatisk.'}` :
             'Et tidligere lærerbekræftet forsøg mangler afslutning.')));
         if (printer && typeof operation.id === 'string' && typeof operation.request_id === 'string' &&
-            Number.isInteger(operation.expected_version)) {
+            Number.isInteger(printer.version) && printer.version > 0) {
           const button = document.createElement('button'); button.type = 'button'; button.className = 'sekundaer btn';
           button.textContent = 'Afslut gammelt forsøg';
           button.addEventListener('click', () => cancelCertificateOperation(operation, printer));
@@ -167,7 +175,7 @@ window.MakerspacePrinters = (() => {
       if (typeof operation.actor === 'string') params.operation_actor = operation.actor;
       send({action: 'printer.certificate.cancel', draft: JSON.stringify(params),
         body: JSON.stringify({action: 'printer.certificate.cancel', params,
-          expected_version: operation.expected_version, request_id: requestId()})});
+          expected_version: printer.version, request_id: requestId()})});
     }
 
     function renderCertificateTrust(card, printer) {
@@ -183,18 +191,33 @@ window.MakerspacePrinters = (() => {
       for (const channel of ['mqtt', 'ftp']) {
         const state = trust.channels[channel];
         if (!state) continue;
-        const row = document.createElement('p'); row.className = 'small-note';
+        const row = document.createElement('div'); row.className = 'small-note certificate-channel';
         const label = channel.toUpperCase();
+        const fingerprint = (caption,value) => {
+          const line = document.createElement('div');
+          const code = document.createElement('code');
+          code.textContent = value || 'Intet';
+          line.append(document.createTextNode(caption+' '),code);
+          row.append(line);
+        };
         if (state.status === 'confirmation_required' && state.pending) {
           const pending = state.pending;
-          row.append(document.createTextNode(`${label}: Nyt certifikat observeret. Gammelt: ${pending.old_fingerprint || 'intet'} · Nyt: ${pending.new_fingerprint}. `));
-        const button = document.createElement('button'); button.type = 'button'; button.className = 'sekundaer btn';
+          row.textContent = label+' · Nyt certifikat';
+          fingerprint('Tidligere', pending.old_fingerprint);
+          fingerprint('Nyt', pending.new_fingerprint);
+          const button = document.createElement('button'); button.type = 'button'; button.className = 'sekundaer btn';
           button.setAttribute('data-printer-action','confirm-'+channel);
           button.textContent = `Bekræft ${label}-certifikat`;
           button.addEventListener('click', () => confirmCertificate(printer, channel, pending));
           row.append(button);
         } else if (state.status === 'trusted') {
-          row.textContent = `${label}: Godkendt · ${state.pinned_fingerprint}`;
+          const approved = document.createElement('details');
+          const caption = document.createElement('summary');
+          caption.textContent = label+' · Godkendt';
+          const code = document.createElement('code');
+          code.textContent = state.pinned_fingerprint || 'Intet fingeraftryk';
+          approved.append(caption,code);
+          row.append(approved);
         } else if (state.status === 'error') {
           row.textContent = `${label}: Certifikatstatus kunne ikke læses. ${state.error || 'Kontrollér printertjenesten.'}`;
         } else {
@@ -295,24 +318,41 @@ window.MakerspacePrinters = (() => {
       const feedback = $('printer-feedback'); feedback.textContent = '';
       try {
         const result = await request('/api/makerspace/commands', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: command.body});
+        const sent = JSON.parse(command.body);
         const certificate = command.action === 'printer.certificate.confirm';
         const probe = command.action === 'printer.certificate.probe';
         const certificateCancel = command.action === 'printer.certificate.cancel';
         if (result?.ok !== true || result.action !== command.action || typeof result.result?.id !== 'string' ||
             !Number.isInteger(result.result.version) || result.result.version < 1 ||
-            (certificate && (result.result.channel !== JSON.parse(command.body).params.channel ||
-              result.result.fingerprint !== JSON.parse(command.body).params.fingerprint ||
+            (sent.params.id && sent.params.id !== result.result.id) ||
+            ((certificate || probe || certificateCancel) && result.result.version !== sent.expected_version) ||
+            (certificate && (result.result.channel !== sent.params.channel ||
+              result.result.fingerprint !== sent.params.fingerprint ||
               typeof result.result.reconnected !== 'boolean')) ||
             (probe && (!result.result.identity || !result.result.channels ||
               !result.result.channels.mqtt || !result.result.channels.ftp)) ||
-            (certificateCancel && (result.result.operation_request_id !== JSON.parse(command.body).params.operation_request_id ||
+            (certificateCancel && (result.result.operation_request_id !== sent.params.operation_request_id ||
               result.result.cancelled !== true || typeof result.result.trust_preserved !== 'boolean'))) {
           const error = new Error('Printerændringen kunne ikke bekræftes.'); error.retryable = true; throw error;
         }
         // A confirmed write is never retried because its subsequent status read failed.
         pending = null;
-        if (!certificate && !probe && !certificateCancel) {
-          feedback.textContent = JSON.parse(command.body).params.name + ' er gemt.';
+        if (certificate || probe || certificateCancel) {
+          if (certificate) {
+            feedback.textContent = result.result.reconnected
+              ? 'Certifikatet er godkendt. Kontrollér pladen før næste print.'
+              : 'Certifikatet er godkendt. Kontrollér forbindelsen og pladen før næste print.';
+          } else if (probe) {
+            feedback.textContent = 'Certifikaterne er kontrolleret. Se resultatet under printerens tekniske oplysninger.';
+          } else {
+            feedback.textContent = result.result.trust_preserved
+              ? 'Det gamle forsøg er afsluttet. Printerens godkendte certifikat er bevaret.'
+              : 'Det gamle forsøg er afsluttet. Kontrollér printerens certifikater igen.';
+          }
+          if (feedback.getClientRects().length && (document.activeElement === document.body ||
+              document.activeElement === $('printer-retry') || $('printers').contains(document.activeElement))) feedback.focus();
+        } else {
+          feedback.textContent = sent.params.name + ' er gemt.';
           if (draft() === command.draft && !$('printer-access-code').value) {
             const focusTarget = document.activeElement;
             const restoreFocus = focusTarget === document.body || focusTarget === $('printer-retry') || $('printer-form').contains?.(focusTarget);
@@ -330,8 +370,18 @@ window.MakerspacePrinters = (() => {
             await load(); message(error.message + ' Dine felter er bevaret. Vælg Redigér på den aktuelle printer for at hente dens nye version.');
           } else message(error.message);
         }
-      } finally { busy = false; controls(); }
+      } finally {
+        busy = false; controls();
+        const retry = $('printer-retry');
+        if (active && pending && retry.getClientRects().length &&
+            (document.activeElement===document.body || $('printers').contains(document.activeElement))) retry.focus();
+      }
     }
+    form.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || busy || pending || form.hidden) return;
+      event.preventDefault();
+      reset(); message(''); closeEditor();
+    });
     form.addEventListener('invalid', event => { if (technical.contains(event.target)) technical.open = true; }, true);
     form.addEventListener('submit', event => {
       event.preventDefault();
@@ -365,15 +415,6 @@ window.MakerspacePrinters = (() => {
     $('printer-status').textContent = 'Henter printerlisten …';
     reset(); busy = true; controls(); load().finally(() => { busy = false; controls(); });
     return {stop:suspend};
-  }
-
-  const standalone = document.getElementById('makerspace-printer-setup');
-  if (standalone) {
-    window.addEventListener('pagehide', mount(standalone).stop);
-    window.addEventListener('pageshow', event => {
-      // Read the latest state after returning without retaining an access code.
-      if (event.persisted) window.location.reload();
-    });
   }
 
   return {mount};

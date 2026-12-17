@@ -32,9 +32,11 @@ BUSY = {"RUNNING", "PREPARE", "PAUSE"}
 FRESH_SECONDS = 40
 # Bambu Studio's supplied HMS catalog: observe filament extrusion and Continue.
 FILAMENT_CONFIRMATION = 0x07FF8007
+PRINTER_FAULT_MESSAGE = "Printeren melder en fejl. En voksen skal kigge på den."
+MISSING_FINISH_MESSAGE = "Printet er stoppet uden en færdigmelding. Kontrollér printeren."
 REMOVED_FROM_QUEUE = "Printet er fjernet fra køen."
 DEFAULT_PRINT_TRIGGER = 10
-PRINT_BLOCK_SECONDS = 3600
+PRINT_BLOCK_SECONDS = 15 * 60
 CLEANUP_RETRY_SECONDS = 60
 CLEANUP_RETRY_BATCH = 16
 UPLOAD_INVENTORY_LIMIT = 10000
@@ -48,6 +50,10 @@ class SubmissionBlocked(ValueError):
     def __init__(self, message, retry_after=None):
         super().__init__(message)
         self.retry_after = retry_after
+
+
+class FilamentUnavailable(ValueError):
+    """The selected spool disappeared after the student opened the colour picker."""
 
 
 class QueueUnavailable(SubmissionBlocked):
@@ -142,6 +148,8 @@ class Queue:
             source TEXT PRIMARY KEY, reset_after INTEGER NOT NULL DEFAULT 0,
             blocked_until REAL NOT NULL DEFAULT 0, block_id TEXT,
             blocked_at REAL, trigger_count INTEGER)""")
+        self.db.execute("""UPDATE submission_access SET blocked_until=blocked_at+?
+                           WHERE blocked_until>blocked_at+?""", (PRINT_BLOCK_SECONDS, PRINT_BLOCK_SECONDS))
         # A previous version may have left a manual pause behind. Only an
         # installer-owned, durable hold keeps the queue closed across restart.
         self.paused = maintenance.current_holder(self.db) is not None
@@ -589,7 +597,7 @@ class Queue:
             message = ''
             if retry_after:
                 computer = source.removeprefix('ip:')
-                message = f'Computer {computer} er midlertidigt blokeret efter mange indsendelser. Adgangen åbner automatisk om {math.ceil(retry_after / 60)} min. Læreren kan åbne den tidligere fra lærersiden.'
+                message = f'Computer {computer} er midlertidigt blokeret efter mange indsendelser. Adgangen åbner automatisk om {math.ceil(retry_after / 60)} min. Din lærer kan åbne for print igen.'
             return {'allowed': not retry_after, 'blocked_until': until or None,
                     'retry_after': retry_after, 'message': message}
 
@@ -698,7 +706,7 @@ class Queue:
             if enabled_printers and not any(self.fits(meta, pid) for pid in enabled_printers):
                 raise ValueError("Modellen er for stor til printerne. Gør den mindre i dit tegneprogram.")
             if colour and not any(t["colour"] == colour for p in self.printers.values() if p["enabled"] for t in self.available_trays(p)):
-                raise ValueError("Farven er ikke længere tilgængelig. Vælg en anden farve eller Ligemeget.")
+                raise FilamentUnavailable("Farven er ikke længere tilgængelig. Vælg en anden farve.")
             count = self.db.execute("SELECT count(*) FROM jobs WHERE status NOT IN ('done','failed','cancelled')").fetchone()[0]
             if count >= 100:
                 raise QueueUnavailable("Køen er fuld. Spørg en voksen, og prøv igen senere.")
@@ -733,7 +741,20 @@ class Queue:
                 self.submission_recovery['deferred'] = True
             return self.get_job(job_id)
 
-    def update_report(self, printer_id, *, state=None, trays=None, progress=None, remaining=None, error=None, task=None):
+    def _confirmed_finish(self, printer, job, message):
+        self._change(job['id'], status='done', progress=100, remaining=0, message=message)
+        # Only a matching machine report starts a photo cycle. A teacher
+        # resolving an uncertain job as done is not a new FINISH event.
+        if not self.demo and self.configs[printer['id']].get('model') == 'A1 mini':
+            printer['photo_cycle'] = {'job': job['id'], 'remote_name': job['remote_name'],
+                                      'finished': self.clock(), 'pending': True}
+
+    def _confirmed_stop(self, job):
+        self._change(job['id'], status='cancelled', remaining=0,
+                     message='Printet er afbrudt. Venter på en ryddet plade.')
+
+    def update_report(self, printer_id, *, state=None, trays=None, progress=None, remaining=None,
+                      error=None, task=None, cancelled=False):
         with self.lock:
             p = self.printers[printer_id]
             now = self.clock()
@@ -742,9 +763,11 @@ class Queue:
             previous_physical_clear = self._physically_cleared(p)
             previous_acknowledged_stop = self.acknowledged_stop(p)
             # A gap in telemetry invalidates an earlier physical bed confirmation.
-            if p["state_seen"] and now - p["state_seen"] >= FRESH_SECONDS:
+            if (p['state_seen'] or p.get('status_confirmed')) and now - p['state_seen'] >= FRESH_SECONDS:
                 self.invalidate_bed(p)
+                p.pop('photo_cycle', None)
                 p.pop('acknowledged_stop_task', None)
+                p.pop('confirmed_running_job', None)
                 p['status_confirmed'] = False
             if state is not None and task is not None and error is not None:
                 if not p.get('status_confirmed'):
@@ -767,6 +790,7 @@ class Queue:
                 p["error"] = error
                 if error:
                     p.pop('acknowledged_stop_task', None)
+            job = self.active(printer_id)
             if task is not None:
                 new_task = str(task)
                 task_cleared_after_stop = (
@@ -774,7 +798,9 @@ class Queue:
                     and previous_state in IDLE | {'FAILED'}
                     and p['state'] in IDLE | {'FAILED'}
                     and not p['error']
-                    and not self.active(printer_id)
+                    # The next job can already be waiting or preparing while
+                    # the printer drops the old name. No start has been sent.
+                    and (not job or job['status'] in ('workflow_wait', 'preparing'))
                 )
                 if new_task != previous_task and not task_cleared_after_stop:
                     p.pop('acknowledged_stop_task', None)
@@ -786,23 +812,59 @@ class Queue:
                     p['acknowledged_stop_task'] = new_task
                 p["task"] = new_task
                 p['task_seen'] = now
-            job = self.active(printer_id)
+            # FINISH can turn into IDLE and clear the task without new activity.
+            cycle = p.get('photo_cycle')
+            if cycle and (p['state'] not in IDLE or p['error']
+                          or (p['task'] and not self.task_matches(cycle, p['task']))):
+                p.pop('photo_cycle', None)
             failed = p['state'] == 'FAILED' and not self.acknowledged_stop(p)
-            if p["state"] in BUSY or p['state'] == 'OFFLINE' or p["error"] or (failed and previous_state != 'FAILED'):
+            if p['state'] not in IDLE | {'FAILED'} or p['error'] or (failed and previous_state != 'FAILED'):
                 self.invalidate_bed(p)
             elif failed:
                 # The bed stays blocked until a teacher clears the stopped job.
                 p['bed_clear'] = False
             if not job or job['status'] == 'workflow_wait':
+                p.pop('confirmed_running_job', None)
                 return
             matches = self.task_matches(job, p['task'])
-            if p['state'] == 'PAUSE' and p['error'] == FILAMENT_CONFIRMATION and matches and job['status'] != 'preparing':
+            fresh_match = state is not None and task is not None and error == 0 and matches
+            review = job['status'] == 'attention' and not job['isolated']
+            printer_fault = review and job['message'] == PRINTER_FAULT_MESSAGE
+            missing_finish = review and job['message'] == MISSING_FINISH_MESSAGE
+            # A stop can arrive over several packets. Keep evidence of a real
+            # RUNNING report only for this uninterrupted, identified print.
+            if (not matches or p['state'] not in BUSY | {'FAILED', 'IDLE'}
+                    or (previous_state in ('FAILED', 'IDLE') and p['state'] in BUSY)):
+                p.pop('confirmed_running_job', None)
+            if (fresh_match and p['state'] == 'RUNNING'
+                    and (printer_fault or missing_finish
+                         or job['status'] in ('dispatching', 'starting', 'printing', 'recovering'))):
+                p['confirmed_running_job'] = job['id']
+            # IDLE alone says nothing about why a print stopped. The driver
+            # must explicitly confirm a cancellation in the current report.
+            if (cancelled is True and p['state'] == 'IDLE' and fresh_match
+                    and p.get('confirmed_running_job') == job['id'] and not job['isolated']
+                    and (job['status'] == 'printing' or printer_fault or missing_finish)):
+                self._confirmed_stop(job)
+                return
+            if (p['state'] == 'PAUSE' and p['error'] == FILAMENT_CONFIRMATION and matches
+                    and job['status'] != 'preparing' and not missing_finish):
                 message = 'Printeren venter på, at filament ved dysen bekræftes på dens skærm.'
                 p['message'] = message
                 if state is not None and task is not None and error is not None:
                     self._change(job['id'], status='printing', progress=p['progress'], remaining=p['remaining'], message=message)
                 return
             if job['status'] == 'attention':
+                # After an unexplained IDLE, only a new matching RUNNING
+                # report can resume tracking. Never infer a finish from IDLE.
+                if fresh_match and (printer_fault or (missing_finish and p['state'] == 'RUNNING')):
+                    if p['state'] in BUSY:
+                        self._change(job['id'], status='printing', progress=p['progress'], remaining=p['remaining'],
+                                     message='Printet er sat på pause' if p['state'] == 'PAUSE' else '')
+                    elif p['state'] == 'FINISH' and progress is not None and p['progress'] == 100:
+                        self._confirmed_finish(p, job, 'Printeren bekræftede, at printet er færdigt.')
+                    elif failed and p.get('confirmed_running_job') == job['id']:
+                        self._confirmed_stop(job)
                 return
             if job['status'] == 'recovering':
                 if state is not None and p['state'] != 'OFFLINE':
@@ -813,7 +875,7 @@ class Queue:
                 if not error and matches and p['state'] in BUSY:
                     self._change(job['id'], status='printing', progress=p['progress'], remaining=p['remaining'], message='Printet er sat på pause' if p['state'] == 'PAUSE' else 'Genfundet på printeren efter genstart.')
                 elif not error and matches and p['state'] == 'FINISH':
-                    self._change(job['id'], status='done', progress=100, remaining=0, message='Printeren bekræftede, at printet er færdigt.')
+                    self._confirmed_finish(p, job, 'Printeren bekræftede, at printet er færdigt.')
                 else:
                     self._change(job['id'], status='attention', message='Printet kunne ikke afklares sikkert efter genstart. En voksen skal kontrollere printeren.')
                 return
@@ -823,20 +885,19 @@ class Queue:
                 if state is None or task is None or error is None:
                     return
                 if matches:
-                    self._change(job['id'], status='cancelled', remaining=0,
-                                 message='Printet er afbrudt. Venter på en ryddet plade.')
+                    self._confirmed_stop(job)
                     return
             if p["error"] or failed:
-                self._change(job["id"], status="attention", message="Printeren melder en fejl. En voksen skal kigge på den.")
+                self._change(job["id"], status="attention", message=PRINTER_FAULT_MESSAGE)
             elif p["state"] in BUSY and job["status"] != "preparing":
                 if matches:
                     self._change(job["id"], status="printing", progress=p["progress"], remaining=p["remaining"], message="Printet er sat på pause" if p["state"] == "PAUSE" else "")
                 elif p["task"]:
                     self._change(job["id"], status="attention", message="Printeren kører et andet job. Kontrollér printeren.")
             elif state == "FINISH" and task is not None and job["status"] == "printing" and matches:
-                self._change(job["id"], status="done", progress=100, remaining=0, message="Dit print er færdigt.")
+                self._confirmed_finish(p, job, "Dit print er færdigt.")
             elif p["state"] == "IDLE" and job["status"] == "printing":
-                self._change(job["id"], status="attention", message="Printet er stoppet uden en færdigmelding. Kontrollér printeren.")
+                self._change(job["id"], status="attention", message=MISSING_FINISH_MESSAGE)
 
     @staticmethod
     def task_matches(job, task):
@@ -850,7 +911,9 @@ class Queue:
     def offline(self, printer_id, message="Forbindelsen er afbrudt"):
         with self.lock:
             self.invalidate_bed(self.printers[printer_id])
+            self.printers[printer_id].pop('photo_cycle', None)
             self.printers[printer_id].pop('acknowledged_stop_task', None)
+            self.printers[printer_id].pop('confirmed_running_job', None)
             self.printers[printer_id].update(state="OFFLINE", message=message)
             self.printers[printer_id].update(task='', task_seen=0, state_seen=0, tray_seen=0, status_confirmed=False)
             job = self.active(printer_id)
@@ -917,7 +980,41 @@ class Queue:
         with self.lock:
             return {'plates': [self._plate(p)[0] for p in self.printers.values()]}
 
-    def confirm_plate(self, printer_id, token):
+    def print_issues(self):
+        with self.lock:
+            # A removed file can later be uploaded again with the same digest.
+            # Do not reconnect an anonymised history entry to a new pupil.
+            rows = self.db.execute("""
+                SELECT j.id, j.filename, j.message, j.status, j.printer_id, j.updated, m.filename AS model
+                FROM jobs AS j LEFT JOIN library_models AS m
+                  ON j.digest=m.digest AND j.filename != 'slettet-model-' || substr(j.digest,1,12) || '.stl'
+                WHERE j.status IN ('failed', 'attention', 'recovering')
+                ORDER BY j.status='failed', j.updated DESC, j.rowid DESC LIMIT 50""")
+            return {'jobs': [dict(row) for row in rows]}
+
+    def printer_review(self, printer_id):
+        """One teacher task, with the action options and plate from the same observation."""
+        with self.lock:
+            printer = self.printers.get(printer_id)
+            if printer is None:
+                raise ConfigConflict('Printeren findes ikke længere. Gå tilbage til printerstatus.')
+            row, _ = self._printer_status(printer)
+            job = self.active(printer_id)
+            active = None
+            if job:
+                active = {key: job[key] for key in ('id', 'filename', 'status', 'message')}
+                active['resolution_options'] = self.resolution_options(job)
+            return {'printer': row, 'job': active, 'plate': self._plate(printer)[0],
+                    'paused': self.paused, 'demo': self.demo}
+
+    def resolve_review(self, printer_id, job_id, result):
+        with self.lock:
+            current = self.active(printer_id)
+            if not current or current['id'] != job_id or result not in self.resolution_options(current):
+                raise ConfigConflict('Printets status er ændret. Hent printerstatus igen.')
+            self.resolve(job_id, result)
+
+    def confirm_plate(self, printer_id, token, *, actor=PLATE_STATION):
         with self.lock:
             printer = self.printers.get(printer_id)
             if printer is None:
@@ -926,14 +1023,14 @@ class Queue:
             if plate['status'] != 'waiting' or token != plate['token']:
                 raise ConfigConflict('Pladens status er ændret. Kontrollér printeren igen.')
             if workflow:
-                self._advance_workflow(PLATE_STATION, {
+                self._advance_workflow(actor, {
                     'action': 'printer.job.advance', 'request_id': token, 'expected_version': workflow['version'],
                     'params': {'id': workflow['id'], 'step_id': workflow['step']['id'], 'confirmed': True}})
             else:
-                self.release_bed(printer_id, plate_request=token)
+                self.release_bed(printer_id, plate_request=token, actor=actor)
             return {'ok': True}
 
-    def release_bed(self, printer_id, *, plate_request=None):
+    def release_bed(self, printer_id, *, plate_request=None, actor=PLATE_STATION):
         with self.lock:
             p = self.printers[printer_id]
             if not self.can_release(p):
@@ -948,8 +1045,8 @@ class Queue:
                                 "AND (workflow IS NULL OR workflow_complete=1)", (printer_id,))
                 if plate_request is not None:
                     self.db.execute('INSERT INTO workflow_audit(at,actor,request_id,job_id,step_id) VALUES(?,?,?,?,?)',
-                                    (self.clock(), PLATE_STATION, plate_request, 'printer:' + printer_id, 'clear'))
-            self._mark_bed_clear(p, PLATE_STATION if plate_request is not None else 'teacher')
+                                    (self.clock(), actor, plate_request, 'printer:' + printer_id, 'clear'))
+            self._mark_bed_clear(p, PLATE_STATION if plate_request is not None and actor == PLATE_STATION else 'teacher')
 
     def resolution_options(self, job):
         if job['status'] not in ('attention', 'recovering'):
@@ -998,6 +1095,38 @@ class Queue:
             self._change(job_id, status=result, remaining=0,
                          message='Afbrydelsen er bekræftet af en lærer. Venter på en ryddet plade.'
                          if result == 'cancelled' else 'Afklaret af en voksen. Venter på en ryddet plade.')
+
+    def print_receipt(self, number):
+        """Read a pupil's short receipt. Never choose between matching numbers."""
+        if not isinstance(number, str) or not re.fullmatch(r'[a-f0-9]{8}', number):
+            raise ValueError('Kontrollér de otte tegn i printnummeret.')
+        fields = 'SELECT id, filename, digest, status, printer_id, isolated, physical_resolved FROM jobs '
+        with self.lock:
+            # The primary key is lowercase hex. Use the indexed range, including
+            # terminal rows that are no longer in the list of waiting jobs.
+            matches = self.db.execute(fields + 'WHERE id>=? AND id<? LIMIT 2',
+                                      (number, number + 'g')).fetchall()
+            if len(matches) != 1:
+                return {'number': number, 'match': 'multiple' if matches else 'none'}
+            job = matches[0]
+            # Each teacher retry has one immutable request id. Preserve the
+            # pupil's receipt when a failed preparation is tried again.
+            seen = set()
+            while job['status'] == 'failed' and job['id'] not in seen:
+                seen.add(job['id'])
+                retry = self.db.execute(fields + "WHERE request_id=? AND source='teacher'",
+                                        (RETRY_PRINT_PREFIX + job['id'],)).fetchone()
+                if not retry:
+                    break
+                job = retry
+            filename = job['filename']
+            if filename == 'slettet-model-' + job['digest'][:12] + '.stl':
+                filename = 'Slettet model'
+            # Closing the queue record does not confirm the physical printer has stopped.
+            status = 'unconfirmed' if job['isolated'] and not job['physical_resolved'] else job['status']
+            return {'number': number, 'match': 'one', 'filename': filename, 'status': status,
+                    'printer': self.printers.get(job['printer_id'], {}).get('name'),
+                    'retry': job['id'][:8] if job['id'] != matches[0]['id'] else None}
 
     def waiting_prints(self):
         with self.lock:
@@ -1105,6 +1234,7 @@ class Queue:
                 return False
             # Commit uncertainty BEFORE making a physical start request.
             self.invalidate_bed(p)
+            p.pop('photo_cycle', None)
             self._change(job_id, status="dispatching", message="Sender til printeren")
             return True
 
@@ -1115,6 +1245,10 @@ class Queue:
 
     def fail(self, job_id, message, uncertain=False):
         with self.lock:
+            # A late send error cannot undo a printer report that already
+            # confirmed this attempt or the terminal outcome of the job.
+            if uncertain and self.get_job(job_id)['status'] in ('printing', *TERMINAL):
+                return
             self._change(job_id, status="attention" if uncertain else "failed", message=message)
 
     def begin_transfer(self, job_id):
@@ -1166,7 +1300,10 @@ class Queue:
                 if message:
                     self.printers[job['printer_id']]['transfer_error'] = message
                 if job['transfer_attempts'] >= TRANSFER_ATTEMPT_LIMIT:
-                    self._change(job_id, status='attention', message=(message or 'Overførslen til printeren fejlede.') + ' Tre forsøg er brugt. En lærer skal afklare jobbet.')
+                    detail = (message or 'Overførslen til printeren fejlede.') + (
+                        ' Tre forsøg er brugt. Vælg »Se detaljer« under Print med fejl i lærerpanelet.')
+                    self.printers[job['printer_id']]['transfer_error'] = detail
+                    self._change(job_id, status='attention', message=detail)
                     return
                 retry_message = (message + ' Nyt forsøg om 30 sekunder.' if message else None)
                 if job['workflow']:
@@ -1177,21 +1314,42 @@ class Queue:
                                  actual_colour=None, profile=None, remote_name=None, retry_after=self.clock() + 30,
                                  message=retry_message or 'Venter på forbindelse. Klargøring forsøges igen automatisk.')
 
+    def _printer_status(self, p):
+        active = self.active(p["id"])
+        online = self.online(p)
+        status = "offline" if not online else "disabled" if not p["enabled"] else "attention" if p["error"] or (p["state"] == "FAILED" and active and not self.acknowledged_stop(p)) or (active and active["status"] == "attention") else "printing" if p["state"] in BUSY else "preparing" if active else "ready" if self.bed_is_clear(p) else "bed"
+        trays = self.available_trays(p)
+        return {"id": p["id"], "name": p["name"], "model": self.configs[p["id"]].get("model", "P1S"), "status": status, "machine_state": p['state'] if online else 'OFFLINE', "progress": p["progress"], "remaining": p["remaining"], "colours": [t["colour"] for t in trays], "bed_clear": self.bed_is_clear(p), "can_release": p['enabled'] and not self.bed_is_clear(p) and self.can_release(p), "message": p["message"] or p.get("transfer_error", "") or ("Pladen afventer afhentning og rydning i arbejdsgangen. Gå til Printopgaver i lærerpanelet." if self.workflow_blocks_bed(p["id"]) else "") or ("Printeren melder stadig en fejl. Kontrollér beskeden på printerens skærm, før pladen kan frigives." if p["error"] else ""), "error_code": p["error"], "enabled": p["enabled"]}, trays
+
+    @staticmethod
+    def _add_colours(colours, printer_id, trays, ready):
+        for tray in trays:
+            value = tray['colour']
+            if value not in colours:
+                colours[value] = {'hex': value, 'name': colour_name(value), 'ready': 0, 'printers': []}
+            entry = colours[value]
+            if printer_id not in entry['printers']:
+                entry['printers'].append(printer_id)
+                entry['ready'] += int(ready)
+
+    def filament_snapshot(self):
+        """The installed editor only needs current filament, never jobs or printer IDs."""
+        colours = {}
+        with self.lock:
+            for printer in self.printers.values():
+                if printer['enabled'] and (trays := self.available_trays(printer)):
+                    self._add_colours(colours, printer['id'], trays, self.ready(printer))
+        return {'colours': [{key: entry[key] for key in ('hex', 'name', 'ready')}
+                            for entry in colours.values()]}
+
     def snapshot(self, admin=False):
         with self.lock:
             printers, colours = [], {}
             for p in self.printers.values():
-                active = self.active(p["id"])
-                online = self.online(p)
-                status = "offline" if not online else "disabled" if not p["enabled"] else "attention" if p["error"] or (p["state"] == "FAILED" and active and not self.acknowledged_stop(p)) or (active and active["status"] == "attention") else "printing" if p["state"] in BUSY else "preparing" if active else "ready" if self.bed_is_clear(p) else "bed"
-                trays = self.available_trays(p)
+                row, trays = self._printer_status(p)
                 if p["enabled"]:
-                    for t in trays:
-                        entry = colours.setdefault(t["colour"], {"hex": t["colour"], "name": colour_name(t["colour"]), "ready": 0, "printers": []})
-                        if p["id"] not in entry["printers"]:
-                            entry["printers"].append(p["id"])
-                            entry["ready"] += int(status == "ready")
-                printers.append({"id": p["id"], "name": p["name"], "model": self.configs[p["id"]].get("model", "P1S"), "status": status, "machine_state": p['state'] if online else 'OFFLINE', "progress": p["progress"], "remaining": p["remaining"], "colours": [t["colour"] for t in trays], "bed_clear": self.bed_is_clear(p), "can_release": p['enabled'] and not self.bed_is_clear(p) and self.can_release(p), "message": p["message"] or p.get("transfer_error", "") or ("Pladen afventer afhentning og rydning i arbejdsgangen. Fortsæt i Makerværkstedets workflowoversigt." if self.workflow_blocks_bed(p["id"]) else "") or ("Printeren melder stadig en fejl. Kontrollér beskeden på printerens skærm, før pladen kan frigives." if p["error"] else ""), "error_code": p["error"], "enabled": p["enabled"]})
+                    self._add_colours(colours, p['id'], trays, row['status'] == 'ready')
+                printers.append(row)
             rows = self.db.execute("SELECT * FROM jobs ORDER BY CASE WHEN status IN ('done','failed','cancelled') THEN 1 ELSE 0 END, created DESC LIMIT 100").fetchall()
             jobs = [{k: row[k] for k in ("id", "filename", "colour", "actual_colour", "created", "status", "printer_id", "message", "progress", "remaining", "quality", "isolated", "physical_resolved")} for row in rows]
             for job in jobs:

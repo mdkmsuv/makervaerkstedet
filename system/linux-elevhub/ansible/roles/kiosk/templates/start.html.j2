@@ -1,12 +1,70 @@
 <!doctype html>
-<html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Makerværkstedet starter</title><link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="assets/creative-hub.css">{% set skolefont = kiosk_school_font | default('standard') %}{% if skolefont in ['manrope','metrophobic'] %}<style>@font-face{font-family:SchoolProfile;src:url('assets/{{ 'Manrope.ttf' if skolefont == 'manrope' else 'metrophobic-latin.ttf' }}') format('truetype');font-display:swap}body{--f-body:SchoolProfile,sans-serif;--f-display:SchoolProfile,sans-serif;font-family:SchoolProfile,sans-serif}button,input,select{font-family:inherit}</style>{% endif %}</head>
+<html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Makerværkstedet starter</title><link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="assets/creative-hub.css">{% set skolefont = kiosk_school_font | default('standard') %}{% if skolefont in ['manrope','metrophobic'] %}<style>@font-face{font-family:SchoolProfile;src:url('assets/{{ 'Manrope.ttf' if skolefont == 'manrope' else 'metrophobic-latin.ttf' }}') format('truetype');font-display:swap}body{--f-body:SchoolProfile,sans-serif;--f-display:SchoolProfile,sans-serif;font-family:SchoolProfile,sans-serif}button,input,select{font-family:inherit}</style>{% endif %}
+<style>
+/* Keep the chosen school background and make labels and keyboard focus legible. */
+.sidebar,.filters button[aria-pressed=true],.card-link:not(:disabled) .launch{color:var(--school-ink,white)}
+.nav-link:hover:not([aria-current]),.card-link:not(:disabled):hover .launch{color:var(--school-dark-ink,white)}
+.sidebar a:focus-visible{outline-color:var(--school-ink,white)}
+body[data-light-brand] .nav-link[aria-current=page],body[data-light-brand] .brand-mark,body[data-light-brand] .card-pictogram{color:black}
+body[data-light-brand] main :focus-visible,body[data-light-brand] .skip-link:focus-visible{outline-color:black}
+</style>
+</head>
 {% set kb = kiosk_brand | default('', true) | string %}{% set kd = kiosk_brand_dark | default('', true) | string %}{% set skolefarver = kb | length == 7 and kd | length == 7 and kb[0] == '#' and kd[0] == '#' and kb[1:].strip('0123456789abcdef') == '' and kd[1:].strip('0123456789abcdef') == '' %}{% set skolefarver_stil = (' style="--brand:' ~ kb ~ ';--deep:' ~ kd ~ ';--brand-dark:' ~ kd ~ '"') if skolefarver else '' %}
 
 <body data-theme="{{ kiosk_theme | default('red') }}"{{ skolefarver_stil }}>
 <a class="skip-link" href="#workshops">Spring til værkstederne</a>
-<svg class="symbols" aria-hidden="true"><defs><symbol id="hub-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol><symbol id="hub-folder" viewBox="0 0 24 24"><path d="M3 6h7l3 3h8v11H3Z"/></symbol><symbol id="hub-cube" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9"/></symbol></defs></svg>
-<div class="shell"><aside class="sidebar hub-header"><a class="brand" href="#workshops" aria-label="Makerværkstedet · Til forsiden"><span class="logo-plate">{% if kiosk_school_logo | default('') %}<img class="school-logo" src="{{ kiosk_school_logo | e }}" alt="">{% else %}<svg class="brand-mark" aria-hidden="true"><use href="#hub-cube"/></svg>{% endif %}</span><span class="brand-title">Makerværkstedet<span>.</span></span><span class="school-name">{{ kiosk_school_name | default('Byg, skær, tryk, kod', true) | e }}</span></a><nav aria-label="Hovedmenu"><a class="nav-link" href="#workshops" aria-current="page"><svg aria-hidden="true"><use href="#hub-cube"/></svg><span>Værksteder</span></a><a class="nav-link project-link" data-project-link href="{{ kiosk_lokale_app_urler.projekter }}"><svg aria-hidden="true"><use href="#hub-folder"/></svg><span>Find mit projekt</span></a></nav></aside>
-<main><div id="kiosk-notice" class="kiosk-notice" hidden><span class="notice-icon" aria-hidden="true">!</span><p id="fejl" role="alert" aria-atomic="true"></p><button id="kiosk-dismiss" type="button" aria-label="Luk besked">×</button></div><div id="hub-home"><section id="workshops" aria-labelledby="workshops-title"><header class="page-header"><h1 id="workshops-title" tabindex="-1">Hvad vil du lave i dag?</h1><p>Vælg et værksted og kom i gang.</p></header><div class="workshop-toolbar"><div class="filters" role="group" aria-label="Vis værksteder"><button data-filter="alle" aria-pressed="true">Alle</button><button data-filter="byg" aria-pressed="false">Tegn &amp; byg</button><button data-filter="kode" aria-pressed="false">Spil &amp; kode</button><button data-filter="ide" aria-pressed="false">Find &amp; undersøg</button></div><p class="catalog-summary"><span id="workshop-count" role="status"></span><span id="workshop-scroll-hint" hidden>Rul for at se flere ↓</span></p></div><p id="venter" class="status" role="status">Henter værksteder …</p><p id="offline" class="status" hidden>Skoleserveren svarer ikke. De lokale værksteder kan stadig bruges.</p><div id="ingen" class="status" hidden><strong>Ingen værksteder er åbne lige nu.</strong><p>Din lærer hjælper med at gøre dem klar.</p></div><p id="catalog-status" class="status" role="status"></p><p id="catalog-error" class="status" role="alert"></p><div id="apps" class="apps" hidden></div><p id="empty-filter" class="empty-filter" hidden>Prøv en anden gruppe, eller vælg Alle.</p></section><details id="gem-help" class="save-help"><summary>Hvordan gemmer jeg mit projekt?</summary><p>Når du åbner et værksted, vælger du <strong>Start nyt</strong> med klasse, fornavn og projektnavn eller <strong>Åbn projekt</strong> for at arbejde videre.</p><p><strong>Gem projekt</strong> gemmer på denne computer. Ved <strong>Til start</strong>, skift af værksted og afslutning kan du vælge <strong>Gem og afslut</strong>, <strong>Afslut uden at gemme</strong> eller <strong>Arbejd videre</strong>, hvis du har ændringer, der ikke er gemt.</p><p>Find dit gemte projekt under <a data-project-link href="{{ kiosk_lokale_app_urler.projekter }}">Find mit projekt</a>. Tag en kopi med på USB, hvis du vil beholde projektet. micro:bit bruger MakeCodes onlineeditor.</p></details></div><footer class="hub-footer"><span>Makerværkstedet</span><span>Udviklet af Mathias Kusk Damgaard · Kreditering: Klostermarksskolen</span></footer></main></div>
+<svg class="symbols" aria-hidden="true"><defs><symbol id="hub-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol><symbol id="hub-folder" viewBox="0 0 24 24"><path d="M3 6h7l3 3h8v11H3Z"/></symbol><symbol id="hub-cube" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9"/></symbol><symbol id="hub-fish" viewBox="0 0 24 24"><path d="M2 12s4-6 9-6c3 0 6 3 6 3l5-3v12l-5-3s-3 3-6 3c-5 0-9-6-9-6Z"/><circle cx="8" cy="11" r=".8" fill="currentColor" stroke="none"/></symbol><symbol id="hub-pencil" viewBox="0 0 24 24"><path d="m4 20 1.5-5.5L17 3l4 4L9.5 18.5 4 20ZM14.5 5.5l4 4M12 21h9"/></symbol></defs></svg>
+<div class="shell">
+  <aside class="sidebar hub-header">
+    <a class="brand" href="#workshops">
+      <span class="logo-plate">
+        {% if kiosk_school_logo | default('') %}
+        <img class="school-logo" src="{{ kiosk_school_logo | e }}" alt="">
+        {% else %}
+        <svg class="brand-mark" aria-hidden="true"><use href="#hub-cube"/></svg>
+        {% endif %}
+      </span>
+      <span class="brand-title">Makerværkstedet<span>.</span></span>
+      <span class="school-name">{{ kiosk_school_name | default('Byg, skær, tryk, kod', true) | e }}</span>
+    </a>
+    <nav aria-label="Hovedmenu">
+      <a class="nav-link" href="#workshops" aria-current="page"><svg aria-hidden="true"><use href="#hub-cube"/></svg><span>Værksteder</span></a>
+      <a class="nav-link project-link" data-project-link href="{{ kiosk_lokale_app_urler.projekter }}"><svg aria-hidden="true"><use href="#hub-folder"/></svg><span>Find mit projekt</span></a>
+    </nav>
+    <div id="kiosk-notice" class="kiosk-notice" hidden>
+      <button id="kiosk-dismiss" type="button" aria-label="Luk besked">×</button>
+      <p id="fejl" role="alert" aria-atomic="true"></p>
+    </div>
+  </aside>
+  <main>
+    <div id="hub-home">
+      <section id="workshops" aria-labelledby="workshops-title">
+        <header class="page-header"><h1 id="workshops-title" tabindex="-1">Hvad vil du lave i dag?</h1></header>
+        <div class="workshop-toolbar" id="workshop-toolbar" hidden>
+          <div class="filters" role="group" aria-label="Vis værksteder">
+            <button data-filter="alle" aria-pressed="true">Alle</button>
+            <button data-filter="byg" aria-pressed="false">Tegn &amp; byg</button>
+            <button data-filter="kode" aria-pressed="false">Spil &amp; kode</button>
+            <button data-filter="ide" aria-pressed="false">Find &amp; undersøg</button>
+          </div>
+          <p class="catalog-summary"><span id="workshop-count" role="status"></span><span id="workshop-scroll-hint" hidden>Rul for at se flere ↓</span></p>
+        </div>
+        <p id="venter" class="status" role="status">Henter værksteder …</p>
+        <p id="offline" class="status" hidden>Skoleserveren svarer ikke. De lokale værksteder kan stadig bruges.</p>
+        <div id="ingen" class="status" hidden><strong>Ingen værksteder er åbne lige nu.</strong><p>Din lærer hjælper med at gøre dem klar.</p></div>
+        <p id="catalog-status" class="status" role="status"></p>
+        <p id="catalog-error" class="status" role="alert"></p>
+        <div id="apps" class="apps" hidden></div>
+      </section>
+      <details id="gem-help" class="save-help">
+        <summary>Hvordan gemmer jeg mit projekt?</summary>
+        <p>Vælg <strong>Gem projekt</strong> i værkstedet. Projektet bliver på denne computer.</p>
+        <p>Vælg <a data-project-link href="{{ kiosk_lokale_app_urler.projekter }}">Find mit projekt</a> for at arbejde videre. Du kan også tage en kopi med på USB.</p>
+      </details>
+    </div>
+    <footer class="hub-footer"><span>Makerværkstedet</span><span>Udviklet af Mathias Kusk Damgaard · Kreditering: Klostermarksskolen</span></footer>
+  </main>
+</div>
 <script src="assets/workshops.js"></script><script>
 'use strict';
 const SERVER = {{ kiosk_server | to_json }};
@@ -17,6 +75,7 @@ const UI_TOKEN = {{ kiosk_enhed.ui_token | to_json }};
 const LOKALE_APP_URLER = {{ kiosk_lokale_app_urler | tojson }};
 let seneste = '', starter = false, offlineMode = false, serverAfvist = false;
 let installeredeApps = [], katalogKlar = false, skoleApps = [];
+let tegnprintMode = 'lukket', startVersion = 0, katalogVersion = 0;
 let startupReady = false;
 function markStartupReady() {
   if (startupReady) return;
@@ -40,7 +99,38 @@ function markStartupReady() {
   Promise.race([assets, new Promise(resolve => setTimeout(resolve, 1500))]).then(painted, painted);
 }
 const INTERNET_APP = {id: 'internet', navn: 'Internet', type: 'browser', start_url: {{ kiosk_internet_start | to_json }}, aaben: true, klar: true};
+let sidsteFarver = '';
+function tekstfarve(hex) {
+  // Same black/white contrast choice as the native toolbar's contrast_ink.
+  const [r, g, b] = [1, 3, 5].map(i => {
+    const value = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const luminans = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 1.05 / (luminans + 0.05) >= (luminans + 0.05) / 0.05 ? 'white' : 'black';
+}
+function opdaterFarver(farver) {
+  if (!farver || !['red', 'green', 'yellow'].includes(farver.theme) ||
+      ![farver.brand, farver.brand_dark].every(f => typeof f === 'string' && /^#[0-9a-f]{6}$/.test(f))) return;
+  const {theme, brand, brand_dark} = farver;
+  const signatur = theme + brand + brand_dark;
+  if (signatur === sidsteFarver) return;
+  document.body.dataset.theme = theme;
+  document.body.style.setProperty('--brand', brand);
+  document.body.style.setProperty('--brand-dark', brand_dark);
+  document.body.style.setProperty('--deep', brand_dark);
+  const ink = tekstfarve(brand);
+  document.body.style.setProperty('--school-ink', ink);
+  document.body.style.setProperty('--school-dark-ink', tekstfarve(brand_dark));
+  document.body.toggleAttribute('data-light-brand', ink === 'black');
+  sidsteFarver = signatur;
+}
+if (document.body?.style.getPropertyValue('--brand')) {
+  opdaterFarver({theme: document.body.dataset.theme, brand: document.body.style.getPropertyValue('--brand'),
+    brand_dark: document.body.style.getPropertyValue('--brand-dark')});
+}
 async function hentKatalog() {
+  const version = ++katalogVersion;
   const control = new AbortController(), timeout = setTimeout(() => control.abort(), 5000);
   try {
     const response = await fetch('http://127.0.0.1:8790/apps', {cache: 'no-store', redirect: 'error', signal: control.signal,
@@ -56,10 +146,14 @@ async function hentKatalog() {
           typeof app.offline !== 'boolean' || typeof app.kraever_internet !== 'boolean') throw new Error('catalogue');
       ids.add(app.id);
     }
-    installeredeApps = data.apps; katalogKlar = true;
+    if (version === katalogVersion) {
+      installeredeApps = data.apps;
+      katalogKlar = true;
+      opdaterFarver(data.colours);
+    }
     return data.apps;
   } catch (_) {
-    installeredeApps = []; katalogKlar = false;
+    if (version === katalogVersion) { installeredeApps = []; katalogKlar = false; }
     throw new Error('De lokale værksteder kunne ikke læses. Prøv igen om lidt, eller spørg din lærer.');
   } finally { clearTimeout(timeout); }
 }
@@ -90,12 +184,25 @@ function lokaltApp(app) {
   return {id: app.id, navn: app.navn, type: 'lokal', local_start: app.start, aaben: true, klar: true,
     description: app.description || '', category: app.category || 'ide', requires_internet: app.kraever_internet, offline_unavailable: offlineMode && !app.offline};
 }
+function laesSkolepolitik(data) {
+  skoleApps = data.apps;
+  const tegnevaerksted = skoleApps.find(app => app.id === 'tegnprint');
+  tegnprintMode = tegnevaerksted?.aaben === true && tegnevaerksted.klar !== false && ['akvarium', 'fri'].includes(data.tegnprint_mode)
+    ? data.tegnprint_mode : 'lukket';
+}
+function medTegnprintValg(apps) {
+  return apps.flatMap(app => {
+    if (app.id !== 'tegnprint') return [app];
+    if (tegnprintMode === 'lukket' || !app.local_start || !app.aaben || app.klar === false) return [];
+    return [{...app, tegnprint_mode: tegnprintMode}];
+  });
+}
 // Cards this computer can offer without a usable answer from the school
 // server. When the server is unreachable, Internet is open too. When the
 // server answers but the answer cannot be used (serverAfvist), Internet stays
 // closed and only the installed workshops are offered.
 function lokaleKort() {
-  return [...installeredeApps.map(lokaltApp), ...(serverAfvist ? [] : [INTERNET_APP])];
+  return [...installeredeApps.filter(app => app.id !== 'tegnprint').map(lokaltApp), ...(serverAfvist ? [] : [INTERNET_APP])];
 }
 // A workshop runs on this computer when the hub says so (type 'lokal') or when
 // its app package is installed here. Workshops are never opened from the
@@ -115,7 +222,7 @@ function tilgaengeligeApps(apps) {
     const installed = installeredeApps.find(value => value.id === app.id);
     return installed ? [{...app, ...lokaltApp(installed), aaben: app.aaben, klar: app.klar}] : [];
   });
-  return [...listed, ...installeredeApps.filter(app => !apps.some(remote => remote.id === app.id)).map(lokaltApp)];
+  return medTegnprintValg([...listed, ...installeredeApps.filter(app => !apps.some(remote => remote.id === app.id)).map(lokaltApp)]);
 }
 function tegnKatalog(apps) {
   const focus = document.activeElement;
@@ -144,7 +251,10 @@ async function meld(visning) {
       throw fejl;
     }
     const d = await r.json();
-    if (!Array.isArray(d.apps)) throw new Error('Serveren svarede ikke som forventet.');
+    if (!Array.isArray(d?.apps) || d.apps.some(app =>
+      typeof app?.id !== 'string' || !app.id.trim() || typeof app.aaben !== 'boolean')) {
+      throw new Error('Serveren svarede ikke som forventet.');
+    }
     return d;
   } finally { clearTimeout(timeout); }
 }
@@ -209,6 +319,7 @@ async function aabn(e, app, model3d = false) {
   e.preventDefault();
   if (starter) return;
   starter = true;
+  startVersion++;
   visFejl('', true);
   // A plain browser window is created synchronously to avoid popup blocking.
   // Remove its opener before any external navigation; no tokens enter its URL.
@@ -231,6 +342,7 @@ async function aabn(e, app, model3d = false) {
       return;
     }
     if (offlineMode) {
+      if (app.id === 'tegnprint') throw new Error('Tegn og print kræver forbindelse til skoleserveren. Prøv igen om lidt.');
       const url = model3d ? model3dAdresse(app) : adresse(app);
       if (app.type === 'browser') {
         if (!vindue) throw new Error('Browseren kunne ikke åbne et nyt vindue. Prøv igen.');
@@ -239,6 +351,7 @@ async function aabn(e, app, model3d = false) {
       return;
     }
     const d = await meld(app.id);
+    laesSkolepolitik(d);
     const apps = tilgaengeligeApps(d.apps);
     const aktuel = apps.find(a => a.id === app.id);
     if (d.gaa_hjem || !aktuel || !aktuel.aaben || aktuel.klar === false) {
@@ -258,30 +371,35 @@ async function aabn(e, app, model3d = false) {
 async function opdater() {
   try {
     if (starter) return;
+    const version = startVersion;
     const [catalogue, hub] = await Promise.allSettled([hentKatalog(), meld('start')]);
+    if (starter || version !== startVersion) return;
     document.getElementById('catalog-error').textContent = catalogue.status === 'rejected' ? catalogue.reason.message : '';
     document.getElementById('catalog-status').textContent = katalogKlar && !installeredeApps.length ? 'Der er ingen lokale værksteder installeret på denne computer.' : '';
     if (hub.status === 'fulfilled') {
-      skoleApps = hub.value.apps;
+      laesSkolepolitik(hub.value);
       offlineMode = false; serverAfvist = false; window.CreativeHub?.connection(true, false);
       visFejl('');
       tegnKatalog(tilgaengeligeApps(hub.value.apps));
     } else {
       const fejl = hub.reason;
+      tegnprintMode = 'lukket';
       if (fejl.name === 'AbortError' || fejl.httpStatus >= 500 || fejl instanceof TypeError || fejl.name === 'TypeError') {
         offlineMode = true; serverAfvist = false; window.CreativeHub?.connection(false, true);
-        tegnKatalog(lokaleKort());
-        visFejl(katalogKlar
-          ? 'Skoleserveren er ikke tilgængelig. De installerede værksteder og Internet kan åbnes.'
-          : 'Skoleserveren er ikke tilgængelig. Internet kan stadig åbnes.');
+        const kort = lokaleKort();
+        tegnKatalog(kort);
+        visFejl(kort.some(app => app.type !== 'browser')
+          ? 'Skoleserveren svarer ikke. Du kan stadig arbejde her på computeren.'
+          : 'Skoleserveren svarer ikke. Du kan stadig åbne Internet.');
       } else {
         // The server answered, but not with a usable list (for example 403
         // or a malformed reply). The installed workshops still run on this
         // computer; Internet stays closed until the server answers properly.
         offlineMode = true; serverAfvist = true; window.CreativeHub?.connection(false, true);
-        tegnKatalog(lokaleKort());
-        visFejl(installeredeApps.length
-          ? 'Der er noget galt med skoleserveren. Du kan stadig bruge værkstederne her. Internet er lukket lige nu. Sig det til din lærer.'
+        const kort = lokaleKort();
+        tegnKatalog(kort);
+        visFejl(kort.length
+          ? 'Der er noget galt med skoleserveren. Internet er lukket lige nu. Sig det til din lærer.'
           : 'Der er noget galt med skoleserveren. Sig det til din lærer.');
       }
     }

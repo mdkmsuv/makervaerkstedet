@@ -121,6 +121,22 @@ class MakerspaceHTTPTest(unittest.TestCase):
         return {'action': action, 'params': params,
                 'expected_version': expected, 'request_id': request_id or uuid_hex()}
 
+    def test_printer_status_does_not_read_workflows_devices_or_laser_queue(self):
+        path = '/api/makerspace/printer-status'
+        self.assertEqual(self.get(path)[0], 401)
+        service = self.teacher.makerspace
+        calls = []
+        service.printer_observations = lambda: {'status': 'ok', 'checked_at': 1000, 'items': [
+            {'id': 'blue', 'name': 'Blå', 'status': 'bed', 'online': True}]}
+        service.overview = lambda: calls.append('overview') or {}
+        service.store.snapshot = lambda: calls.append('store') or {}
+        service.laser_admin.snapshot = lambda: calls.append('laser') or {}
+        status, _, data = self.get(path, self.login())
+        self.assertEqual((status, calls), (200, []))
+        self.assertEqual(set(data), {'sources', 'inventory'})
+        self.assertEqual(data['inventory'][0]['source_id'], 'blue')
+        self.assertEqual(data['inventory'][0]['status'], 'bed')
+
     def test_auth_state_actions_audit_and_zero_pupil_computers(self):
         self.assertEqual(self.get('/api/makerspace/state')[0], 401)
         self.assertEqual(self.get('/api/makerspace/actions')[0], 401)
@@ -148,11 +164,11 @@ class MakerspaceHTTPTest(unittest.TestCase):
             {'name': 'Uden elevcomputer', 'location': '', 'enabled': False, 'workflow_id': None}), cookie)[0], 200)
         (Path(self.temp.name) / 'school.json').write_text(json.dumps(
             {'school_name': '<En anden skole>', 'theme': 'green'}), encoding='utf-8')
-        for route in ('/makerspace', '/om'):
+        for route in ('/', '/om'):
             page = self.get(route)[2].decode('utf-8')
             self.assertIn('Kreditering: Klostermarksskolen.', page)
             self.assertIn('&lt;En anden skole&gt;', page)
-        self.assertIn(b'--brand:#28734e', self.get('/makerspace.css')[2])
+        self.assertIn(b'--brand:#28734e', self.get('/kontrolpanel.css')[2])
 
     def test_commands_work_cookie_origin_idempotency_and_stale_conflict(self):
         cookie = self.login()
@@ -229,7 +245,7 @@ class MakerspaceHTTPTest(unittest.TestCase):
         self.assertEqual(self.post('/api/makerspace/agents/issue', {}, cookie)[0], 404)
         self.assertEqual(self.post('/api/makerspace/agents/revoke', {}, cookie)[0], 404)
         self.assertEqual(self.get('/makerspace-agents.js', cookie)[0], 404)
-        self.assertNotIn(b'Agentadgang', self.get('/makerspace', cookie)[2])
+        self.assertNotIn(b'Agentadgang', self.get('/panel-vaerktoejer', cookie)[2])
 
     def test_root_and_ui_tokens_and_pupil_hub_cannot_access(self):
         for role in ('root', 'ui'):
@@ -237,7 +253,10 @@ class MakerspaceHTTPTest(unittest.TestCase):
         self.assertEqual(self.call(self.hub, 'GET', '/api/makerspace/state')[0], 404)
 
     def test_static_assets_and_malformed_body(self):
-        for path in ('/makerspace', '/makerspace.js', '/makerspace-printers.js', '/makerspace.css'):
+        for old in ('/makerspace', '/laerer', '/laerer.html'):
+            status, headers, body = self.call(self.teacher, 'GET', old + '?vis=ukendt')
+            self.assertEqual((status, headers['Location'], body), (302, '/', b''))
+        for path in ('/panel-vaerktoejer', '/makerspace.js', '/makerspace-printers.js', '/makerspace.css'):
             status, _, body = self.call(self.teacher, 'GET', path)
             self.assertEqual(status, 200)
             self.assertTrue(body)
