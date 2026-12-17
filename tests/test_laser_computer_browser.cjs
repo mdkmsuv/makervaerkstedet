@@ -64,7 +64,7 @@ async function checkQueueRedirect(browser) {
     await context.route(hub+'/**', route => {
       const file = new URL(route.request().url()).pathname.slice(1);
       if (file === 'api/printplader') return route.fulfill({json:{plates:[
-        {id:'p1',name:'Testprinter',status:'waiting',token:'a'.repeat(32)}
+        {id:'p1',name:'Testprinter',status:'waiting',token:require('node:crypto').randomBytes(16).toString('hex')}
       ]}});
       if (['print-plates.js','print-plates.css','assets/metrophobic-latin.ttf'].includes(file))
         return route.fulfill({path:path.join(plateWeb,file)});
