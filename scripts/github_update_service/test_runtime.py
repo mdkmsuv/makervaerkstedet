@@ -356,11 +356,23 @@ class RuntimeTests(unittest.TestCase):
                 common.write(path / "school-update.json", {"version": VERSION,
                     "candidate_sha256": config["candidate_sha256"], "customization": customization})
         common.write(journal / "journal.json", {"state": "applied_paused", "candidate_sha256": config["candidate_sha256"]})
-        with patch.object(updater, "INSTALLS", installs), patch.object(updater, "DATA", data):
+        tasks = Path(str(journal) + ".tasks")
+        holder = str(uuid.uuid4())
+        common.write(tasks / "queue-update.json", {"operation": holder})
+        with patch.object(updater, "INSTALLS", installs), patch.object(updater, "DATA", data), \
+                patch.object(updater, "flat_queue_control") as queues:
             with self.assertRaisesRegex(ValueError, "Native task"):
                 updater.finish(Path(config["candidate"]), journal, config["candidate_sha256"])
-            common.write(Path(str(journal) + ".tasks") / "after.json", [])
+            queues.assert_not_called()
+            common.write(tasks / "after.json", [])
+            queues.side_effect = ValueError("backend_unavailable")
+            with self.assertRaisesRegex(ValueError, "backend_unavailable"):
+                updater.finish(Path(config["candidate"]), journal, config["candidate_sha256"])
+            self.assertEqual(common.read(journal / "journal.json")["state"], "applied_paused")
+            queues.assert_called_once_with(Path(config["candidate"]), "reopen", holder)
+            queues.reset_mock(side_effect=True)
             updater.finish(Path(config["candidate"]), journal, config["candidate_sha256"])
+            queues.assert_called_once_with(Path(config["candidate"]), "reopen", holder)
             self.assertEqual(common.read(journal / "journal.json")["state"], "complete")
             (installs["hub"] / "app/a.py").write_text("modified")
             with self.assertRaisesRegex(ValueError, "files differ"):

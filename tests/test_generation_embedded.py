@@ -9,6 +9,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import locale
 import os
 from pathlib import Path
 import shutil
@@ -145,8 +146,10 @@ class EmbeddedGenerationTests(unittest.TestCase):
                                 [action, '--data-root', str(data), *arguments])
         environment = dict(os.environ, PYTHONPATH=str(self.stable))
         environment.pop('PYTHONHOME', None)
+        # The isolated 3.14 runtime ignores the test runner's PYTHONUTF8
+        # and writes redirected output in the Windows ANSI code page.
         return subprocess.run(command, cwd=self.stable, env=environment,
-                              capture_output=True, text=True, timeout=25)
+                              capture_output=True, encoding=locale.getencoding(), timeout=25)
 
     def test_real_enrollment_reads_selected_school_and_writes_ticket(self):
         data = self._school_data()
