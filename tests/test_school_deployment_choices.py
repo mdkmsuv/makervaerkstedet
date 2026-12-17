@@ -110,7 +110,7 @@ $env:ProgramFiles=$ProgramLocation; $env:ProgramData=$DataLocation
             owner_path.write_text(json.dumps(owner), encoding='utf-8')
             result = self.run_ps(harness, *args)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(result.stdout.strip(), 'https://192.0.2.10:18780/kontrolpanel')
+            self.assertEqual(result.stdout.strip(), 'https://192.0.2.10:18780/')
             owner['teacherAddress'] = '192.0.2.99'
             owner_path.write_text(json.dumps(owner), encoding='utf-8')
             self.assertNotEqual(self.run_ps(harness, *args).returncode, 0)
