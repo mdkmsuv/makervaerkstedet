@@ -37,6 +37,7 @@ er særskilte handlinger.
 Vigtige indgange:
 
 - [To opsætninger](docs/TO-OPSAETNINGER.md)
+- [3D-værksted Indskoling](apps/3d-indskoling/README.md) · [Prøv i browseren](https://skoleværkstedet.dk/makervaerkstedet/3d-indskoling/)
 - [Lærerens kontrolpanel](docs/SERVERKONTROLPANEL.md)
 - [Vedvarende opdateringskø](docs/OPDATERINGSKOE.md)
 - [Backup og gendannelse](docs/MAKERSPACE-BACKUP.md)

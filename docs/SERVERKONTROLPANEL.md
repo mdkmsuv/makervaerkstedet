@@ -25,6 +25,14 @@ Ved ukendt printerstatus vises ingen gamle eller antagede printere. Printere
 tilføjes og redigeres på printer-/lærersiden; kontrolpanelet duplikerer ikke
 LAN-koder eller printeropsætning.
 
+## Tegn efter i 3D-værksted Indskoling
+
+Når værkstedet er registreret, findes kontakten under **Apps og internet → 3D-værksted Indskoling**. Slå **Tegn efter** fra, når eleverne skal tegne selv. Skabelonerne forsvinder også i åbne projekter. Elevernes arbejde bevares. Slå kontakten til igen for at give eleverne valget tilbage.
+
+Indstillingen er som udgangspunkt slået til og gælder alle elever på serveren. Den bevares ved servergenstart og er uafhængig af værkstedets åbningstid. Tilsluttede elevcomputere henter normalt ændringen inden for få sekunder. En igangværende streg kan færdiggøres først.
+
+Serveren, elevsystemet og appen skal alle understøtte valget. Elevcomputeren gemmer seneste modtagne valg i `/run/elevhub/vaerkstedsvalg.json` indtil genstart. Ved opstart uden forbindelse til serveren er Tegn efter tilgængelig, indtil elevenheden modtager lærerens valg igen.
+
 ## Genstart hele Windows-serveren
 
 Under serveroplysningerne kan en indlogget lærer vælge **Genstart server**.

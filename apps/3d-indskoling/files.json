@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "files": [
+    {
+      "source": "apps/3d-indskoling/web/index.html",
+      "path": "usr/share/makervaerkstedet/apps/3d-indskoling/www/index.html",
+      "tree": false
+    },
+    {
+      "source": "apps/3d-indskoling/web/style.css",
+      "path": "usr/share/makervaerkstedet/apps/3d-indskoling/www/style.css",
+      "tree": false
+    },
+    {
+      "source": "apps/3d-indskoling/web/vendor/app.js",
+      "path": "usr/share/makervaerkstedet/apps/3d-indskoling/www/vendor/app.js",
+      "tree": false
+    },
+    {
+      "source": "apps/3d-indskoling/web/vendor/licenses.txt",
+      "path": "usr/share/makervaerkstedet/apps/3d-indskoling/www/vendor/licenses.txt",
+      "tree": false
+    },
+    {
+      "source": "apps/3d-indskoling/web/vendor/nunito.woff2",
+      "path": "usr/share/makervaerkstedet/apps/3d-indskoling/www/vendor/nunito.woff2",
+      "tree": false
+    }
+  ]
+}

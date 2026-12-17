@@ -228,6 +228,20 @@ class InternetreglerTest(unittest.TestCase):
                 REGLER.main()
         return anvend
 
+    def test_tegn_efter_opdaterer_kun_vaerkstedet_og_bevares_under_udfald(self):
+        def policy(version, guide):
+            return {'version': version, 'apps': [
+                {'id': 'internet', 'aaben': True},
+                {'id': '3d-indskoling', 'aaben': True, 'tegn_efter': guide, 'navn': 'Indskoling'}]}
+        transitions = self.run_contacts([policy(2, True), policy(3, False)])
+        self.assertEqual(len(transitions), 1)
+        path = self.root / 'vaerkstedsvalg.json'
+        self.assertEqual(json.loads(path.read_text()), {'3d-indskoling': {'tegn_efter': False}})
+        self.run_contacts([TimeoutError()])
+        self.assertFalse(json.loads(path.read_text())['3d-indskoling']['tegn_efter'])
+        self.run_contacts([policy(4, True)])
+        self.assertTrue(json.loads(path.read_text())['3d-indskoling']['tegn_efter'])
+
     def test_offline_online_lukket_udfald_online_aaben(self):
         # A real outage (three missed replies in a row) opens everything and
         # forgets closed apps; the next valid policy applies again.

@@ -1,0 +1,32 @@
+{
+  "schema": 2,
+  "id": "3d-indskoling",
+  "navn": "3D-værksted Indskoling",
+  "description": "Tegn selv, byg i 3D og send din figur til print i én farve.",
+  "category": "byg",
+  "icon": null,
+  "version": "0.4.0",
+  "package": "makervaerkstedet-app-3d-indskoling",
+  "architecture": "all",
+  "sdk": 1,
+  "min_core": "2.1.0~20261118.1",
+  "start": "http://127.0.0.1:8893/",
+  "offline": true,
+  "aflevering": "print-job",
+  "kraever_internet": false,
+  "licens": "GPL-3.0-or-later. Se også web/vendor/licenses.txt for Manifold og Nunito.",
+  "project": {
+    "kind": "3d-indskoling",
+    "extension": ".3dindskoling.mkv",
+    "max_bytes": 5242880
+  },
+  "capabilities": {
+    "required": [
+      "projects-v1"
+    ],
+    "optional": [
+      "theme-v1",
+      "print-job-v1"
+    ]
+  }
+}

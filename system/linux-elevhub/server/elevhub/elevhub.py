@@ -929,6 +929,11 @@ class Laerer(Grund):
                             self.client_address[0], state['paused'], state['version'])
                 return self.svar(200, {'pause': state})
             tilstand = self.server.tilstand
+            if sti == '/api/laerer/tegn-efter':
+                if set(d) != {'tilladt'}:
+                    raise ValueError('Angiv kun feltet tilladt.')
+                version = tilstand.saet_tegn_efter(d['tilladt'])
+                return self.svar(200, {'version': version, 'tilladt': d['tilladt']})
             aaben = d.get('aaben')
             if not isinstance(aaben, bool):
                 raise ValueError('Feltet aaben skal være true eller false.')

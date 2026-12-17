@@ -173,6 +173,12 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 
 /* Apps */
 .apps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tracing-setting{border-top:1px solid var(--line);margin-top:14px;padding-top:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.tracing-setting>div{flex:1 1 270px;min-width:0}
+.tracing-toggle{min-width:104px;min-height:44px;gap:9px}
+.tracing-toggle::before{content:"";width:36px;height:20px;border-radius:20px;background:radial-gradient(circle at 10px 50%,var(--surface) 6px,transparent 7px),var(--muted)}
+.tracing-toggle[aria-checked="true"]::before{background:radial-gradient(circle at 26px 50%,var(--surface) 6px,transparent 7px),var(--ok)}
+.tracing-toggle:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .app{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px}
 .app.closed{background:var(--surface-2)}
 .app h3{display:flex;gap:8px;align-items:center;flex-wrap:wrap}

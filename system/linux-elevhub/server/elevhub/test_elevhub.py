@@ -98,6 +98,32 @@ class Regler(unittest.TestCase):
 
 
 class TilstandTest(unittest.TestCase):
+    def test_tegn_efter_overlever_katalog_genstart_og_vaerkstedslukning(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = {'id': '3d-indskoling', 'navn': 'Indskoling', 'category': 'byg',
+                   'description': 'Tegn', 'start': 'http://127.0.0.1:8893/'}
+            state = Tilstand(folder, APPS)
+            with self.assertRaises(KeyError):
+                state.saet_tegn_efter(False)
+            state.include_app_descriptors([app])
+            self.assertTrue(state.oversigt()['apps'][-1]['tegn_efter'])
+            self.assertNotIn('tegn_efter', state.oversigt()['apps'][0])
+            version = state.version
+            with patch('tilstand.skriv_json', side_effect=OSError()), self.assertRaises(OSError):
+                state.saet_tegn_efter(False)
+            self.assertTrue(state.tegn_efter)
+            self.assertEqual(state.saet_tegn_efter(False), version + 1)
+            self.assertEqual(state.saet_tegn_efter(False), version + 1)
+            self.assertTrue(state.aaben(app['id']))
+            state.saet({app['id']: False})
+            state = Tilstand(folder, APPS)
+            state.include_app_descriptors([app])
+            self.assertFalse(state.apps_til_elever()['apps'][-1]['tegn_efter'])
+            deadline = state.lukket_indtil[app['id']]
+            state.saet_tegn_efter(True)
+            self.assertEqual(state.lukket_indtil[app['id']], deadline)
+            self.assertFalse(state.aaben(app['id']))
+
     def setUp(self):
         self.mappe = tempfile.TemporaryDirectory()
         self.nu = [1000.0]
@@ -307,6 +333,32 @@ class Integration(unittest.TestCase):
                 self.assertEqual(self.kald('3dprint', 'GET', path)[0], 423)
         finally:
             self.tilstand.saet({'3dprint': True})
+
+    def test_tegn_efter_kraever_laerer_og_korrekt_oprindelse(self):
+        with tempfile.TemporaryDirectory() as folder:
+            teacher = self.servere['laerer']
+            state = Tilstand(folder, [{'id': '3d-indskoling', 'navn': 'Indskoling', 'standard_aaben': True}])
+            login = Laererkode(folder)
+            code = secrets.token_urlsafe(16)
+            login.vaelg(code)
+            token = login.log_ind(code, '127.0.0.1')
+            headers = {'Content-Type': 'application/json', 'Cookie': 'elevhub_laerer=' + token,
+                       'Origin': f'http://127.0.0.1:{teacher.server_address[1]}'}
+            def post(value, h):
+                return self.kald('laerer', 'POST', '/api/laerer/tegn-efter',
+                                 json.dumps({'tilladt': value}).encode(), h)[0]
+            with patch.object(teacher, 'kode', login), patch.object(teacher, 'tilstand', state):
+                self.assertEqual(post(False, {**headers, 'Cookie': ''}), 401)
+                self.assertEqual(post(False, {**headers, 'Origin': 'http://example.invalid'}), 403)
+                self.assertEqual(post(False, {**headers, 'Origin': ''}), 403)
+                for invalid in [None, 'false', 0, 1, []]:
+                    self.assertEqual(post(invalid, headers), 400)
+                self.assertTrue(state.tegn_efter)
+                self.assertEqual(post(False, headers), 200)
+                self.assertFalse(state.tegn_efter)
+                self.assertTrue(state.aaben('3d-indskoling'))
+                self.assertEqual(post(True, headers), 200)
+                self.assertTrue(state.tegn_efter)
 
     def test_model3d_actual_print_server_through_verified_tls_gateway(self):
         import ssl

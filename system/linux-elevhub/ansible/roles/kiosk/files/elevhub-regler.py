@@ -297,6 +297,21 @@ def meld_anvendt(version, internet_aaben):
     skriv_atomisk(ANVENDT, json.dumps({'version': version, 'internet': internet_aaben, 'tid': int(time.time())}).encode())
 
 
+def gem_vaerkstedsvalg(apps):
+    """Del kun undervisningsvalg med appværten. Bevar dem ved korte netudfald."""
+    valg = {a['id']: {'tegn_efter': a['tegn_efter']} for a in apps
+            if isinstance(a.get('id'), str) and type(a.get('tegn_efter')) is bool}
+    sti = ANVENDT.with_name('vaerkstedsvalg.json')
+    data = json.dumps(valg, sort_keys=True).encode()
+    if sti.exists():
+        if sti.read_bytes() == data:
+            return
+    elif not valg:
+        return
+    sti.parent.mkdir(parents=True, exist_ok=True)
+    skriv_atomisk(sti, data)
+
+
 def hent_valg():
     global AKTUELLE_APPS
     try:
@@ -446,7 +461,9 @@ def main(kun_sikker_start=False):
         try:
             version, aaben = hent_valg()
             gyldig = True
-            ny_signatur = json.dumps(AKTUELLE_APPS, sort_keys=True, ensure_ascii=False)
+            # Et undervisningsvalg må ikke genstarte webproxyen.
+            netvalg = [{k: v for k, v in app.items() if k != 'tegn_efter'} for app in AKTUELLE_APPS]
+            ny_signatur = json.dumps(netvalg, sort_keys=True, ensure_ascii=False)
         except Exception as fejl:
             utilgaengelig = server_utilgaengelig(fejl)
             if utilgaengelig and online_senest and not kun_sikker_start:
@@ -485,6 +502,16 @@ def main(kun_sikker_start=False):
             time.sleep(3)
             continue
         if gyldig:
+            try:
+                gem_vaerkstedsvalg(AKTUELLE_APPS)
+            except OSError:
+                # Kvittér ikke for en politik, vi ikke kunne aflevere lokalt.
+                log.error('Kunne ikke gemme værkstedsvalg. Prøver igen.')
+                ANVENDT.unlink(missing_ok=True)
+                if kun_sikker_start:
+                    raise
+                time.sleep(3)
+                continue
             try:
                 meld_status(version)
             except Exception as fejl:

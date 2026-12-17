@@ -74,10 +74,28 @@ def runtime_endpoints(apps):
     return endpoints
 
 
+LESSON_FILE = Path('/run/elevhub/vaerkstedsvalg.json')
+
+
+def lesson_options(app_id):
+    """Read only this workshop's public switches, never the device policy."""
+    try:
+        data = json.loads(LESSON_FILE.read_bytes())
+    except (OSError, ValueError):
+        return {}
+    settings = data.get(app_id) if isinstance(data, dict) else None
+    if isinstance(settings, dict) and type(settings.get('tegn_efter')) is bool:
+        return {'tegn_efter': settings['tegn_efter']}
+    return {}
+
+
 def asset(app,path,shared_root=None):
     """Bounded package tree; never follow a link or expose app.json/parent dirs."""
+    if path == '/_elevhub/valg.json':
+        return json.dumps(lesson_options(app['id'])).encode(), 'application/json; charset=utf-8'
     if path=='/_elevhub/app.js':
         public={key:app.get(key) for key in ('id','navn','version','sdk','project','capabilities')}
+        public['lesson'] = lesson_options(app['id'])
         return ('window.ElevhubApp='+json.dumps(public,ensure_ascii=True).replace('<','\\u003c')+';').encode(),'text/javascript; charset=utf-8'
     if path=='/project-import-config.js':
         return b'window.ElevhubProjectOrigins=["http://127.0.0.1:8791","http://localhost:8791"];','text/javascript; charset=utf-8'

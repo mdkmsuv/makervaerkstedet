@@ -21,6 +21,7 @@ SSH_VAERTSNOEGLE = re.compile(r'ssh-ed25519 [A-Za-z0-9+/]{68}')
 ITERATIONER = 600_000
 SESSION_SEKUNDER = 8 * 3600
 VAERKSTED_LUKNING_SEKUNDER = 2 * 3600
+INDSKOLING = '3d-indskoling'
 IKKE_ANGIVET = object()
 # Keep failed-login bookkeeping bounded even when a hostile network presents
 # many source addresses.  A source is still limited to ten attempts/minute;
@@ -59,6 +60,7 @@ class Tilstand:
         if not isinstance(gemt, dict):
             gemt = {}
         gemte_aabne = gemt.get('aabne', {})
+        self.tegn_efter = gemt.get('tegn_efter', True) is True
         aabne_fejl = tilstand_fejl or not isinstance(gemte_aabne, dict)
         if not isinstance(gemte_aabne, dict):
             gemte_aabne = {}
@@ -122,8 +124,7 @@ class Tilstand:
         opstart_aendrede |= frister != gemte_frister
         if opstart_aendrede:
             version += 1
-            skriv_json(self.mappe / 'tilstand.json',
-                       {'aabne': aabne, 'version': version, 'lukket_indtil': frister})
+            self._skriv_valg(aabne, frister, version, self.tegn_efter)
         self.aabne = aabne
         self.lukket_indtil = frister
         self.version = version
@@ -160,11 +161,30 @@ class Tilstand:
                     'kategori':app['category'],'type':'lokal','lokal_service':True,'klar':True,
                     'port':urlsplit(app['start']).port,'start_url':app['start']})
 
-    def _gem_valg(self, aabne, frister):
+    def saet_tegn_efter(self, tilladt):
+        """Tegnehjælp er uafhængig af værkstedets åbning og tidsfrist."""
+        with self.laas:
+            if not any(a['id'] == INDSKOLING for a in self.apps):
+                raise KeyError(INDSKOLING)
+            if type(tilladt) is not bool:
+                raise ValueError('Vælg, om eleverne må tegne efter.')
+            if tilladt != self.tegn_efter:
+                self._gem_valg(self.aabne, self.lukket_indtil, tegn_efter=tilladt)
+            return self.version
+
+    def _skriv_valg(self, aabne, frister, version, tegn_efter):
+        data = {'aabne': aabne, 'version': version, 'lukket_indtil': frister}
+        if not tegn_efter:
+            data['tegn_efter'] = False
+        skriv_json(self.mappe / 'tilstand.json', data)
+
+    def _gem_valg(self, aabne, frister, *, tegn_efter=None):
         """Kald under låsen. Aktiv politik ændres først efter vellykket disk-write."""
         version = self.version + 1
-        skriv_json(self.mappe / 'tilstand.json',
-                   {'aabne': aabne, 'version': version, 'lukket_indtil': frister})
+        if tegn_efter is None:
+            tegn_efter = self.tegn_efter
+        self._skriv_valg(aabne, frister, version, tegn_efter)
+        self.tegn_efter = tegn_efter
         self.aabne, self.lukket_indtil, self.version = aabne, frister, version
         for c in self.computere.values():
             if aabne.get(c.get('gaa_hjem_venter'), False):
@@ -256,6 +276,7 @@ class Tilstand:
                        if a.get('type') == 'lokal' and a.get('lokal_service') is True and lokal_set
                       else a.get('klar', True)),
              'aaben': self.aabne[a['id']],
+             **({'tegn_efter': self.tegn_efter} if a['id'] == INDSKOLING else {}),
              'lukket_indtil': self.lukket_indtil.get(a['id'])} for a in self.apps]}
 
     # --- elevcomputere ----------------------------------------------------

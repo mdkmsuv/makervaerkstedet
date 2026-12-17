@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>3D-værksted · Indskoling</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+ <div class="brand">
+  <svg class="brand-mark" width="51" height="52" viewBox="0 0 56 56" aria-hidden="true"><g stroke="#312851" stroke-width="2.6" stroke-linejoin="round"><path fill="#fcb93c" d="M5 15 28 3 51 15 28 28Z"/><path fill="#9573f9" d="M5 15 28 27 28 53 5 41Z"/><path fill="#5edbc5" d="M51 15 28 27 28 53 51 41Z"/><path stroke-linecap="round" fill="none" d="m11 27 0 2m10 3v2m-9-1q4 8 8 4M42 25v12m-5-3 10-5"/></g></svg>
+  <div><h1>3D-værksted</h1><div class="sub">Indskoling<span data-school-name>Makerværkstedet</span></div></div>
+ </div>
+ <div class="nav">
+ <button id="new" data-i="new" class="light">Nyt projekt</button>
+ <button id="open" data-i="folder" class="light">Mine projekter</button>
+ <button id="help" data-i="play" class="light">Vis mig</button>
+ <button disabled id="finish" data-i="check" class="primary">Færdig</button>
+ </div>
+</header>
+<div id="project" hidden><span id="status" role="status"></span><button id="save">Gem projekt</button><button id="copy">Gem kopi</button></div><main>
+<section class="panel edit" aria-label="Tegneplads">
+ <div class="panelHead"><div id="drawMode" role="group" aria-label="Hvordan vil du tegne?">
+  <button id="free" data-i="pencil">Tegn selv</button>
+  <button id="guide" data-i="trace" hidden>Tegn efter</button>
+ </div>
+  <div class="actions"><button id="undo" data-i="undo" aria-label="Fortryd" title="Fortryd (Ctrl+Z)"><span>Fortryd</span></button><button id="redo" data-i="redo" aria-label="Gentag" title="Gentag (Ctrl+Y)"></button></div>
+ </div>
+ <div class="editstage">
+   <div id="tools" aria-label="Værktøjer" role="group"></div>
+   <div id="sheet"><svg id="drawing" viewBox="0 0 120 100" preserveAspectRatio="xMidYMid meet" tabindex="0" role="application" aria-label="Tegneark. Flyt med piletaster, sæt med Enter. Hold Skift for større trin."></svg>
+    <div id="empty" hidden><span data-i="scribble"></span>Tegn her</div>
+    <div id="brush" hidden></div></div>
+   <div id="pop" hidden></div>
+ </div>
+ <div class="panelFoot palette">
+  <span>Streg</span>
+  <div id="brushes" role="group" aria-label="Stregens tykkelse"></div>
+  <div id="layers" role="group" aria-label="Vælg lag">
+   <button id="baseLayer" aria-label="Lag 1, Bund"><span class="mini"></span><span>1 · Bund</span></button>
+   <button id="topLayer" aria-label="Lag 2, Pynt"><span class="mini"></span><span>2 · Pynt</span></button>
+  </div>
+ </div>
+</section>
+<section class="panel preview" aria-label="Din figur">
+ <div class="panelHead"><h2><span id="figureTitle">Min figur</span></h2>
+ <div id="switch" role="group" aria-label="Vis din figur som"><button id="three" data-i="cube" aria-pressed="true">3D</button><button id="split" data-i="layers" aria-pressed="false">Se lag</button><button id="wood" data-i="log" aria-pressed="false">Træ</button></div>
+ </div>
+ <div id="stage">
+  <div id="world" tabindex="0" role="img" aria-label="Drej figuren ved at trække eller bruge piletaster"></div>
+  <div id="layerNames" hidden><button id="nameTop">2 · Pynt</button><button id="nameBase">1 · Bund</button></div>
+  <div id="cam"><button id="home" data-i="home" title="Vis hele figuren" aria-label="Vis hele figuren"></button><div><button id="plus" data-i="plus" aria-label="Zoom ind" title="Zoom ind"></button><button id="minus" data-i="minus" aria-label="Zoom ud" title="Zoom ud"></button></div></div>
+  <div id="empty3" hidden><span data-i="cube"></span>Her kommer din figur</div>
+  <div id="steps" role="group" aria-label="Tegneguide" hidden>
+  <button data-i="pencil">Tegn kanten</button> → <button data-i="fill">Fyld</button> → <button data-i="relief">Pynt</button>
+  </div>
+  <div id="ornamentHelp" hidden>
+   <button id="showPynt" data-i="play">Se hvordan</button>
+   <button id="hintPynt" data-i="eye">Skjul hjælp</button>
+  </div>
+  <span id="rotate" data-i="rotate">Drej mig</span>
+ </div>
+ <div class="panelFoot modelslider">
+  <button id="lower" data-i="short">Lav</button>
+  <input id="height" type="range" min="2" max="25" value="12" step="1" aria-label="Højde i millimeter">
+  <button id="higher" data-i="tall">Høj</button>
+ </div>
+ <div class="panelFoot separation" hidden>
+  <button id="together" data-i="cube">Saml</button>
+  <input id="spread" type="range" min="0" max="100" step="1" value="100" aria-label="Afstand mellem lag">
+  <button id="apart" data-i="layers">Skil ad</button>
+ </div>
+ <div class="panelFoot woodinfo" hidden><span data-i="log"></span><span>Din figur i træ</span></div>
+</section>
+</main>
+<footer hidden><h2 data-i="bulb">Idéer</h2><div id="ideas"></div></footer>
+<dialog id="dialog" aria-labelledby="modalTitle"></dialog>
+<dialog id="print-dialog" aria-labelledby="print-title">
+ <div class="row"><h2 id="print-title" tabindex="-1">Send til print</h2><button id="print-close" data-i="close" aria-label="Luk"></button></div>
+ <div id="print-figure" role="img" aria-label="Din figur i 3D. Drej med fingeren eller piletasterne." tabindex="0"></div>
+ <p id="print-size"></p>
+ <p id="print-warning" role="alert" hidden></p>
+ <fieldset id="print-colours">
+  <legend>Vælg én farve</legend>
+  <div id="print-colour-options"></div>
+ </fieldset>
+ <p id="print-message" role="status"></p>
+ <div class="row print-actions">
+  <button id="print-no" class="light">Tegn videre</button>
+  <button id="print-yes" class="primary" data-i="printer"><span>Ja, send til print</span></button>
+ </div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<input type="file" id="file" accept=".mkv,application/json" hidden>
+<script>/*APP*/</script>
+</body></html>

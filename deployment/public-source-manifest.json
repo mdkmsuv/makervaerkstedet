@@ -21,6 +21,7 @@
     "sdk"
   ],
   "explicitFiles": [
+    "apps/3d-indskoling/README.md",
     "apps/3dprint/README.md",
     "apps/folie/README.md",
     "apps/laser/README.md",

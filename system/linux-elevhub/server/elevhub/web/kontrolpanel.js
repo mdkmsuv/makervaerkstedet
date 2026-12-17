@@ -26,14 +26,34 @@
     if (on) { view(); window.UpdateAdmin.start(); window.AppAdmin.start(); window.SchoolProfile.start(); void poll(generation); }
   }
   window.ServerUpdate?.onAuthFailure(()=>{signedIn(false);$('status').textContent='Log ind igen for at se serveropdateringens resultat.';$('password').focus();});
+  function tracingSetting(app) {
+    const row=el('div','','tracing-setting');
+    const label=el('div','');
+    label.append(el('strong','Tegn efter'),el('p',app.tegn_efter
+      ? 'Eleverne kan vælge en skabelon eller tegne selv.'
+      : 'Eleverne tegner selv. Skabeloner og idéer er skjult.','small muted'));
+    label.append(el('p','Gælder alle elever, indtil du ændrer valget.','small muted'));
+    const toggle=el('button',app.tegn_efter ? 'Til' : 'Fra','btn tracing-toggle');
+    toggle.id='tegn-efter'; toggle.type='button'; toggle.disabled=acting;
+    toggle.setAttribute('role','switch');
+    toggle.setAttribute('aria-label','Tegn efter');
+    toggle.setAttribute('aria-checked',String(app.tegn_efter));
+    toggle.addEventListener('click',()=>changeApp(app,true));
+    row.append(label,toggle);
+    return row;
+  }
   function render(d) {
     if (!Array.isArray(d.computere)) throw Error('Ugyldigt svar fra serveren.');
+    const refocus=document.activeElement?.id==='tegn-efter';
     const appList=$('apps-list'); appList.replaceChildren();
     if (Array.isArray(d.apps)) for (const app of d.apps) {
       const card=el('article','', 'panel'); card.append(el('h3',app.navn || app.id),el('p',app.aaben ? 'Åben for eleverne' : 'Lukket','small muted'));
       const b=el('button',app.aaben ? 'Luk' : 'Åbn','btn'); b.type='button'; b.disabled=acting;
-      b.addEventListener('click',()=>changeApp(app)); card.append(b); appList.append(card);
+      b.addEventListener('click',()=>changeApp(app)); card.append(b);
+      if (typeof app.tegn_efter==='boolean') card.append(tracingSetting(app));
+      appList.append(card);
     } else appList.append(el('p','Status for værksteder er ikke tilgængelig.'));
+    if(refocus) $('tegn-efter')?.focus({preventScroll:true});
     const paused=typeof d.pause?.paused === 'boolean' ? d.pause.paused : null;
     $('pause-state').textContent=paused===null?'Skærmpausens status er ukendt.':paused?'Skærmpause er aktiv.':'Ingen skærmpause er aktiv.';
     $('pause-start').disabled=acting || paused!==false; $('pause-end').disabled=acting || paused!==true;
@@ -55,11 +75,26 @@
     if (!computers.length) { room.append(el('p','Ingen elevcomputere har meldt sig endnu.','small muted')); list.append(el('p','Ingen elevcomputere har meldt sig endnu.','small muted')); }
     $('updated-time').textContent = `Opdateret ${new Date().toLocaleTimeString('da-DK')}`;
   }
-  async function changeApp(app) {
+  async function changeApp(app, tracing=false) {
     if (acting) return;
-    if (app.aaben && app.i_brug && !confirm(`${app.i_brug} computer(e) bruger værkstedet. Eleverne sendes til startsiden og kan miste arbejde, som ikke er gemt. Luk alligevel?`)) return;
+    if (!tracing && app.aaben && app.i_brug && !confirm(`${app.i_brug} computer(e) bruger værkstedet. Eleverne sendes til startsiden og kan miste arbejde, som ikke er gemt. Luk alligevel?`)) return;
+    const g=generation;
     acting=true; document.querySelectorAll('#apps-list button, #pause-start, #pause-end').forEach(b=>b.disabled=true);
-    try { await request('/api/laerer/app',{id:app.id,aaben:!app.aaben}); $('error').textContent=''; } catch(e) { $('error').textContent='Handlingen kunne ikke udføres: '+e.message; } finally { acting=false; await refresh(); }
+    try {
+      if (tracing) await request('/api/laerer/tegn-efter',{tilladt:!app.tegn_efter});
+      else await request('/api/laerer/app',{id:app.id,aaben:!app.aaben});
+      if (g===generation) $('error').textContent='';
+    } catch(e) {
+      if (g===generation) $('error').textContent=tracing
+        ? 'Kunne ikke bekræfte ændringen af Tegn efter. Tjek status og prøv igen.'
+        : 'Handlingen kunne ikke udføres: '+e.message;
+    } finally {
+      acting=false;
+      if (g===generation) {
+        await refresh();
+        if (tracing && document.activeElement===document.body) $('tegn-efter')?.focus({preventScroll:true});
+      }
+    }
   }
   async function changePause(paused) {
     if (acting) return; acting=true; $('pause-start').disabled=true; $('pause-end').disabled=true;
@@ -88,9 +123,15 @@
     catch { if(active && g===generation) renderPrinters(null); }
   }
   async function refresh() {
-    if (!active || loading) return; loading=true; const g=generation; $('refresh').disabled=true;
-    try { const [d] = await Promise.all([request('/api/laerer/oversigt'), refreshPrinters(g)]); if(active && g===generation) { render(d); $('status').textContent=''; } }
-    catch(e) { if(g===generation) { if(e.status===401) { signedIn(false); $('status').textContent='Log ind igen for at fortsætte.'; } else $('status').textContent='Status kunne ikke hentes. De viste oplysninger kan være forældede.'; } }
+    if (!active || acting) return;
+    if (loading) { await loading; if (!active || acting || loading) return; }
+    const g=generation; $('refresh').disabled=true;
+    loading=Promise.all([request('/api/laerer/oversigt'), refreshPrinters(g)]).then(([d])=>{
+      if(active && !acting && g===generation) { render(d); $('status').textContent=''; }
+    }).catch(e=>{
+      if(g===generation) { if(e.status===401) { signedIn(false); $('status').textContent='Log ind igen for at fortsætte.'; } else $('status').textContent='Status kunne ikke hentes. De viste oplysninger kan være forældede.'; }
+    });
+    try { await loading; }
     finally { loading=false; $('refresh').disabled=false; }
   }
   async function poll(g) { await refresh(); if(active && g===generation) timer=setTimeout(()=>poll(g),17000); }

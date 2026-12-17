@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import urllib.request
 import uuid
 import subprocess
@@ -80,6 +81,23 @@ class DynamicAppTests(unittest.TestCase):
         self.assertIsNotNone(value)
         self.assertIn(b'/_elevhub/app.js',value[0])
         self.assertNotIn(b'projekt-bridge',value[0])
+
+    def test_lesson_is_read_only_scoped_and_loaded_before_the_editor(self):
+        path=self.root/'vaerkstedsvalg.json'
+        with patch.object(host, 'LESSON_FILE', path):
+            app={'id':'indskoling'}
+            def read():
+                return json.loads(host.asset(app,'/_elevhub/valg.json')[0])
+            self.assertEqual(read(),{})
+            path.write_text(json.dumps({'indskoling':{'tegn_efter':False,'private':'test'},
+                                        'another':{'tegn_efter':True}}))
+            self.assertEqual(read(),{'tegn_efter':False})
+            data=host.asset(app,'/_elevhub/app.js')[0].decode()
+            self.assertEqual(json.loads(data.split('=',1)[1][:-1])['lesson'], read())
+            path.write_text(json.dumps({'indskoling':{'tegn_efter':True}}))
+            self.assertEqual(read(),{'tegn_efter':True})
+            path.write_text('broken')
+            self.assertEqual(read(),{})
 
     def test_generic_app_can_read_same_public_school_profile(self):
         from lokal import make_server
