@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
 from app.laser_local import ForwardingInbox, OFFLINE, create_local_servers
-from app.laser_server import create_server
+from app.laser_server import BOX_MAX_SECONDS, create_server
 
 SVG = ('<svg xmlns="http://www.w3.org/2000/svg" data-laservaerksted="1" width="100mm" height="60mm" '
        'viewBox="0 0 100 60"><title>Navneskilt</title><g data-operation="cut">'
@@ -80,18 +80,21 @@ class LaserLocalTests(unittest.TestCase):
                 finally:conn.close()
 
     def request(self, server, method, route, data=None, host=None):
-        conn = http.client.HTTPConnection('127.0.0.1', server.port, timeout=5)
+        # Give the server time to return its own 504 after the worker deadline.
+        timeout = BOX_MAX_SECONDS + 5 if route == '/api/laser/boxes' else 5
+        conn = http.client.HTTPConnection('127.0.0.1', server.port, timeout=timeout)
         headers = {}
         if data is not None:
             headers['Content-Type'] = 'application/json'
         if host is not None:
             headers['Host'] = host
         body = json.dumps(data) if data is not None else None
-        conn.request(method, route, body, headers)
-        response = conn.getresponse()
-        result = response.status, dict(response.getheaders()), response.read()
-        conn.close()
-        return result
+        try:
+            conn.request(method, route, body, headers)
+            response = conn.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            conn.close()
 
     # 1. Submit via lokal laserport ender i det centrale inbox.
     def test_submit_lands_in_central_inbox_and_dedupes(self):
@@ -240,6 +243,13 @@ class LaserLocalTests(unittest.TestCase):
         self.assertEqual(status, 200)
         result = json.loads(body)
         self.assertIn('svg', result)
+
+    def test_boxes_reports_worker_deadline_as_gateway_timeout(self):
+        data = {'level': 3, 'kind': 'abox', 'x': 50, 'y': 40, 'h': 30}
+        with patch('app.laser_server.generate_box_svg_timed', side_effect=TimeoutError('Tidsgrænse')):
+            status, _, body = self.request(self.laser, 'POST', '/api/laser/boxes', data)
+        self.assertEqual(status, 504)
+        self.assertEqual(json.loads(body), {'error': 'Tidsgrænse'})
 
     def test_boxes_requires_level_3(self):
         data = {'level': 1, 'kind': 'abox', 'x': 50, 'y': 40, 'h': 30}

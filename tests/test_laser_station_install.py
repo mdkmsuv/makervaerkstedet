@@ -608,10 +608,10 @@ installer.install(Path(sys.argv[2]), Path(sys.argv[3]), action='Install',
                 connection.write_text(json.dumps({**self.connection_value, 'station_id': 'laser-' + name}), encoding='utf-8')
                 copying = self.root / ('copying-' + name)
                 ready = self.root / ('ready-' + name)
-                child = subprocess.Popen([sys.executable, '-I', '-B', '-c', code, str(ROOT / "system"), str(self.package),
+                child = subprocess.Popen([sys.executable, '-I', '-B', '-X', 'utf8', '-c', code, str(ROOT / "system"), str(self.package),
                                           str(self.install_root), str(connection), str(self.plates), str(copying),
                                           str(ready), str(release_barrier), str(self.port)],
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8')
                 children.append((name, child, copying, ready))
             deadline = time.monotonic() + 10
             while not all(ready.exists() for _, _, _, ready in children) and time.monotonic() < deadline:
@@ -626,6 +626,7 @@ installer.install(Path(sys.argv[2]), Path(sys.argv[3]), action='Install',
             winner_name, winner = winners[0]
             loser = next(child for name, child, _, _ in children if name != winner_name)
             _, loser_error = loser.communicate(timeout=5)
+            self.assertIsInstance(loser_error, str)
             self.assertNotEqual(loser.returncode, 0, loser_error)
             pending = station.read_json(self.install_root / 'installation-pending.json')
             self.assertEqual(pending['connection']['station_id'], 'laser-' + winner_name)
