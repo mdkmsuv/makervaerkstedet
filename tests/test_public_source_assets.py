@@ -28,7 +28,8 @@ class PublicSourceAssetTests(unittest.TestCase):
             'folie-v2.webp', 'laser-v2.webp', '3d-v2.webp', 'scratch-v2.png',
             'microbit-v2.png', 'internet-v2.png')}
         required.update('apps/3dprint/web/assets/model3d/' + name for name in (
-            'print-move-in.png', 'print-move-in-still.png', 'print-shrink.png', 'print-shrink-still.png'))
+            'form-thumbnails.png', 'print-move-in.png', 'print-move-in-still.png',
+            'print-shrink.png', 'print-shrink-still.png'))
         required.update(f'{GUIDE_ASSETS}{guide}/{step}-still.png'
                         for guide, size in GUIDE_STEPS.items() for step in range(1, size + 1))
         required.update(f'{GUIDE_ASSETS}print/{step}-still.png' for step in (1, 2))
@@ -52,6 +53,27 @@ class PublicSourceAssetTests(unittest.TestCase):
         self.assertTrue(set(self.by_path).issubset(collected))
         for path, expected in self.by_path.items():
             self.assertEqual(collected[path].sha256, expected["sha256"], path)
+
+    def test_workshop_fonts_and_third_party_notices_follow_the_apps(self):
+        explicit = set(self.policy['explicitFiles'])
+        pins = public_source._public_font_map(self.policy)
+        for app_id in ('folie', 'laser'):
+            folder = self.root / 'apps' / app_id / 'web/assets/workshop-fonts'
+            fonts = sorted(folder.glob('*.ttf'))
+            self.assertEqual(len(fonts), 11)
+            for font in fonts:
+                name = font.relative_to(self.root).as_posix()
+                self.assertEqual(pins[name], hashlib.sha256(font.read_bytes()).hexdigest())
+            notices = sorted(folder.glob('*.txt'))
+            self.assertEqual(len(notices), len(fonts))
+            for notice in notices:
+                self.assertIn(notice.relative_to(self.root).as_posix(), explicit)
+        for name in ('apps/laser/web/laservaerksted/CLIPPER-LICENSE.txt',
+                     'apps/3dprint/web/assets/licenses/model3d/fflate-LICENSE.txt',
+                     'apps/tegnprint/web/assets/licenses/clipper-LICENSE.txt',
+                     'apps/tegnprint/web/assets/licenses/three-LICENSE.txt'):
+            self.assertIn(name, explicit)
+            self.assertTrue((self.root / name).is_file())
 
     def test_only_the_exact_3d_guide_videos_are_approved(self):
         expected = {f'{GUIDE_ASSETS}{guide}/{step}.webm'

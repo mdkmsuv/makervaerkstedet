@@ -40,6 +40,69 @@ function startServer() {
 
 const snapshot = page => page.evaluate(async () => JSON.parse(await (await window.ElevhubProjectAdapter.export()).text()));
 
+async function holdFont(page, key) {
+  const url = await page.evaluate(key => window.WorkshopTextFonts.details(key).url, key);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route(new URL(url, page.url()).href, async route => {
+    if (route.request().resourceType() !== 'fetch') return route.fallback();
+    if (await gate) return route.fallback();
+    return route.fulfill({status: 503, body: ''});
+  });
+  await page.locator('#textFont').selectOption(key);
+  assert.match(await page.locator('#textFontStatus').textContent(), /Indlæser/);
+  return release;
+}
+
+async function testFontSave(page) {
+  const fontOf = file => file.project.objects.find(object => object.id === 'part-3').font;
+  const saveButton = page.locator('#saveProjectButton');
+  const isSave = request => request.url().includes('/_elevhub/projekter/api/save?') && request.method() === 'POST';
+  const release = await holdFont(page, 'bebas-neue');
+  const exporting = snapshot(page);
+  const saving = page.waitForResponse(response => isSave(response.request()));
+  await saveButton.click();
+  release(true);
+  const reply = await saving;
+  assert.equal(reply.status(), 200);
+  assert.equal(fontOf(JSON.parse(reply.request().postDataBuffer())), 'bebas-neue', 'Immediate save must include the selected font');
+  assert.equal(fontOf(await exporting), 'bebas-neue', 'Direct export must wait for the font too');
+
+  await page.waitForFunction(() => document.querySelector('#statusMessage').textContent.startsWith('Gemt på denne computer'));
+  const fail = await holdFont(page, 'bungee');
+  const requests = [];
+  const record = request => { if (isSave(request)) requests.push(request); };
+  page.on('request', record);
+  await page.keyboard.press('Control+s');
+  const waiting = await page.locator('#statusMessage').textContent();
+  fail(false);
+  assert.match(waiting, /^Gemmer projektet, når skrifttypen er klar/, 'Ctrl+S must replace the previous save confirmation while the font loads');
+  await page.waitForFunction(() => document.querySelector('#statusMessage').textContent.includes('Bungee kunne ikke indlæses'));
+  page.off('request', record);
+  assert.equal(requests.length, 0, 'Failed font selection must not save the previous version');
+  assert.equal(fontOf(await snapshot(page)), 'bebas-neue');
+
+  const superseded = await holdFont(page, 'dm-mono');
+  const latest = snapshot(page);
+  await page.locator('#textFont').selectOption('archivo-black');
+  await page.waitForFunction(() => !document.querySelector('#textFontStatus').textContent);
+  superseded(false);
+  assert.equal(fontOf(await latest), 'archivo-black', 'An export follows the latest selection');
+
+  const original = await snapshot(page);
+  const abandoned = await holdFont(page, 'patrick-hand');
+  const stale = page.evaluate(async file => {
+    const adapter = window.ElevhubProjectAdapter;
+    const result = adapter.export().then(() => '', error => error.message);
+    await adapter.import(new Blob([JSON.stringify(file)]));
+    return result;
+  }, original);
+  await page.waitForFunction(() => !document.querySelector('#textFontStatus').textContent);
+  abandoned(true);
+  assert.match(await stale, /Tegningen er skiftet/, 'A pending export cannot switch to another drawing with the same object IDs');
+  assert.deepEqual(await snapshot(page), original);
+}
+
 async function main() {
   const url = await startServer();
   browser = await chromium.launch({headless: true, channel: process.platform === 'win32' ? 'chrome' : undefined});
@@ -53,7 +116,7 @@ async function main() {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/laser/submit') {
       submission = route.request().postDataJSON();
-      return route.fulfill({status: 202, json: {queued: true}});
+      return route.fulfill({status: 202, json: {queued: true, requestId: submission.requestId}});
     }
     if (!['127.0.0.1', 'localhost'].includes(url.hostname)) {
       outside.push(url.href);
@@ -166,6 +229,7 @@ async function main() {
   await page.locator('#submitTestButton').click();
   await page.waitForFunction(() => !document.querySelector('#reviewSuccess').hidden);
   assert.ok(submission, 'Intercept the real editor request without queue access');
+  assert.equal(await page.locator('#successHeading').innerText(), 'Afleveringen venter på forbindelse');
   const operations = await page.evaluate(svg => {
     const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
     const drawing = document.createElementNS(root.namespaceURI, 'svg');
@@ -188,6 +252,16 @@ async function main() {
   }
 
   await page.locator('#finishReviewButton').click();
+  await page.route('**/api/laser/submit', route => route.fulfill({
+    status: 200, json: {duplicate: true, id: 'a1b2c3d4'.repeat(4)}
+  }), {times: 1});
+  await page.locator('#reviewButton').click();
+  await page.locator('#submitTestButton').click();
+  await page.locator('#reviewSuccess').waitFor({state: 'visible'});
+  assert.equal(await page.locator('#reviewSuccessText').innerText(), 'Din tegning er modtaget. Der er ikke sendt en ekstra kopi.');
+  assert.match(await page.locator('#reviewReceipt').innerText(), /A1B2C3D4/);
+  await page.locator('#finishReviewButton').click();
+
   const legacy = {...starter, version: 1};
   await page.locator('#projectFileInput').setInputFiles({
     name: 'legacy-example.laser.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(legacy))
@@ -198,9 +272,34 @@ async function main() {
   assert.ok(!await removeExample.isVisible(), 'The same geometry in a project file is preserved');
   assert.ok(await dialog.locator('#boardOverlapNote').isVisible());
   await page.keyboard.press('Escape');
+
+  // Chromium's in-page font picker puts focus on the option itself.
+  await page.locator('button[data-object-id="part-3"]').click();
+  const font = page.locator('#textFont');
+  const original = await snapshot(page);
+  const initialFont = await font.inputValue();
+  await font.click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual(await snapshot(page), original, 'Picker navigation must not move the drawing');
+  for (const key of ['Delete', 'Backspace']) {
+    await page.keyboard.press(key);
+    assert.deepEqual(await snapshot(page), original, key + ' in the picker must leave the text intact');
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await font.inputValue(), initialFont);
+  await testFontSave(page);
+  await font.selectOption(initialFont);
+  await font.click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  assert.notEqual(await font.inputValue(), initialFont);
+  await page.locator('button[data-object-id="part-3"]').click();
+  await page.keyboard.press('Delete');
+  assert.equal(await page.locator('button[data-object-id="part-3"]').count(), 0);
   assert.deepEqual(outside, []);
   assert.deepEqual(errors, []);
-  console.log('PASS offline board preview, 200/300/370 mm, example safety, grouped insertion, undo/redo, drag and nudge, project reopening, legacy file and intercepted manufacturing layers');
+  console.log('PASS offline board preview, 200/300/370 mm, example safety, grouped insertion, undo/redo, drag and nudge, project reopening, legacy file, pending font saves and intercepted manufacturing layers');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

@@ -98,6 +98,7 @@ if (view) {
     renderUI();
     // Changes made while the model was being calculated run now, in order, against the new result.
     drain();
+    gamePieceEditor.flush();
   });
   worker.addEventListener('error', () => { failed = true; workerReady = false; rendered = sequence; status('3D-værkstedet kunne ikke starte. Genindlæs siden eller bed en voksen om hjælp.'); renderUI(); });
   // The last request made while the worker is busy waits and runs again when the result arrives,
@@ -533,12 +534,65 @@ if (view) {
   fitTextButton.type = 'button'; fitTextButton.id = 'fit-text'; fitTextButton.textContent = 'Tilpas tekst';
   fitTextButton.setAttribute('aria-describedby', fitTextMessage.id);
   fitTextPanel.append(fitTextMessage, fitTextButton); $('text-controls').append(fitTextPanel);
+  // A single, flat text can be printed as one sign without giving up
+  // editable letters. Use the actual glyph bounds, including the chosen font.
+  const textBase = document.createElement('button');
+  textBase.id = 'text-base'; textBase.type = 'button'; textBase.hidden = true;
+  textBase.textContent = 'Sæt plade under teksten';
+  $('text-controls').append(textBase);
+  function textBasePlan(node) {
+    if (model.data.roots.length !== 1 || node?.kind !== 'text' || node.hidden || node.locked ||
+        node.mode === 'hole' || !isVertical(objectMatrix(node))) return null;
+    const box = view.bounds([node.id]);
+    if (!box || box.isEmpty()) return null;
+    const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+    // Room at both ends for the existing key-ring hole tool. Never shrink a word.
+    const width = Math.ceil(size.x + 20), depth = Math.ceil(size.y + 8);
+    if (Math.max(width, depth) > PLATE_SIZE - 2 || size.z <= 0) return null;
+    const inside = (value, length) => {
+      const limit = (PLATE_SIZE - length) / 2 - 1;
+      return Math.max(-limit, Math.min(limit, value));
+    };
+    const x = inside(center.x, width), y = inside(center.y, depth);
+    const overlap = Math.min(.25, size.z / 4);
+    return {
+      shift: [x - center.x, y - center.y, 3 - overlap - box.min.z],
+      base: {position: [x, y], size: [width, depth, 3], color: view.colorOf(node.id) === COLORS[7] ? COLORS[4] : COLORS[7]},
+    };
+  }
+  function dropWouldBuryText(node, bounds) {
+    if (node?.kind !== 'text' || node.hidden || node.mode === 'hole' || workplane) return false;
+    const support = textSupport(node, bounds, visibleBounds(node.id));
+    if (!support || support.bounds.min.z > .01 || support.bounds.max.z < bounds.max.z - bounds.min.z) return false;
+    const footprint = plateFootprint(support.node, support.bounds);
+    return footprint && fitsInside(plainBounds(bounds), footprint, [0, 0, 0]);
+  }
+  function placeTextBase(id) {
+    if (busy()) { later(() => placeTextBase(id)); return; }
+    if (!id || contextLost || failed || model.data.roots[0] !== id) return;
+    const plan = textBasePlan(model.object(id));
+    if (!plan) { status('Gør teksten mindre, så der er plads til skiltet.'); return; }
+    setWorkplane(null);
+    frameFirst = true;
+    notice = 'Bogstaverne sidder nu på en plade. Du kan stadig ændre teksten.';
+    mutate(() => {
+      const mark = model.undoStack.length;
+      model.moveEach([[id, plan.shift]]);
+      const base = model.add('box', plan.base);
+      model.setRound(base, 2);
+      model.select(id);
+      model.undoStack.splice(mark + 1);
+    });
+    $('workspace').focus({preventScroll: true});
+  }
+  textBase.onclick = () => placeTextBase(model.selected[0]);
   let fitTextPart = null;
   function renderTextFit(node, ready, names) {
     if (!ready && !contextLost && !failed) {
       fitTextPanel.hidden = !fitTextPart || node?.id !== fitTextPart;
       return;
     }
+    textBase.hidden = !ready || !textBasePlan(node);
     const fit = ready && textOverhang(node, true);
     fitTextPart = fit ? node.id : null;
     fitTextPanel.hidden = !fit;
@@ -638,7 +692,7 @@ if (view) {
     const connector = single && isConnector(selected[0]);
     const canConfigure = Boolean(generatorNode && editable && !model.lockedTree(generatorNode.id));
     mechanicalEditors.render(generatorNode, canConfigure, ready);
-    gamePieceEditor.render(generatorNode, canConfigure && ready);
+    gamePieceEditor.render(generatorNode, canConfigure, ready);
     $('sketch-edit-open').hidden = generatorNode?.generator?.kind !== 'sketch';
     $('sketch-edit-open').disabled = !canConfigure || !ready;
     $('connector-size-note').hidden = !connector;
@@ -668,7 +722,8 @@ if (view) {
     const lockedSelection = selected.length > 0 && selected.every(node => node.locked);
     dropToPlane.disabled = !ready || !box || lockedSelection;
     dropToPlane.dataset.tipOff = lockedSelection ? 'Lås en figur op, før du flytter den.' : 'Vent, mens modellen beregnes.';
-    dropToPlane.hidden = !box || Math.abs(box.min.z - planeHeight) < .05;
+    dropToPlane.hidden = !box || Math.abs(box.min.z - planeHeight) < .05 ||
+      (single && dropWouldBuryText(selected[0], box));
     const canQueueUndo = busy() && previous?.mechanicalEdit;
     $('undo').disabled = !(historyReady || canQueueUndo) || !model.undoStack.length; $('redo').disabled = !historyReady || !model.redoStack.length;
     $('rotate-mode').disabled = !ready || !selected.length;
@@ -1426,7 +1481,7 @@ if (view) {
   // Pictograms first: the words come in a short tip when the pointer rests on a button, or when the keyboard reaches it.
   const tip = document.createElement('div'); tip.className = 'tip'; tip.id = 'tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.append(tip);
   let tipFor = null, tipTimer = 0;
-  const tipped = '[data-tip], [title]:not([title=""])';
+  const tipped = '[data-tip], [title]:not(iframe):not([title=""])';
   const tipText = element => { if (element.title) { element.dataset.tip = element.title; element.removeAttribute('title'); } return element.dataset.tip; };
   function showTip(element) {
     const text = tipText(element); if (!text || !element.isConnected || element.closest('[hidden]')) return;
@@ -1694,6 +1749,7 @@ if (view) {
     $('workspace').focus({preventScroll: true});
   };
   dropToPlane.onclick = () => {
+    if (dropToPlane.hidden || dropToPlane.disabled) return;
     const box = view.bounds();
     if (box) move(0, 0, (workplane?.height ?? 0) - box.min.z);
   };
@@ -1976,7 +2032,12 @@ if (view) {
     const unseen = model.data.roots.filter(id => model.object(id)?.hidden).length;
     if (unseen) issues.push({text: `${unseen === 1 ? 'En skjult figur' : unseen + ' skjulte figurer'} kommer ikke med i filen.`});
     if (result.edgeHoles?.length) issues.push({text: 'Et hul går ud over kanten af figuren. Det bliver et hak og ikke et hul.'});
-    if (result.parts > 1) issues.push({text: looseText()});
+    if (result.parts > 1) {
+      const id = model.data.roots[0];
+      issues.push(textBasePlan(model.object(id))
+        ? {text: looseText(), fix: textBase.textContent, action: () => placeTextBase(id)}
+        : {text: looseText()});
+    }
     if (Math.min(...size) < .8) issues.push({text: 'Modellen er tyndere end 0,8 mm. Den kan blive for svag eller forsvinde i printet.'});
     else {
       // A single thin part on a thicker model, such as a name only 0,4 mm thick on a plate, gets its own line and a fix.
@@ -2004,7 +2065,7 @@ if (view) {
     return issues;
   }
   function fileName(extension = 'stl') {
-    const text = model.data.objects.find(node => node.kind === 'text' && !node.hidden && node.mode !== 'hole')?.params.text || modelName;
+    const text = (managed && modelName) || model.data.objects.find(node => node.kind === 'text' && !node.hidden && node.mode !== 'hole')?.params.text || modelName;
     const clean = text.normalize('NFC').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-').slice(0, 40);
     return (clean || 'min-model') + '.' + extension;
   }
@@ -2114,6 +2175,21 @@ if (view) {
   // Send til print: the same request id is reused while the model is unchanged, so
   // pressing again after a lost answer never prints the model twice.
   let printModel, printRequest, colourLoader, printing = false;
+  // Only keep the small request metadata for this project. Undo can bring back
+  // a previously sent version, and a lost reply must never create a new job.
+  const submissions = new Map();
+  function requestsFor(signature) {
+    if (!submissions.has(signature)) {
+      if (submissions.size >= 32) submissions.delete(submissions.keys().next().value);
+      submissions.set(signature, new Map());
+    }
+    return submissions.get(signature);
+  }
+  function showReceipt(request) {
+    $('print-receipt').hidden = !request?.receipt;
+    $('print-number').textContent = request?.receipt || '';
+    $('print-receipt-colour').textContent = request?.receipt ? printColourNote(request) : '';
+  }
   const printDialog = $('print-dialog'), colourField = $('print-colours');
   const selectedColour = () => colourField.querySelector('input:checked');
   const newRequestId = () => crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(20)), v => v.toString(16).padStart(2, '0')).join('');
@@ -2124,6 +2200,8 @@ if (view) {
   }
   function printView({title, message, details = '', error = '', yes = '', no = 'Tilbage til modellen', busy = false, chooseColour = false}) {
     $('print-title').textContent = title; $('print-message').textContent = message;
+    printDialog.querySelector('.print-dialog-body').scrollTop = 0;
+    showReceipt(null);
     $('print-details').textContent = details; $('print-details').hidden = !details;
     $('print-error').textContent = error; $('print-error').hidden = !error;
     colourField.hidden = !chooseColour;
@@ -2132,7 +2210,10 @@ if (view) {
     $('print-no').textContent = no; $('print-no').disabled = busy;
   }
   function syncPrintButton() {
-    $('print-yes').disabled = printing || (!colourField.hidden && !selectedColour());
+    const choice = selectedColour();
+    const sent = !colourField.hidden && printModel?.requests.get(choice?.value);
+    $('print-yes').disabled = printing || (!colourField.hidden && (!choice || Boolean(sent?.receipt)));
+    if (!colourField.hidden) showReceipt(sent?.receipt ? sent : printModel?.lastReceipt);
   }
   function renderPrintColours(colours, selected) {
     const options = [{hex: 'any', name: 'Vælg for mig'}, ...colours];
@@ -2166,23 +2247,25 @@ if (view) {
       const focused = colourField.contains(document.activeElement);
       renderPrintColours(available, selectedColour()?.value ?? preferred);
       if (focused) (selectedColour() || colourField.querySelector('input')).focus();
-      hint.textContent = available.length ? 'Farven gælder hele modellen.' : 'Printerne melder ingen farver lige nu. Du kan vælge Vælg for mig.';
+      hint.textContent = available.length ? 'Hele modellen printes i én farve.' : 'Ingen farver lige nu. Brug »Vælg for mig«.';
     } catch {
-      if (controller === colourLoader && printDialog.open) hint.textContent = 'Farverne kunne ikke hentes. Du kan vælge Vælg for mig.';
+      if (controller === colourLoader && printDialog.open) hint.textContent = 'Farverne kunne ikke hentes. Brug »Vælg for mig«, eller prøv senere.';
     }
   }
   function showPrintConfirmation(preferred, error = '') {
-    printView({title: 'Send til printkøen', message: `Er din model “${printModel.name.replace(/\.stl$/, '')}” klar?`,
-      details: 'De synlige figurer sendes samlet. Modellen venter i kø, hvis printeren er optaget.',
-      yes: 'Send til printkøen', no: 'Byg videre', chooseColour: true, error});
+    const sent = Boolean(printModel.lastReceipt);
+    printView({title: sent ? 'Modellen er allerede sendt' : 'Send til printkøen',
+      message: sent ? 'En anden farve giver en ekstra kopi.' : printModel.label,
+      details: sent ? '' : 'Alle synlige dele sendes samlet.',
+      yes: sent ? 'Send en ekstra kopi' : 'Send til printkøen', no: 'Byg videre', chooseColour: true, error});
     $('print-size').querySelectorAll('dd').forEach((value, axis) => {
       value.textContent = mm(printModel.size[axis]) + ' mm';
     });
     void loadPrintColours(preferred);
   }
   function showUnconfirmedPrint() {
-    printView({title: 'Printet blev ikke bekræftet', message: 'Der kom ikke svar fra printværkstedet.',
-      error: 'Prøv igen med samme farve. 3D-værkstedet genbruger afleveringen, så der kun bestilles ét print.', yes: 'Prøv igen'});
+    printView({title: 'Printet blev ikke bekræftet', message: 'Vi mangler svar fra printkøen.',
+      error: 'Prøv igen. Du får kun ét print, også hvis modellen allerede er modtaget.', yes: 'Prøv igen'});
   }
   const printColourNote = request => request.colour === 'any' ? 'Farven vælges i printkøen.' : `Farve: ${request.colourName}.`;
   function showQueuedPrint(request, recheck = false) {
@@ -2198,12 +2281,16 @@ if (view) {
     try {
       const buffer = exportBinaryStl(result), name = fileName();
       const {size} = validateSTL(buffer);
-      printModel = {buffer, name, size, signature: modelSignature(buffer, name)};
+      const signature = modelSignature(buffer, name), requests = requestsFor(signature);
+      const label = (managed && modelName) || name.slice(0, -4).replace(/-/g, ' ');
+      const lastReceipt = [...requests.values()].reverse().find(item => item.receipt);
+      printModel = {buffer, name, label, size, signature, requests, lastReceipt};
     } catch (error) {
       printView({title: 'Modellen kunne ikke sendes', message: 'Modellen kunne ikke gøres klar til print.', error: error.message});
       printDialog.showModal(); $('print-no').focus(); return;
     }
-    const previous = printRequest?.signature === printModel.signature ? printRequest : null;
+    const previous = [...printModel.requests.values()].at(-1);
+    printRequest = previous;
     printDialog.showModal();
     if (previous?.uncertain) showUnconfirmedPrint();
     else if (previous?.waitingFor) showQueuedPrint(previous, true);
@@ -2216,9 +2303,12 @@ if (view) {
     const choice = selectedColour();
     if (!colourField.hidden) {
       if (!choice) return;
-      if (printRequest?.signature !== signature || printRequest.colour !== choice.value) {
-        printRequest = {signature, colour: choice.value, colourName: choice.dataset.name, id: newRequestId(), receipt: ''};
-      }
+      const stored = printModel.requests.get(choice.value);
+      if (stored?.receipt) return;
+      printRequest = stored || {signature, colour: choice.value, colourName: choice.dataset.name, id: newRequestId(), receipt: ''};
+      // Keep the latest attempt last, even if a previous colour was retried.
+      printModel.requests.delete(choice.value);
+      printModel.requests.set(choice.value, printRequest);
     }
     const request = printRequest;
     if (request?.signature !== signature) return;
@@ -2234,14 +2324,15 @@ if (view) {
         request.uncertain = false;
         request.waitingFor = data.code === 'colour_unavailable' ? 'colour' : 'connection';
         showQueuedPrint(request);
-      } else if (response.ok && typeof data?.id === 'string') {
-        const receipt = data.id.slice(0, 8).toUpperCase(), again = request.receipt === receipt;
+      } else if (response.status === 201 && typeof data?.id === 'string' && /^[a-f0-9]{32}$/i.test(data.id)) {
+        const receipt = data.id.slice(0, 8).toUpperCase();
         request.receipt = receipt; request.uncertain = false; request.waitingFor = null;
-        const details = `${printColourNote(request)} Afleveringsnummer: ${receipt}. Sig nummeret til læreren, hvis I skal finde printet.`;
-        if (again) printView({title: 'Modellen er allerede sendt', message: 'Der er ikke sendt en ekstra kopi.', details});
-        else printView({title: 'Din model er modtaget', message: printStatus[data.status] || (['failed', 'attention', 'cancelled', 'recovering'].includes(data.status) ? 'Indsendelsen er modtaget, men printet kræver eftersyn. Bed en voksen kontrollere printkøen.' : 'Din model er sat i kø. Den klargøres automatisk, når en passende printer er ledig.'),
-          details});
-        status(`Sendt til print: ${name}. Afleveringsnummer ${receipt}.`);
+        printView({title: 'Din model er modtaget',
+          message: printStatus[data.status] || (['failed', 'attention', 'cancelled', 'recovering'].includes(data.status)
+            ? 'Bed en voksen se på dit print i køen.' : 'Modellen står i printkøen.'),
+          details: 'Vis nummeret til læreren, hvis I skal finde printet.'});
+        showReceipt(request);
+        status(`Sendt til print · ${receipt}`);
       } else if (response.status === 409 && data?.code === 'colour_unavailable') {
         request.uncertain = false; request.waitingFor = null;
         showPrintConfirmation(null, data.error || 'Farven er ikke længere tilgængelig. Vælg en anden farve.');
@@ -2402,6 +2493,7 @@ if (view) {
   for (const item of GUIDES) {
     const card = document.createElement('button'), title = document.createElement('strong'), intro = document.createElement('span'), meta = document.createElement('small');
     card.type = 'button'; card.className = 'idea-card'; card.dataset.guide = item.id; title.textContent = item.title; intro.textContent = item.intro; meta.textContent = `${item.steps.length} trin · ca. ${item.minutes} min`;
+    if (item.id === 'terning') meta.textContent = 'Start her · ' + meta.textContent;
     addThumbnail(card, 'guide-' + item.id);
     card.append(title, intro, meta); card.onclick = () => { $('ideas-dialog').close(); startGuide(item); }; $('idea-cards').append(card);
   }
@@ -2528,7 +2620,7 @@ if (view) {
       worker.postMessage({type:'reset'});
       Object.assign(model, new SceneModel(), {data:scene});
       assets.clear(); for (const [id, asset] of nextAssets) assets.set(id, asset); sentAssets.clear();
-      modelName = String(name).slice(0, 100); printRequest = null;
+      modelName = String(name).slice(0, 100); printRequest = null; submissions.clear();
       guide = pendingGuide = null; showGuide(); lastColor = null; stickyError = notice = lastWarning = '';
       frameFirst = Boolean(scene.roots.length); focusText = false; panelFor = null;
       positionPreference = null; positionDetails.open = false; measuredPlates.clear(); openedHolePositions.clear();

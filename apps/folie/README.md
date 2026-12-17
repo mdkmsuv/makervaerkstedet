@@ -11,6 +11,23 @@ Laserværkstedet er en anden app i [`apps/laser/`](../laser/README.md).
 Koden skifter til folietilstand, når værten oplyser `ElevhubApp.id` som
 `folie`.
 
+Vælg **Skrifttype** på et tekstobjekt. Alle 12 skrifttyper virker offline,
+og projektfilen gemmer valget. [Skrifttyper og licenser](web/assets/workshop-fonts/README.md).
+
+Folie 1.1.1 bruger de samme 12 grundformer og de samme navne på de
+almindelige redigeringsværktøjer som Laserværkstedet. Brug fluebenene i
+**Dele i tegningen** til at vælge flere dele, **Juster** til at rette dem
+ind, og **Saml** til at kombinere konturer. Drej med håndtaget eller
+knapperne i egenskabspanelet. **Dublér** (Ctrl+D) laver en kopi på samme
+sted. Flyt eller drej kopien, og tryk Ctrl+D igen for at gentage.
+Flyt eller slet dele med helt identiske konturer, før du henter
+skærefilen, så folien kun skæres én gang langs samme kontur.
+
+Fold **Skæremåtte og spejling** ud for at vælge den lange måtte eller
+spejlvende hele motivet til strygefolie. **Se skærelinjer** viser det, der
+kommer med i **SVG til Brother**. Projektgemning bevarer redigerbar tekst,
+billedsporing, grupper og eksisterende Folie-projekter i SVG-format.
+
 ## Kilde og byg
 
 | Fil | Ansvar |
@@ -58,6 +75,8 @@ python -B -m unittest tests.test_web_build_receipt tests.test_installed_editor_p
 Forhåndsvisningen kører uden skoleforbindelse, så biblioteket svarer, at der
 ikke er forbindelse. Den renderede prøve mod den installerede appkørsel er
 `tests/test_installed_apps_browser.cjs` (sæt `MKV_INSTALLED_APP_FILTER=folie`).
+Prøven dækker formpalet, tastaturmarkering, justering, rotation, gentagelse,
+Brother-eksport, skrifttyper, bibliotek og genåbning af gemt projekt.
 Den kræver Playwright. På Windows kører fixturen i WSL; har pc'en ingen
 WSL-distribution, så sæt `MKV_QA_PYTHON` til en Python 3.13 eller nyere, og
 fixturen kører direkte i Windows. Dér springes to Linux-kontroller over

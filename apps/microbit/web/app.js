@@ -66,6 +66,18 @@
     }
   });
 
+  async function readProject(blob) {
+    try {
+      const value = JSON.parse(await blob.text());
+      const files = value?.project?.text;
+      if (value?.format === format && value.version === version && value.type === 'microbit'
+          && typeof value.project?.header?.name === 'string' && typeof files?.['pxt.json'] === 'string') {
+        const config = JSON.parse(files['pxt.json']);
+        if (config && typeof config === 'object' && !Array.isArray(config)) return value.project;
+      }
+    } catch (_) { /* Invalid project data is reported before changing the editor. */ }
+    throw new Error('Filen er ikke et gyldigt micro:bit-projekt.');
+  }
   window.ElevhubProjectAdapter = {
     type: 'microbit', extension: '.json',
     name: () => current?.header?.name || 'micro:bit-projekt',
@@ -102,10 +114,10 @@
       if (!current) throw new Error('Vent, til MakeCode har gemt projektet.');
       return new Blob([JSON.stringify({format, version, type: 'microbit', project: current})], {type: 'application/json;charset=utf-8'});
     },
+    validateImport: readProject,
     import: async blob => {
-      const value = JSON.parse(await blob.text());
-      if (!value || value.format !== format || value.version !== version || value.type !== 'microbit' || !value.project?.header || !value.project?.text) throw new Error('Filen er ikke et gyldigt micro:bit-projekt.');
-      await request('importproject', value.project);
+      const project = await readProject(blob);
+      await request('importproject', project);
       await request('saveproject');
       if (!current) throw new Error('MakeCode bekræftede ikke det åbnede projekt.');
       changed();

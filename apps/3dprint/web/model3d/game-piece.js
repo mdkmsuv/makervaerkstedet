@@ -140,16 +140,17 @@ export function setupGamePiece({panel, insertGroup, updateGroup}) {
   const status = panel.querySelector('[role="status"]');
   const canvas = panel.querySelector('canvas');
   const shuffle = panel.querySelector('[data-piece-shuffle]');
-  let data, loading, current, activeUpdate, indexes;
+  let data, loading, current, activeUpdate, indexes, pending;
+  let editable = false;
   let selects = [], selectedId = null, savedKey = '', ready = false, revision = 0, insertion = 0;
 
   function controls() {
-    const unavailable = !current || !ready || Boolean(activeUpdate);
-    shuffle.setAttribute('aria-disabled', String(unavailable));
+    const unavailable = !current || !editable;
+    shuffle.setAttribute('aria-disabled', String(unavailable || !ready || Boolean(activeUpdate)));
+    const choices = pending ?? indexes;
     selects.forEach((select, i) => {
-      if (indexes) select.value = String(indexes[i]);
-      // Keep the focused field on screen while the worker calculates the new piece.
-      select.disabled = unavailable && select !== document.activeElement;
+      if (choices) select.value = String(choices[i]);
+      select.disabled = unavailable;
       select.setAttribute('aria-disabled', String(unavailable));
     });
   }
@@ -173,7 +174,7 @@ export function setupGamePiece({panel, insertGroup, updateGroup}) {
   }
 
   async function apply(next) {
-    if (!current || !ready || activeUpdate || next.join(',') === savedKey) return;
+    if (!current || !editable || !ready || activeUpdate || next.join(',') === savedKey) return;
     let piece, layout;
     try {
       piece = describePiece(data, next);
@@ -181,6 +182,7 @@ export function setupGamePiece({panel, insertGroup, updateGroup}) {
     }
     catch {
       status.textContent = 'Delen kunne ikke læses. Vælg en anden del.';
+      controls();
       return;
     }
     const update = {id: selectedId};
@@ -198,6 +200,13 @@ export function setupGamePiece({panel, insertGroup, updateGroup}) {
     }
   }
 
+  function flush() {
+    if (!pending || !ready || activeUpdate) return;
+    const next = pending;
+    pending = null;
+    void apply(next);
+  }
+
   function loadOptions() {
     if (loading) return;
     loading = loadCatalog().then(loaded => {
@@ -206,12 +215,13 @@ export function setupGamePiece({panel, insertGroup, updateGroup}) {
         const select = document.createElement('select');
         select.append(...data.categories[group].map((part, index) => new Option(part.label, String(index))));
         select.addEventListener('change', () => {
-          if (!indexes || select.selectedIndex < 0) return;
-          const next = indexes.slice();
+          if (!editable || !indexes || select.selectedIndex < 0) return;
+          // Keep the latest combination for this piece, even across a quick Tab.
+          const next = (pending ?? indexes).slice();
           next[groupIndex] = select.selectedIndex;
-          // Show the applied choice if a damaged asset or busy worker rejects the change.
-          select.value = String(indexes[groupIndex]);
-          void apply(next);
+          pending = next.join(',') === savedKey ? null : next;
+          controls();
+          flush();
         });
         select.addEventListener('blur', controls);
         return select;
@@ -229,11 +239,13 @@ export function setupGamePiece({panel, insertGroup, updateGroup}) {
     }).finally(() => { loading = null; });
   }
 
-  function render(node, canEdit) {
-    ready = canEdit;
+  function render(node, canEdit, calculated) {
+    editable = canEdit;
+    ready = calculated;
     const settings = node?.generator?.kind === 'game-piece' ? node.generator.settings : null;
     const valid = Array.isArray(settings) && settings.length === groupIds.length && settings.every(Number.isInteger);
     const id = node?.id ?? null, key = valid ? settings.join(',') : '';
+    if (!editable || id !== selectedId || key !== savedKey) pending = null;
     if (id === selectedId && key === savedKey) { controls(); return; }
     revision++;
     selectedId = id;
@@ -241,10 +253,12 @@ export function setupGamePiece({panel, insertGroup, updateGroup}) {
     indexes = valid ? settings.slice() : null;
     current = activeUpdate = null;
     panel.hidden = !indexes;
-    controls();
-    if (!indexes) return;
+    // Disabling a focused select even for one synchronous render loses the
+    // next keystroke. Preview updates the controls once the new part is known.
+    if (!indexes) { controls(); return; }
     if (data) preview();
     else {
+      controls();
       status.textContent = 'Henter brikkernes dele …';
       loadOptions();
     }
@@ -265,7 +279,7 @@ export function setupGamePiece({panel, insertGroup, updateGroup}) {
 
   function reset() {
     revision++;
-    render(null, false);
+    render(null, false, false);
   }
 
   shuffle.addEventListener('click', () => {
@@ -277,5 +291,5 @@ export function setupGamePiece({panel, insertGroup, updateGroup}) {
 
   panel.hidden = true;
   controls();
-  return {insert, render, reset};
+  return {insert, render, reset, flush};
 }

@@ -1,0 +1,26 @@
+{
+  "schema": 2,
+  "id": "tegnprint",
+  "navn": "Tegn og print",
+  "description": "Tegn en figur, se den i 3D, og send den til print.",
+  "category": "byg",
+  "icon": null,
+  "version": "1.0.1",
+  "package": "makervaerkstedet-app-tegnprint",
+  "architecture": "all",
+  "sdk": 1,
+  "min_core": "2.1.0~20261217.1",
+  "start": "http://127.0.0.1:8893/",
+  "offline": false,
+  "aflevering": "print-job",
+  "kraever_internet": false,
+  "licens": "GPL-3.0-or-later. Se medfølgende tredjepartslicenser.",
+  "project": null,
+  "capabilities": {
+    "required": [],
+    "optional": [
+      "theme-v1",
+      "print-job-v1"
+    ]
+  }
+}

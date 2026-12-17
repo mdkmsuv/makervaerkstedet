@@ -12,19 +12,53 @@ const button = (id, text) => node('button', {id, type:'button', class:'quiet'}, 
 
 const LEVEL_NAMES = ['Former og dit navn', 'Placér og gentag', 'Tegn og saml', 'Alle værktøjer'];
 
-// Vinyl keeps the existing inspiration and project guidance. This layer only
-// makes the existing editor easier to scan; it does not perform geometry work.
 export function installVinylWorkshop(vinyl, callbacks = {}) {
   const inspiration = installDesignInspiration(true, callbacks);
   document.body.classList.add('vinyl-workshop');
 
   const tools = document.querySelector('.tools-panel');
   const grid = tools?.querySelector('.tool-grid');
-  const toolbar = document.querySelector('.canvas-toolbar > div');
-  if (!tools || !grid) return inspiration;
-
+  const toolbar = document.querySelector('.drawing-actions');
+  const header = document.querySelector('header.header');
+  if (header && !document.getElementById('elevhub')) {
+    header.querySelector('.header-actions').before(document.querySelector('.project-bar'));
+  }
+  const footer = document.querySelector('.canvas-footer');
+  footer.append(document.querySelector('.zoom-actions'));
+  footer.querySelector('.legend').hidden = true;
   const select = tools.querySelector('[data-tool="select"]');
-  if (select && toolbar && !toolbar.contains(select)) toolbar.prepend(select);
+  const library = $('library-button');
+  const quickTools = node('div', {class:'vinyl-quick-tools'});
+  const ideas = document.querySelector('.studio-ideas');
+  ideas.id = 'vinyl-ideas';
+  $('add-text').querySelector('svg').remove();
+  $('add-text').className = 'secondary';
+  library.setAttribute('aria-haspopup', 'dialog');
+  quickTools.append(select, $('add-text'), library, ideas);
+  tools.querySelector('h2').after(quickTools);
+  const projectBanner = document.querySelector('.studio-topline');
+  const projectActions = document.querySelector('.project-actions');
+  projectActions.insertBefore($('help-button'), $('preview-button'));
+
+  const align = button('align-button', 'Juster');
+  align.className = 'small-button';
+  align.setAttribute('aria-haspopup', 'dialog');
+  $('duplicate').before($('copy-objects'), $('paste-objects'));
+  toolbar.append(align);
+
+  const properties = document.querySelector('.properties-panel');
+  const groupControls = node('div', {class:'compact-grid part-group-actions', role:'group', 'aria-label':'Grupper dele'});
+  groupControls.append($('group-objects'), $('ungroup-objects'));
+  properties.querySelector('.objects-section').prepend(groupControls);
+  tools.querySelector('.combine-tools h3').nextElementSibling.remove();
+  tools.querySelector('.combine-tools h3').remove();
+
+  const rotation = node('fieldset', {id:'selection-rotation'});
+  rotation.append(node('legend', {}, 'Drej'), document.querySelector('.rotate-row'), document.querySelector('.angle-row'));
+  $('object-properties').after(rotation);
+  const setup = $('vinyl-setup');
+  setup.append($('snap').closest('label'));
+  tools.querySelector('.starter').before(setup);
 
   const gear = $('add-gear');
   const box = tools.querySelector('.box-generator');
@@ -36,11 +70,7 @@ export function installVinylWorkshop(vinyl, callbacks = {}) {
   let currentLevel = 0;
   const toolButtons = [...grid.querySelectorAll('.tool')].filter(control => control !== select && control !== gear);
   const combine = tools.querySelector('.combine-tools');
-  const library = $('library-button');
-  const groupOf = control => {
-    if (control.dataset.add || control.id === 'add-text') return 'build';
-    return 'draw';
-  };
+  const groupOf = control => control.dataset.add ? 'build' : 'draw';
   const showCategory = (next, elevate = true) => {
     category = next;
     const requiredLevel = next === 'more' ? 3 : next === 'draw' ? 2 : 0;
@@ -48,7 +78,6 @@ export function installVinylWorkshop(vinyl, callbacks = {}) {
     for (const control of toolButtons) control.classList.toggle('vinyl-tool-group-hidden', groupOf(control) !== next);
     grid.classList.toggle('vinyl-tool-group-hidden', next === 'more');
     if (combine) combine.classList.toggle('vinyl-tool-group-hidden', next !== 'more');
-    if (library) library.classList.toggle('vinyl-tool-group-hidden', next !== 'build');
     for (const tab of tabs.children) {
       const active = tab.dataset.category === next;
       tab.classList.toggle('active', active);
@@ -63,9 +92,17 @@ export function installVinylWorkshop(vinyl, callbacks = {}) {
     tab.addEventListener('click', () => showCategory(key));
     tabs.append(tab);
   }
-  tools.querySelector('h2')?.after(tabs);
-  if (library && !grid.nextElementSibling?.isSameNode(library)) grid.after(library);
-
+  quickTools.after(tabs);
+  if (callbacks.publicOutline) {
+    const outline = $('offset-button');
+    outline.removeAttribute('data-min-level');
+    outline.hidden = false;
+    outline.textContent = 'Outline';
+    outline.setAttribute('aria-haspopup', 'dialog');
+    const hint = node('p', {id:'outline-hint', class:'muted', role:'status'});
+    grid.after(outline, hint);
+    $('offset-title').textContent = 'Outline';
+  }
   const levelDetails = node('details', {'class':'vinyl-tool-levels'});
   const levelSummary = node('summary');
   const levels = document.querySelector('.level-bar');
@@ -77,28 +114,36 @@ export function installVinylWorkshop(vinyl, callbacks = {}) {
     levelDetails.append(levelSummary, levels);
     tools.append(levelDetails);
   }
+  projectBanner.remove();
 
-  // The shared icon set keeps the project actions legible without changing
-  // their existing labels, including configureVinylUI's “SVG til Brother”.
   for (const [id, icon] of Object.entries({
     'new-button':'plus-file', 'import-button':'folder', 'save-project':'save',
     'preview-button':'eye', 'export-button':'download', 'help-button':'help',
-    'library-button':'library'
+    'library-button':'library', 'undo':'undo', 'redo':'redo',
+    'copy-objects':'copy', 'paste-objects':'paste', 'delete':'delete',
+    'duplicate':'copy', 'align-button':'align', 'add-text':'text', 'vinyl-ideas':'book'
   })) {
     const action = $(id);
-    // configureVinylUI may have replaced the original export markup with a
-    // text-only Brother label. Keep the icon as the sole download affordance.
     if (id === 'export-button' && action) action.textContent = action.textContent.replace(/\s*↓\s*$/, '');
     addActionIcon(action, icon);
   }
 
   showCategory('build', false);
+  const narrow = window.matchMedia('(max-width: 650px)');
+  const toolDisclosure = node('details', {class:'vinyl-tool-disclosure'});
+  const toolSummary = node('summary', {}, 'Værktøjer');
+  toolDisclosure.append(toolSummary, ...tools.children);
+  tools.append(toolDisclosure);
+  const adaptTools = () => {
+    toolDisclosure.open = !narrow.matches || toolDisclosure.contains(document.activeElement);
+  };
+  adaptTools();
+  narrow.addEventListener('change', adaptTools);
+
   const update = (state, level) => {
     currentLevel = level;
     if ((category === 'draw' && level < 1) || (category === 'more' && level < 2)) category = 'build';
     if (levelSummary) levelSummary.textContent = `Værktøjer: ${LEVEL_NAMES[level] || LEVEL_NAMES[0]}`;
-    if (gear) gear.hidden = true;
-    if (box) box.hidden = true;
     showCategory(category, false);
     inspiration.update(state, level);
   };

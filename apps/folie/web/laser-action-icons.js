@@ -35,6 +35,13 @@ const ICON_PATHS = {
     ['path', {d: 'M5 4h3v16H5zM10.5 4h3v16h-3zM16 4h3v16h-3z'}],
     ['path', {d: 'M3 20h18'}]
   ],
+  undo: [['path', {d: 'm9 7-5 5 5 5M5 12h8a6 6 0 0 1 6 6'}]],
+  redo: [['path', {d: 'm15 7 5 5-5 5M19 12h-8a6 6 0 0 0-6 6'}]],
+  copy: [['rect', {x: '8', y: '8', width: '11', height: '11', rx: '1'}], ['path', {d: 'M16 8V5H5v11h3'}]],
+  paste: [['rect', {x: '9', y: '3', width: '6', height: '4', rx: '1'}], ['path', {d: 'M9 5H5v15h14V5h-4M9 12h6M9 16h6'}]],
+  delete: [['path', {d: 'M4 7h16M9 7V4h6v3m2 0-1 13H8L7 7m3 4v5m4-5v5'}]],
+  align: [['path', {d: 'M4 3v18M8 5h11v5H8zM8 14h7v5H8z'}]],
+  text: [['path', {d: 'M5 5h14M12 5v14M8 19h8'}]],
   target: [
     ['circle', {cx: '12', cy: '12', r: '8'}],
     ['circle', {cx: '12', cy: '12', r: '3'}],

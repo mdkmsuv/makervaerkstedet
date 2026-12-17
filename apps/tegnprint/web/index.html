@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tegn og print</title>
+  <link rel="stylesheet" href="studio.css">
+  <script type="module" src="studio.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-pencil" viewBox="0 0 64 64">
+      <path d="M6 54c7-11 16 6 24-5" fill="none" stroke="#315a9e" stroke-width="3" stroke-linecap="round"/>
+      <path d="M20 46l2-12 24-25 11 11-24 25-13 3z" fill="#ffcb59" stroke="#683f28" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M22 34l11 11-13 3z" fill="#ffdbaa"/>
+      <path d="M20 48l6-1-5-5z" fill="#26334a"/>
+      <path d="M42 13l4-4a6 6 0 0 1 9 0l2 2a6 6 0 0 1 0 9l-4 4z" fill="#ee867b" stroke="#683f28" stroke-width="1.7"/>
+      <path d="M42 14l10 10M27 38l18-18" fill="none" stroke="#fff0af" stroke-width="3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="icon-hole" viewBox="0 0 64 64">
+      <path d="M13 11h38a4 4 0 0 1 4 4v38a4 4 0 0 1-4 4H13a4 4 0 0 1-4-4V15a4 4 0 0 1 4-4Z" fill="#263c66"/>
+      <path d="M13 7h38a4 4 0 0 1 4 4v38a4 4 0 0 1-4 4H13a4 4 0 0 1-4-4V11a4 4 0 0 1 4-4Zm19 12a11 11 0 1 0 0 22 11 11 0 0 0 0-22Z" fill="#6395d7" fill-rule="evenodd" stroke="#263c66" stroke-width="2"/>
+      <path d="M15 14h14M15 14v9" fill="none" stroke="#bcdafd" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="icon-erase" viewBox="0 0 64 64">
+      <path d="M15 55h36" fill="none" stroke="#315a9e" stroke-width="2" stroke-linecap="round"/>
+      <path d="M11 36 33 11a6 6 0 0 1 8 0l15 13a6 6 0 0 1 0 8l-20 23H22L12 46a7 7 0 0 1-1-10Z" fill="#f39a9b" stroke="#683e50" stroke-width="2" stroke-linejoin="round"/>
+      <path d="m11 36 7-8 24 20-6 7H22L12 46a7 7 0 0 1-1-10Z" fill="#b8d6f7" stroke="#683e50" stroke-width="2" stroke-linejoin="round"/>
+      <path d="m32 17 5-5m4 4 9 8" fill="none" stroke="#ffd5ca" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="icon-points" viewBox="0 0 64 64">
+      <path d="M11 46L31 19l23 25" fill="none" stroke="#a96315" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M11 45L31 18l23 25" fill="none" stroke="#ffc64e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <g fill="#315a9e" stroke="#253d64" stroke-width="1.5">
+        <circle cx="11" cy="46" r="6"/><circle cx="31" cy="19" r="6"/><circle cx="54" cy="44" r="6"/>
+      </g>
+      <path d="M9 44l2-1m18-26l2-1m21 26l2-1" stroke="#a9cefc" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="icon-folder" viewBox="0 0 64 64">
+      <path d="M8 22h15l5 5h23a4 4 0 0 1 4 4v19H8a3 3 0 0 1-3-3V25a3 3 0 0 1 3-3z" fill="#eaa32d" stroke="#8c5426" stroke-width="1.7"/>
+      <path d="M18 38V12a3 3 0 0 1 3-3h22l6 6v23z" fill="#fffdf2" stroke="#8c6549" stroke-width="1.5"/>
+      <path d="M24 31l7-8 6 6 3-3 6 5" fill="none" stroke="#387654" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="40" cy="19" r="3" fill="#eead38"/>
+      <path d="M14 35h44a2 2 0 0 1 2 3l-5 13a5 5 0 0 1-5 4H10a3 3 0 0 1-3-4l4-13a4 4 0 0 1 3-3z" fill="#ffd15b" stroke="#8c5426" stroke-width="1.7"/>
+      <path d="M16 39h37" stroke="#fff0ac" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="icon-undo" viewBox="0 0 24 24">
+      <path d="M9 5l-5 5 5 5M4 10h10a5 5 0 0 1 0 10h-2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-new" viewBox="0 0 24 24">
+      <path d="M13 3H5v18h14V9zM13 3v6h6m-7 3v6m-3-3h6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-printer" viewBox="0 0 32 32">
+      <path d="M5 5h22v22H5z" fill="#fff" fill-opacity=".15" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="M10 11h12m-8 0v5l2 3 2-3v-5M8 24h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M12 24v-2l4-1 4 1v2" fill="#a8e8d3" stroke="#a8e8d3" stroke-width="1.5" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-open-line" viewBox="0 0 24 24">
+      <path d="M4 17l7-10 9 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="4" cy="17" r="2" fill="currentColor"/><circle cx="11" cy="7" r="2" fill="currentColor"/><circle cx="20" cy="13" r="2" fill="currentColor"/>
+    </symbol>
+    <symbol id="icon-close-line" viewBox="0 0 24 24">
+      <path d="M4 17l8-11 8 11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+      <circle cx="4" cy="17" r="2" fill="currentColor"/><circle cx="12" cy="6" r="2" fill="currentColor"/><circle cx="20" cy="17" r="2" fill="currentColor"/>
+    </symbol>
+    <symbol id="icon-rotate" viewBox="0 0 24 24">
+      <path d="M20 12a8 8 0 1 1-5-7m-5 2 5-2-2-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-reset" viewBox="0 0 24 24">
+      <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="12" cy="12" r="2" fill="currentColor"/>
+    </symbol>
+    <symbol id="icon-ruler" viewBox="0 0 24 24">
+      <path d="M3 14L14 3l7 7-11 11zM8 9l3 3m1-7l3 3m-11 5l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-up" viewBox="0 0 24 24">
+      <path d="M6 10l6-6 6 6m-6-6v16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-block" viewBox="0 0 40 40">
+      <path d="M20 4l14 8v16l-14 8-14-8V12z" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M6 12l14 8 14-8M20 20v16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-smaller" viewBox="0 0 32 32">
+      <path d="M4 4h24v24H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="3 2"/>
+      <rect x="10" y="10" width="12" height="12" rx="2" fill="#96cab8" stroke="currentColor" stroke-width="2"/>
+    </symbol>
+    <symbol id="icon-larger" viewBox="0 0 32 32">
+      <rect x="4" y="4" width="24" height="24" rx="3" fill="#96cab8" stroke="currentColor" stroke-width="2"/>
+      <path d="M12 12L6 6m14 6l6-6m-6 14l6 6m-14-6l-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="fish-shape" viewBox="0 0 48 32">
+      <path d="M13 16c7-12 22-12 31 0-9 12-24 12-31 0L4 23V9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="35" cy="14" r="1.7" fill="currentColor"/>
+    </symbol>
+    <symbol id="measure-fish" viewBox="0 0 64 48">
+      <use href="#fish-shape" x="8" y="-2" width="48" height="32"/>
+      <path d="M5 29h54v12H5zM13 29v4m8-4v7m8-7v4m8-4v7m8-7v4m8-4v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="draw-fish" viewBox="0 0 64 48">
+      <path d="M10 5h31v37H10zM16 28l6-5c4-7 10-7 15-1-5 6-11 7-15 1l-6-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M33 32 50 14l5 5-17 17-7 2 2-6Zm14-14 5 5" fill="var(--tile)" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="place-fish" viewBox="0 0 64 48">
+      <path d="M9 10h46v30H9zm0 9c6 5 11-5 18 0s11-5 18 0 10-1 10-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <use href="#fish-shape" x="14" y="21" width="24" height="16"/>
+      <circle cx="43" cy="31" r="1.3" fill="currentColor"/>
+      <circle cx="48" cy="25" r="1.3" fill="currentColor"/>
+    </symbol>
+  </svg>
+
+  <header class="masthead">
+    <div class="brand">
+      <img class="school-logo" alt="" hidden>
+      <div>
+        <span class="brand-school" data-school-name>Makerværkstedet</span>
+        <h1 id="workshop-title">Tegn og print</h1>
+      </div>
+    </div>
+    <svg id="fish-steps" class="fish-steps" viewBox="0 0 244 48" role="img" aria-label="Mål prøvefisken, tegn din egen fisk, læg fisken i fællesakvariet" hidden>
+      <use href="#measure-fish" width="64" height="48"/>
+      <path d="M67 24h14m-5-5 5 5-5 5m81-5h14m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <use href="#draw-fish" x="90" width="64" height="48"/>
+      <use href="#place-fish" x="180" width="64" height="48"/>
+    </svg>
+    <div id="page-actions" class="page-actions" hidden>
+      <button id="restore" class="button subtle" type="button" hidden>Fortsæt tegning</button>
+      <button id="new" class="button subtle" type="button" hidden title="Ny tegning">
+        <svg class="icon" aria-hidden="true"><use href="#icon-new"/></svg><span>Ny tegning</span>
+      </button>
+      <button id="undo" class="button" type="button" disabled>
+        <svg class="icon" aria-hidden="true"><use href="#icon-undo"/></svg><span>Fortryd</span>
+      </button>
+      <button id="print" class="button primary print" type="button" disabled>
+        <svg class="icon" aria-hidden="true"><use href="#icon-printer"/></svg><span>Print</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="availability" class="availability" tabindex="-1" aria-labelledby="activity-status">
+    <h2 id="activity-status" role="status">Åbner værkstedet …</h2>
+    <p id="activity-detail" hidden></p>
+  </main>
+
+  <main id="studio" class="studio" hidden>
+    <div class="tools" role="group" aria-label="Tegneværktøjer">
+      <button id="pen" class="tool" type="button" aria-pressed="true">
+        <svg aria-hidden="true"><use href="#icon-pencil"/></svg><span>Tegn</span>
+      </button>
+      <button id="hole" class="tool" type="button" aria-pressed="false" disabled>
+        <svg aria-hidden="true"><use href="#icon-hole"/></svg><span>Hul</span>
+      </button>
+      <button id="erase" class="tool" type="button" aria-pressed="false">
+        <svg aria-hidden="true"><use href="#icon-erase"/></svg><span>Slet</span>
+      </button>
+      <button id="points" class="tool" type="button" aria-pressed="false">
+        <svg aria-hidden="true"><use href="#icon-points"/></svg><span>Punkter</span>
+      </button>
+      <button id="open" class="tool" type="button" aria-label="Åbn SVG">
+        <svg aria-hidden="true"><use href="#icon-folder"/></svg><span>Åbn</span>
+      </button>
+      <input id="file" type="file" accept="image/svg+xml,.svg" hidden>
+    </div>
+
+    <section class="sheet" aria-label="Tegnepapir">
+      <svg id="drawing" viewBox="0 0 320 220" xmlns="http://www.w3.org/2000/svg" aria-label="Tegneflade" tabindex="0">
+        <defs>
+          <mask id="paper-cutouts" class="cutout-mask" maskUnits="userSpaceOnUse" x="-25" y="-25" width="370" height="270">
+            <rect x="-25" y="-25" width="370" height="270" fill="white"/>
+            <g id="cutout-shapes" fill="black" fill-rule="evenodd"/>
+          </mask>
+        </defs>
+        <g id="working" aria-hidden="true"></g>
+        <g id="cutout-trace" class="cutout-trace" aria-hidden="true"></g>
+        <g id="nodes"></g>
+        <circle id="crosshair" cx="160" cy="110" r="3" aria-hidden="true"/>
+      </svg>
+      <p id="hole-instruction" class="sheet-instruction" hidden>Tegn rundt om hullet, eller tryk for et rundt hul.<span class="sheet-keyboard"> Brug piletasterne, og tryk Enter for et rundt hul.</span></p>
+      <p id="erase-instruction" class="sheet-instruction" hidden>Tryk på det, du vil slette.<span class="sheet-keyboard"> Brug piletasterne, og tryk Enter eller Delete.</span></p>
+      <div id="finish-tools" class="finish-tools" role="group" aria-label="Gør figuren færdig" hidden>
+        <button id="finish-open" class="button" type="button" disabled>
+          <svg class="icon" aria-hidden="true"><use href="#icon-open-line"/></svg><span>Behold streg</span>
+        </button>
+        <button id="finish-closed" class="button" type="button" disabled>
+          <svg class="icon" aria-hidden="true"><use href="#icon-close-line"/></svg><span>Luk figur</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="preview" aria-labelledby="preview-title">
+      <div class="preview-top">
+        <h2 id="preview-title">3D</h2>
+        <span id="measure-readout" class="measure-readout" hidden></span>
+      </div>
+      <div class="preview-stage">
+        <canvas id="preview" role="img" aria-label="Din tegning i 3D" aria-hidden="true"></canvas>
+        <div id="preview-empty" class="preview-empty" aria-hidden="true"><svg aria-hidden="true"><use href="#icon-block"/></svg><span>Din tegning i 3D</span></div>
+        <span id="preview-scale" class="preview-scale" aria-hidden="true" hidden>10 mm</span>
+        <p id="preview-note" class="preview-note" role="status" hidden></p>
+        <div id="height-tools" class="height-tools" role="group" aria-label="Gør modellen højere eller lavere" hidden>
+          <button id="raise" class="icon-button" type="button" title="Højere" aria-label="Gør modellen højere"><svg class="icon" aria-hidden="true"><use href="#icon-up"/></svg></button>
+          <input id="height-grip" type="range" orient="vertical" min="2" max="24" value="4" aria-label="Træk for at ændre modellens højde" aria-orientation="vertical">
+          <button id="lower" class="icon-button" type="button" title="Lavere" aria-label="Gør modellen lavere"><svg class="icon" aria-hidden="true"><use href="#icon-up"/></svg></button>
+        </div>
+        <div id="rotate-tools" class="rotate-tools" role="group" aria-label="Drej din tegning" hidden>
+          <button id="rotate-left" class="icon-button" type="button" title="Drej til venstre" aria-label="Drej til venstre"><svg class="icon" aria-hidden="true"><use href="#icon-rotate"/></svg></button>
+          <button id="reset-view" class="icon-button" type="button" title="Nulstil visning" aria-label="Nulstil visning"><svg class="icon" aria-hidden="true"><use href="#icon-reset"/></svg></button>
+          <button id="rotate-right" class="icon-button" type="button" title="Drej til højre" aria-label="Drej til højre"><svg class="icon" aria-hidden="true"><use href="#icon-rotate"/></svg></button>
+        </div>
+      </div>
+      <div id="preview-footer" class="preview-footer" hidden>
+        <p id="fish-length-label" class="fish-length-label" hidden>Længste mål på fisken</p>
+        <div id="size-tools" class="size-tools" role="group" aria-label="Størrelse">
+          <button id="smaller" class="size-button" type="button" aria-label="Gør tegningen mindre"><svg class="icon" aria-hidden="true"><use href="#icon-smaller"/></svg><span>Mindre</span></button>
+          <output id="fish-length" class="fish-length" aria-labelledby="fish-length-label" hidden></output>
+          <button id="larger" class="size-button" type="button" aria-label="Gør tegningen større"><svg class="icon" aria-hidden="true"><use href="#icon-larger"/></svg><span>Større</span></button>
+        </div>
+        <details id="measures" class="measures">
+          <summary><svg class="icon" aria-hidden="true"><use href="#icon-ruler"/></svg><span>Mål</span></summary>
+          <div class="measure-fields">
+            <div class="measure-row">
+              <label for="size">Længste side</label>
+              <div class="unit-input"><input id="size" aria-label="Størrelse i millimeter" type="number" inputmode="decimal" min="2" max="150" step="any" autocomplete="off"><span aria-hidden="true">mm</span></div>
+            </div>
+            <div class="measure-row">
+              <label for="depth">Højde</label>
+              <div class="unit-input"><input id="depth" aria-label="Højde i millimeter" type="number" inputmode="numeric" min="2" max="24" step="1" value="4"><span aria-hidden="true">mm</span></div>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+    <p id="notice" class="notice" role="status" hidden></p>
+  </main>
+
+  <dialog id="new-dialog" aria-labelledby="new-title" aria-describedby="new-message">
+    <h2 id="new-title">Ny tegning?</h2>
+    <p id="new-message">Du får et tomt papir. Du kan hente din tegning tilbage med Fortryd.</p>
+    <form method="dialog" class="dialog-actions">
+      <button class="button" type="submit" value="stay" autofocus>Tegn videre</button>
+      <button class="button primary" type="submit" value="new">Ja, nyt papir</button>
+    </form>
+  </dialog>
+
+  <dialog id="print-dialog" aria-labelledby="print-title" aria-describedby="print-message">
+    <h2 id="print-title" tabindex="-1"></h2>
+    <p id="print-message"></p>
+    <img id="print-preview" class="print-preview" alt="Din tegning i 3D" hidden>
+    <p id="print-measure" class="print-measure"></p>
+    <div class="dialog-actions">
+      <button id="print-cancel" class="button" type="button" autofocus>Tegn videre</button>
+      <button id="download" class="button" type="button">Hent printfil</button>
+      <button id="send" class="button primary" type="button">Ja, send</button>
+    </div>
+  </dialog>
+</body>
+</html>

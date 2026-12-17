@@ -10,12 +10,9 @@ export const COLORS = {undecided:'#8a8174',cut:'#c62b2f','engrave-line':'#256b93
 const scope = new paper.PaperScope();
 scope.setup(document.createElement('canvas'));
 scope.settings.insertItems = false;
-let font;
-export async function loadFont() {
-  const response = await fetch('/assets/metrophobic-latin.ttf');
-  if (!response.ok) throw new Error('Skrifttypen kunne ikke indlæses. Prøv at genindlæse siden.');
-  font = parseFont(await response.arrayBuffer());
-}
+const fontCatalog = window.WorkshopTextFonts;
+const fonts = fontCatalog.createLoader(parseFont);
+export const loadFont = fonts.load;
 export const uid = () => {
   if(crypto.randomUUID)return crypto.randomUUID();
   // Local school sites can use HTTP on a LAN, where randomUUID is unavailable.
@@ -73,15 +70,37 @@ export function shape(kind) {
   if(!p)throw new Error('Ukendt figur.');
   const d=p.pathData;p.remove();return d;
 }
-export function textPath(value,size) {
+
+// Shapes and default dimensions from Laserværkstedet. Keep shape() as the
+// source for older starter projects, which depend on its original sizes.
+const WORKSHOP_SHAPES = {
+  rect: [40, 30, 'M0 0H100V100H0Z'],
+  rounded: [46, 30, 'M15 0H85Q100 0 100 15V85Q100 100 85 100H15Q0 100 0 85V15Q0 0 15 0Z'],
+  circle: [30, 30, 'M50 0A50 50 0 1 1 50 100A50 50 0 1 1 50 0Z'],
+  ellipse: [42, 26, 'M50 0A50 50 0 1 1 50 100A50 50 0 1 1 50 0Z'],
+  triangle: [34, 30, 'M50 0L100 100H0Z'],
+  star: [34, 34, 'm12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z'],
+  heart: [34, 32, 'M50 100C38 88 0 62 0 30C0 -5 38 -8 50 18C62 -8 100 -5 100 30C100 62 62 88 50 100Z'],
+  diamond: [28, 36, 'M50 0L100 50 50 100 0 50Z'],
+  pentagon: [34, 32, 'M50 0L100 38 81 100 19 100 0 38Z'],
+  hexagon: [36, 32, 'M25 0H75L100 50 75 100H25L0 50Z'],
+  arrow: [44, 26, 'M0 30H60V0L100 50 60 100V70H0Z'],
+  tag: [48, 28, 'M20 0H100V100H20L0 50Z M14 50A5 5 0 1 0 24 50A5 5 0 1 0 14 50Z']
+};
+export function workshopShape(kind) {
+  const [width, height, d] = WORKSHOP_SHAPES[kind];
+  const box = bounds(d);
+  return scale(d, width / box.width, height / box.height, box.x, box.y);
+}
+export function textPath(value,size,key) {
+  const font=fonts.get(key);
   if(!font)throw new Error('Skrifttypen er ved at blive indlæst.');
   value=String(value).normalize('NFC').trim();
   if(!value||value.length>80)throw new Error('Skriv mellem 1 og 80 tegn.');
-  const missing=[...value].filter(c=>!font.hasChar(c));
-  if(missing.length)throw new Error('Skrifttypen har ikke disse tegn: '+[...new Set(missing)].join(' '));
+  fontCatalog.checkGlyphs(font,value,key);
   // Font contours are closed even when the parser emits no explicit Z.
   // Disable its size-dependent SVG optimization to preserve small letter details.
-  const p=path(font.getPath(value,0,0,size).toPathData({decimalPlaces:4,flipY:false,optimize:false}));
+  const p=path(fontCatalog.outline(font,value,0,0,size));
   p.children.forEach(c=>c.closed=true);
   const d=p.pathData;p.remove();return d;
 }
@@ -116,6 +135,7 @@ export function combine(items,kind) {
   items=items.map(o=>({...o,d:imageOutline(o)}));
   if(items.some(o=>!o.d))throw new Error('Trace billedet først, før du sætter det sammen med en figur.');
   if(items.length<2||items.some(o=>!closed(o.d)))throw new Error('Vælg mindst to lukkede figurer.');
+  if(kind==='combine')return items.map(o=>o.d).join(' ');
   if(!['unite','subtract','intersect','exclude'].includes(kind))throw new Error('Ukendt figurværktøj.');
   let result=path(items[0].d);
   result.fillRule=items[0].fillRule||'nonzero';
@@ -128,6 +148,29 @@ export function combine(items,kind) {
   return d;
 }
 export function nodes(d){const p=path(d);const out=[];p.children.forEach((c,ci)=>c.segments.forEach((s,si)=>out.push({ci,si,x:s.point.x,y:s.point.y,hin:{x:s.point.x+s.handleIn.x,y:s.point.y+s.handleIn.y},hout:{x:s.point.x+s.handleOut.x,y:s.point.y+s.handleOut.y},closed:c.closed,count:c.segments.length})));p.remove();return out;}
+export function repeatedTransform(originals, placed) {
+  const pairs = originals.map((d, index) => [nodes(d), nodes(placed[index])]);
+  const [before, after] = pairs[0];
+  const origin = before[0], target = after[0];
+  const anchor = before.findIndex(point => Math.hypot(point.x - origin.x, point.y - origin.y) > 0.02);
+  if (!target || anchor < 0 || !after[anchor]) return null;
+  const angleOf = (point, center) => Math.atan2(point.y - center.y, point.x - center.x);
+  const angle = angleOf(after[anchor], target) - angleOf(before[anchor], origin);
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const dx = target.x - (origin.x * cos - origin.y * sin);
+  const dy = target.y - (origin.x * sin + origin.y * cos);
+  const matches = (point, actual) => Math.hypot(
+    point.x * cos - point.y * sin + dx - actual.x,
+    point.x * sin + point.y * cos + dy - actual.y
+  ) < 0.02;
+  const sameGeometry = pairs.every(([source, result]) => source.length === result.length &&
+    source.every((point, index) => {
+      const actual = result[index];
+      return point.ci === actual.ci && point.closed === actual.closed &&
+        matches(point, actual) && matches(point.hin, actual.hin) && matches(point.hout, actual.hout);
+    }));
+  return sameGeometry ? {degrees: angle * 180 / Math.PI, matrix: [cos, sin, -sin, cos, dx, dy]} : null;
+}
 export function moveNode(d,ci,si,x,y){const p=path(d);p.children[ci].segments[si].point=new scope.Point(x,y);const out=p.pathData;p.remove();return out;}
 export function pointPathData(points,close=false){
   if(!points.length)return '';
@@ -259,6 +302,7 @@ export function cleanLearning(data){
 function cleanText(data){
   if(!data||typeof data.value!=='string'||data.value.length>80||!Number.isFinite(data.size)||data.size<2||data.size>60)return undefined;
   const text={value:data.value,size:data.size};
+  if(fontCatalog.keyFor(data.font)===data.font)text.font=data.font;
   if(data.matrix!==undefined){
     if(!Array.isArray(data.matrix)||data.matrix.length!==4||!data.matrix.every(n=>Number.isFinite(n)&&Math.abs(n)<=100000))return undefined;
     const [a,b,c,d]=data.matrix;if(Math.abs(a*d-b*c)<1e-12)return undefined;

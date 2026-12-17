@@ -1,12 +1,77 @@
-/* Klostermarksskolen expression: white/grey surfaces, square controls and
-   restrained bordeaux emphasis, scoped to the foil workshop only. */
+/* Foil tools follow the active school colours and shared workshop palette. */
 body.desktop-studio.vinyl-studio.vinyl-workshop .vinyl-tool-tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
-  flex-wrap: wrap;
   margin: 0 0 10px;
   border-bottom: 1px solid #d9d9d9;
   padding-bottom: 6px;
+}
+
+.vinyl-quick-tools {
+  display: grid;
+  gap: 5px;
+  margin: 8px 0 12px;
+}
+
+.vinyl-workshop .vinyl-quick-tools button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-direction: row;
+  gap: 7px;
+  min-width: 0;
+  min-height: 40px;
+  width: 100%;
+  margin: 0 !important;
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 13px;
+}
+
+.vinyl-workshop .vinyl-quick-tools .tool svg {
+  width: 20px;
+  height: 20px;
+}
+
+.desktop-studio.vinyl-workshop .editor {
+  grid-template-columns: 204px minmax(0, 1fr) 248px;
+}
+
+.vinyl-workshop .tool-grid .od-icon [transform] {
+  vector-effect: non-scaling-stroke;
+}
+
+.desktop-studio.vinyl-workshop .tools-panel .tool-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 8px 0;
+}
+
+.desktop-studio.vinyl-workshop .tool-grid .tool {
+  min-width: 0;
+  min-height: 56px;
+  overflow-wrap: anywhere;
+  padding: 5px 2px;
+  background: #fff;
+  font-size: 11px;
+}
+
+.desktop-studio.vinyl-workshop .tool-grid .tool:hover:not(:disabled),
+.desktop-studio.vinyl-workshop .tool-grid .tool.active {
+  background: #f5f4f2;
+}
+
+.vinyl-workshop .starter summary {
+  min-height: 36px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.vinyl-tool-disclosure > summary {
+  display: none;
 }
 
 body.desktop-studio.vinyl-studio.vinyl-workshop .vinyl-tool-tabs button {
@@ -14,7 +79,7 @@ body.desktop-studio.vinyl-studio.vinyl-workshop .vinyl-tool-tabs button {
   border-radius: 2px;
   background: #fff;
   color: #444;
-  padding: 7px 10px;
+  padding: 7px 3px;
   font: inherit;
   font-size: 12px;
 }
@@ -23,6 +88,30 @@ body.desktop-studio.vinyl-studio.vinyl-workshop .vinyl-tool-tabs button.active {
   border-color: var(--school-brand,#c62b2f);
   background: var(--school-brand,#c62b2f);
   color: #fff;
+}
+
+.vinyl-workshop .tools-panel .offset-button {
+  min-height: 44px;
+  margin: 0 0 10px;
+}
+
+#outline-hint:not(:empty) {
+  margin: 0 0 10px;
+}
+
+.vinyl-workshop .offset-dialog {
+  overscroll-behavior: contain;
+}
+
+.vinyl-workshop .offset-dialog .unit-input > span {
+  color: var(--muted);
+}
+
+@media (max-width: 540px) and (max-height: 720px) {
+  .vinyl-workshop .offset-dialog #offset-preview {
+    height: 108px;
+    margin-top: 10px;
+  }
 }
 
 body.desktop-studio.vinyl-studio.vinyl-workshop .vinyl-tool-levels {
@@ -71,6 +160,10 @@ body.desktop-studio.vinyl-studio.vinyl-workshop .laser-action-button {
   gap: 6px;
 }
 
+body.desktop-studio.vinyl-studio.vinyl-workshop .vinyl-quick-tools .laser-action-button {
+  justify-content: flex-start;
+}
+
 body.desktop-studio.vinyl-studio.vinyl-workshop .laser-action-icon {
   flex: 0 0 20px;
 }
@@ -105,28 +198,121 @@ body.desktop-studio.vinyl-studio.vinyl-workshop .studio-starter-card > svg {
   background: #fff;
 }
 
-body.desktop-studio.vinyl-studio.vinyl-workshop .canvas-toolbar > div {
+.desktop-studio.vinyl-workshop .canvas-toolbar {
+  height: auto;
+  min-height: 46px;
+  padding: 4px 8px;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.vinyl-workshop .canvas-toolbar > div {
   min-width: 0;
   flex-wrap: wrap;
+  gap: 4px;
 }
 
-body.desktop-studio.vinyl-studio.vinyl-workshop .canvas-toolbar .tool[data-tool="select"] {
-  display: inline-flex;
-  flex: 0 0 auto;
-  flex-direction: row;
-  min-width: 40px;
+.vinyl-workshop .canvas-toolbar .laser-action-button {
+  min-height: 36px;
+  padding: 4px 7px;
+  font-size: 12px;
+}
+
+.vinyl-workshop .canvas-toolbar .laser-action-icon {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
+
+.vinyl-workshop #zoom-value {
+  padding: 0 4px;
+  min-width: 48px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vinyl-workshop #board-label {
+  margin-right: 6px;
+  font-size: 12px;
+  color: #555;
+}
+
+.vinyl-workshop .objects-section .part-group-actions {
+  margin-bottom: 12px;
+}
+
+.vinyl-workshop .object-list .part-row {
+  display: flex;
+  align-items: center;
+}
+
+.vinyl-workshop .part-checkbox {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
   min-height: 40px;
-  width: auto;
-  gap: 6px;
-  padding: 6px 9px;
+  margin: 0;
+  cursor: pointer;
 }
 
-body.desktop-studio.vinyl-studio.vinyl-workshop .canvas-toolbar .tool[data-tool="select"] svg {
-  width: 18px;
-  height: 18px;
+.vinyl-workshop .part-row .object-row {
+  min-width: 0;
+  text-align: left;
+}
+
+.vinyl-workshop #selection-rotation {
+  border: 1px solid var(--line);
+  margin: 8px 0;
+  padding: 8px;
+  min-width: 0;
+}
+
+.vinyl-workshop #selection-rotation .angle-row {
+  margin-top: 6px;
+}
+
+.vinyl-workshop .rotation-handle {
+  fill: #fff;
+  stroke: var(--school-brand, #c62b2f);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: grab;
+}
+
+.vinyl-workshop .rotation-arm {
+  stroke: var(--school-brand, #c62b2f);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.vinyl-workshop .align-dialog {
+  width: min(440px, calc(100% - 24px));
+}
+
+.vinyl-workshop .align-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 14px 0;
+}
+
+.vinyl-workshop .align-grid button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 3px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 800px) {
+  .desktop-studio.vinyl-workshop .editor {
+    grid-template-columns: 180px minmax(0, 1fr) 214px;
+  }
   body.desktop-studio.vinyl-studio.vinyl-workshop .combine-tools {
     display: block;
     overflow-wrap: anywhere;
@@ -134,10 +320,178 @@ body.desktop-studio.vinyl-studio.vinyl-workshop .canvas-toolbar .tool[data-tool=
 }
 
 @media (max-width: 650px) {
+  .desktop-studio.vinyl-workshop .editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .desktop-studio.vinyl-workshop .tools-panel .tool-grid {
+    grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
+  }
+  .vinyl-workshop .vinyl-quick-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vinyl-workshop .object-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .desktop-studio.vinyl-workshop .starter {
+    display: block;
+  }
+  .vinyl-tool-disclosure > summary {
+    display: list-item;
+    padding: 8px 0;
+    cursor: pointer;
+    font-weight: bold;
+  }
+  .desktop-studio.vinyl-workshop .vinyl-tool-disclosure > h2 {
+    display: none;
+  }
   body.desktop-studio.vinyl-studio.vinyl-workshop .vinyl-tool-tabs {
     margin-bottom: 7px;
   }
-  body.desktop-studio.vinyl-studio.vinyl-workshop .vinyl-tool-tabs button {
-    flex: 1 1 30%;
-  }
+}
+
+/* Keep the project, tools and drawing in view together on classroom PCs. */
+body.desktop-studio.vinyl-workshop {
+  --studio-muted:#524f4c;
+  font-size:15px;
+}
+.desktop-studio.vinyl-workshop .header:has(.project-bar) {
+  flex:0 0 auto;
+  height:auto;
+  min-height:72px;
+  padding:8px 14px;
+  gap:14px;
+}
+.desktop-studio.vinyl-workshop .header .brand {
+  min-width:0;
+  flex:0 1 190px;
+}
+.desktop-studio.vinyl-workshop .header .brand>div {min-width:0}
+.desktop-studio.vinyl-workshop .brand-school {
+  font-size:12px;
+  letter-spacing:.02em;
+  display:block;
+  line-height:1.35;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  overflow:hidden;
+}
+.desktop-studio.vinyl-workshop .header .home-link {
+  min-height:40px;
+  padding:8px;
+  font-size:14px;
+  white-space:nowrap;
+  display:flex;
+  align-items:center;
+}
+.desktop-studio.vinyl-workshop .header-actions {flex-shrink:0}
+.desktop-studio.vinyl-workshop .project-bar {flex:1;min-width:0}
+.desktop-studio.vinyl-workshop .project-name {flex:1 1 200px;min-width:165px}
+.desktop-studio.vinyl-workshop .project-name input {
+  width:100%;
+  max-width:340px;
+  padding:3px 6px;
+  font-size:17px;
+  font-weight:700;
+  min-height:32px;
+  border:1px solid var(--line);
+  border-radius:5px;
+  background:#fff;
+}
+.desktop-studio.vinyl-workshop .project-name #save-status {
+  display:block;
+  font-size:13px;
+  margin-top:3px;
+  overflow-wrap:anywhere;
+  color:var(--studio-muted);
+}
+.desktop-studio.vinyl-workshop .project-name #save-status:not(.error) {
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  overflow:hidden;
+}
+.desktop-studio.vinyl-workshop .project-name #save-status.error {color:#852229}
+.desktop-studio.vinyl-workshop .project-actions {
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-end;
+}
+body.desktop-studio.vinyl-studio.vinyl-workshop .project-actions > button {
+  min-height:42px;
+  font-size:14px;
+  border-radius:6px;
+  padding:8px 10px;
+  gap:7px;
+  font-weight:650;
+}
+body.desktop-studio.vinyl-studio.vinyl-workshop .project-actions .laser-action-label {margin:0}
+body.desktop-studio.vinyl-studio.vinyl-workshop .project-actions > #new-button,
+body.desktop-studio.vinyl-studio.vinyl-workshop .project-actions > #help-button {padding-inline:7px}
+.desktop-studio.vinyl-workshop .editor {
+  grid-template-columns:clamp(246px,17vw,270px) minmax(0,1fr) clamp(254px,20vw,308px);
+}
+.desktop-studio.vinyl-workshop .editor h2,
+.desktop-studio.vinyl-workshop .editor h3 {font-size:16px}
+body.desktop-studio.vinyl-studio.vinyl-workshop .vinyl-quick-tools .laser-action-button,
+body.desktop-studio.vinyl-studio.vinyl-workshop .vinyl-quick-tools button {
+  font-size:15px;
+  min-height:40px;
+  font-weight:650;
+}
+body.desktop-studio.vinyl-studio.vinyl-workshop .vinyl-tool-tabs button {
+  font-size:14px;
+  font-weight:650;
+}
+.desktop-studio.vinyl-workshop .tool-grid .tool {
+  font-size:13px;
+  font-weight:600;
+  min-height:58px;
+  border-radius:6px;
+}
+.desktop-studio.vinyl-workshop .canvas-toolbar .laser-action-button {
+  font-size:14px;
+  min-height:40px;
+  font-weight:600;
+  gap:6px;
+}
+.desktop-studio.vinyl-workshop .canvas-footer {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:4px 8px;
+  font-size:13px;
+}
+.desktop-studio.vinyl-workshop .canvas-footer .zoom-actions {margin-left:auto;display:flex;align-items:center}
+.desktop-studio.vinyl-workshop .canvas-footer .zoom-actions button {min-height:38px;min-width:38px;font-size:14px}
+.desktop-studio.vinyl-workshop .canvas-footer #zoom-value {font-size:14px}
+.desktop-studio.vinyl-workshop .canvas-footer #board-label {font-size:13px;color:var(--studio-muted);flex-shrink:0}
+.vinyl-workshop .selection-label {
+  paint-order:stroke fill;
+  stroke:white;
+  stroke-width:4;
+  vector-effect:non-scaling-stroke;
+  fill:#272727;
+  font-weight:700;
+}
+.desktop-studio.vinyl-workshop .properties-panel :is(label,button,input,select,.object-row,#operation-help),
+.vinyl-workshop .align-grid button, .vinyl-workshop #align-help {font-size:14px}
+.desktop-studio.vinyl-workshop .properties-panel button {min-height:38px}
+.desktop-studio.vinyl-workshop .unit-input span {font-size:13px;color:var(--studio-muted)}
+.desktop-studio.vinyl-workshop .bottom-strip {font-size:14px}
+.vinyl-workshop #align-help {color:var(--studio-muted);margin:10px 0}
+.vinyl-workshop #align-dialog {width:min(490px,100% - 24px)}
+.desktop-studio.vinyl-workshop .tool-grid [data-add] span {white-space:nowrap}
+.desktop-studio.vinyl-workshop .header #workshop-home {font-weight:550;background:transparent;color:inherit;border:0}
+.desktop-studio.vinyl-workshop .header #workshop-home:hover {text-decoration:underline}
+@media(min-width:1251px) and (max-width:1340px) {
+  .desktop-studio.vinyl-workshop .header:has(.project-bar) {gap:8px;padding-inline:8px}
+  .desktop-studio.vinyl-workshop .project-name {flex-basis:165px}
+  body.desktop-studio.vinyl-studio.vinyl-workshop .project-actions > button {padding-inline:6px;gap:4px}
+  .desktop-studio.vinyl-workshop .project-actions :is(#new-button,#help-button) .laser-action-icon {display:none}
+}
+@media(max-width:1250px) {
+  .desktop-studio.vinyl-workshop .header:has(.project-bar) {flex-wrap:wrap;gap:6px;min-height:0}
+  .desktop-studio.vinyl-workshop .header .project-bar {order:3;flex:1 0 100%}
+  .desktop-studio.vinyl-workshop .editor {grid-template-columns:230px minmax(0,1fr) 242px}
+  .desktop-studio.vinyl-workshop .tool-grid .tool {font-size:12px}
+  .desktop-studio.vinyl-workshop .canvas-footer {flex-wrap:wrap}
 }

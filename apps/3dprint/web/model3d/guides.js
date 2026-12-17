@@ -57,6 +57,18 @@ function isArchedSign({generator, mode}) {
 
 export const GUIDES = [
   {
+    id: 'terning', title: 'Terning med hul', minutes: 5, demo: true,
+    intro: 'Lav en terning med et rundt hul gennem midten.',
+    steps: [
+      {title: 'Lav terningen', text: 'Klik på Kasse under Grundformer. Den er lige lang, bred og høj.', target: '[data-add="box"]:not([data-mode])', done: ctx => ctx.count('box') > 0},
+      {title: 'Sæt hullet i midten', text: 'Lad kassen være valgt. Rul ned til Tilføj hul i Former, og klik på Rundt hul. Det lander midt i kassen.', target: '[data-add="cylinder"][data-mode="hole"]', done: ctx => ctx.count('cylinder', 'hole') > 0},
+      {title: 'Vælg hullets størrelse', text: 'Skriv 8 i Diameter (Ø) under Mål i mm, og tryk Enter. Det giver et hul på 8 mm tværs over.', target: '#diameter', done: ctx => sized(ctx, 'cylinder', [8, 8, null], 'hole')},
+      {title: 'Se terningen ovenfra', text: 'Åbn Vinkler under pladen, og vælg Ovenfra. Find den stribede cirkel midt på terningen.', target: '#camera-more > summary'},
+      {title: 'Skær hullet ud', text: 'Klik på Skær hullet ud over pladen. Kig gennem hullet ned på gitteret.', target: '#cut-holes', done: hasCut},
+      sendToQueue('Send din terning til print'),
+    ],
+  },
+  {
     id: 'drej-skaal', title: 'Drej en skål', minutes: 5, demo: true,
     intro: 'Tegn skålens profil, og drej den en hel omgang om aksen.',
     steps: [
@@ -122,18 +134,6 @@ export const GUIDES = [
       {title: 'Læg hullet i en ende', text: 'Klik på Læg til venstre ved hullet. Dækker navnet stedet, hedder knappen Tilpas navn og læg hul til venstre.', target: '#badge-hole-panel button:first-child', check: 'Er der plads mellem bogstaverne, hullet og kanten?'},
       {title: 'Skær hullet ud', text: 'Klik på Skær hullet ud over pladen. Nu kan du se gennem brikken.', target: '#cut-holes', done: hasCut},
       sendToQueue('Send dit navneskilt til print'),
-    ],
-  },
-  {
-    id: 'terning', title: 'Terning med hul', minutes: 5, demo: true,
-    intro: 'Lav en terning med et rundt hul gennem midten.',
-    steps: [
-      {title: 'Lav terningen', text: 'Klik på Kasse under Grundformer. Den er lige lang, bred og høj.', target: '[data-add="box"]:not([data-mode])', done: ctx => ctx.count('box') > 0},
-      {title: 'Sæt hullet i midten', text: 'Lad kassen være valgt. Rul ned til Tilføj hul i Former, og klik på Rundt hul. Det lander midt i kassen.', target: '[data-add="cylinder"][data-mode="hole"]', done: ctx => ctx.count('cylinder', 'hole') > 0},
-      {title: 'Vælg hullets størrelse', text: 'Skriv 8 i Diameter (Ø) under Mål i mm, og tryk Enter. Det giver et hul på 8 mm tværs over.', target: '#diameter', done: ctx => sized(ctx, 'cylinder', [8, 8, null], 'hole')},
-      {title: 'Se terningen ovenfra', text: 'Åbn Vinkler under pladen, og vælg Ovenfra. Find den stribede cirkel midt på terningen.', target: '#camera-more > summary'},
-      {title: 'Skær hullet ud', text: 'Klik på Skær hullet ud over pladen. Kig gennem hullet ned på gitteret.', target: '#cut-holes', done: hasCut},
-      sendToQueue('Send din terning til print'),
     ],
   },
   {

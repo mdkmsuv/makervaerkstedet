@@ -1,27 +1,21 @@
-// Scratch-appens egne hjælpetekster. Hjælpebilledet kommer fra appens CC0-bibliotek.
+// Tekster til Scratch i det lokale værksted.
 window.CreativeWorkshops = {
   "scratch": {
     "name": "Scratch",
-    "group": "kode",
-    "tag": "SPIL · ANIMATION · LYD",
-    "image": "../static/library-assets/d80149433a38344f707e3b344f48e9c2.png",
     "title": "Lav dit eget spil",
-    "short": "Få figurer til at hoppe, samle point eller spille musik.",
     "intro": "Byg med kodeblokke. Du kan tegne figurerne selv og optage lyde til spillet.",
-    "action": "Åbn Scratch",
-    "tools": "Kodeblokke · Figurer · Lyd",
     "steps": [
       [
-        "Vælg en sprite",
-        "Søg efter Kenney eller Pixel for at finde de nye figurer, eller tegn selv."
+        "Vælg en figur",
+        "Brug knappen med katten til at vælge eller tegne din egen figur."
       ],
       [
         "Tilføj kode",
-        "Få fx figuren til at gå, når du trykker på en piletast."
+        "Træk »når du trykker på mellemrum« fra Hændelser ud i midten. Vælg »højre pil« i stedet for »mellemrum«. Sæt »gå 10 trin« fra Bevægelse fast under blokken."
       ],
       [
         "Test og gem",
-        "Tryk på det grønne flag. Når du har valgt klasse, navn og projektnavn, gemmes projektet automatisk. Vent på Gemt på denne computer."
+        "Klik på det grønne flag. Tryk på højre pil. Figuren går 10 trin. Scratch gemmer selv. Vent på »Gemt på denne computer«."
       ]
     ],
     "ideas": [

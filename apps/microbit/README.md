@@ -46,7 +46,11 @@ afsendere. Prøver ligger i `tests/` og følger ikke med i pakken.
 tilvalgt prøve mod den rigtige MakeCode-tjeneste. Den kræver internet og
 Playwright og bruger hverken login, USB eller en fysisk enhed.
 
-Version `1.0.1` fjerner en protokolprøve, som ved en fejl fulgte med i
-pakken i `1.0.0`. Appens funktion er uændret.
+Version `1.0.2` kontrollerer projektformat, navn og MakeCode-filen
+`pxt.json` før åbning. Et ugyldigt projekt afvises, så eleven beholder
+sit åbne arbejde.
+
+Version `1.0.1` fjernede en protokolprøve, som ved en fejl fulgte med i
+pakken i `1.0.0`.
 
 [Opdatér, byg og udgiv appen](../../docs/NY-APP-GUIDE.md)

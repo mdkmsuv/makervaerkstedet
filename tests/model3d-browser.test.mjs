@@ -193,7 +193,7 @@ test('a pupil builds a solid by drawing a profile and turning it around the axis
     await page.route('**/api/print/colours', route => route.fulfill({json:{colours:[]}}));
     await page.route('**/api/jobs', route => {
       received = route.request().postDataBuffer();
-      return route.fulfill({status:201, json:{id:'e3a8b12bba5db35e', status:'queued'}});
+      return route.fulfill({status:201, json:{id:'e3a8b12bba5db35e434066af20bad0f6', status:'queued'}});
     });
     await page.locator('#send-print').click();
     const print = page.locator('#print-dialog');
@@ -708,6 +708,65 @@ test('a pupil removes a chosen freehand stroke and can restore it', async () => 
     assert.deepEqual(scene.roots, [id]);
     assert.deepEqual(scene.objects[0].size, [23,3,3]);
     assert.ok(scene.objects[0].generator.settings.trace);
+    assert.deepEqual(problems, []);
+  } finally { await page.close(); }
+});
+
+test('a pupil turns loose letters into one sign and can undo the base in one step', async () => {
+  const {page, problems} = await open({managed:true});
+  try {
+    for (const [width, height] of [[1280,680], [1366,708], [1920,1010]]) {
+      await page.setViewportSize({width, height});
+      assert(await page.locator('.text-shape').evaluate(el => {
+        const card = el.getBoundingClientRect(), panel = el.closest('.library-shapes').getBoundingClientRect();
+        return card.top >= panel.top && card.bottom <= panel.bottom && card.bottom <= innerHeight;
+      }), 'Text is in the first view on a desktop');
+    }
+    await page.setViewportSize({width:1366, height:708});
+    const search = page.locator('#shape-search');
+    await search.fill('navn');
+    assert(await page.locator('#sketch-tools').isHidden());
+    await search.press('ArrowDown');
+    assert(await page.locator('[data-add=text]').evaluate(el => document.activeElement === el));
+    await page.keyboard.press('Enter'); await ready(page);
+    const word = page.locator('#text-value');
+    const base = page.getByRole('button', {name:'Sæt plade under teksten', exact:true});
+    await word.fill('Søren');
+    // Clicking before the typing delay expires must size the base to the new word.
+    await base.click(); await ready(page);
+    const plateScene = JSON.parse(await savedProject(page)).scene;
+    const plate = plateScene.objects.find(part => part.kind === 'box');
+    assert.equal(plateScene.roots.length, 2);
+    assert.equal(plateScene.objects.find(part => part.kind === 'text').params.text, 'Søren');
+    assert.equal(plate.size[2], 3);
+    assert.equal(plate.params.round, 2);
+    assert(await base.isHidden());
+    assert(await page.locator('#drop').isHidden(), 'do not offer to bury the name inside its base');
+    assert.equal(await word.inputValue(), 'Søren');
+    await page.locator('#undo').click(); await ready(page);
+    const first = JSON.parse(await savedProject(page)).scene;
+    assert.equal(first.objects.length, 1);
+    assert.equal(first.objects[0].params.text, 'Søren');
+    assert(await base.isVisible());
+    await page.locator('#redo').click(); await ready(page);
+    assert.deepEqual(JSON.parse(await savedProject(page)).scene, plateScene);
+    await page.locator('#undo').click(); await ready(page);
+    await page.locator('#send-print').click();
+    await page.locator('#print-check').getByRole('button', {name:'Sæt plade under teksten'}).click();
+    await ready(page);
+    assert.equal(await page.locator('dialog[open]').count(), 0, 'a repair never sends a print');
+    const saved = await savedProject(page);
+    await page.evaluate(async data => {
+      const adapter = window.ElevhubProjectAdapter;
+      await adapter.import(new Blob([data]));
+    }, saved);
+    await ready(page);
+    assert.deepEqual(JSON.parse(await savedProject(page)).scene, JSON.parse(saved).scene);
+    const download = page.waitForEvent('download');
+    await page.locator('#download').click();
+    const stl = await download;
+    assert.equal(await stl.failure(), null);
+    assert(await page.locator('#print-check').isHidden(), 'the connected sign needs no loose-parts warning');
     assert.deepEqual(problems, []);
   } finally { await page.close(); }
 });
@@ -1439,6 +1498,42 @@ test('a selected game piece restores its applied choices after reselect, undo an
   }
 });
 
+test('rapid game-piece choices keep focus and save the last combination, even on immediate export', async () => {
+  const {page, problems} = await open({managed:true});
+  try {
+    const empty = await savedProject(page);
+    await page.evaluate(project => window.ElevhubProjectAdapter.import(new Blob([project]), 'Tomt generatorprojekt'), empty);
+    await ready(page);
+    const editor = await addGamePieceFromHelp(page);
+    const selected = await editor.evaluate(panel => {
+      const fields = [...panel.querySelectorAll('select')];
+      const choose = (field, index) => {
+        field.focus();
+        field.selectedIndex = index;
+        field.dispatchEvent(new Event('change', {bubbles:true}));
+      };
+      // One browser task: the geometry worker cannot reply between these events.
+      choose(fields[1], 1);
+      const keptFocus = document.activeElement === fields[1];
+      choose(fields[1], 2);
+      const enabled = fields.every(field => !field.disabled && field.getAttribute('aria-disabled') !== 'true');
+      choose(fields[2], 3);
+      fields[3].focus();
+      return {enabled, focus: keptFocus && document.activeElement === fields[3], values: fields.map(field => field.selectedIndex)};
+    });
+    assert.deepEqual(selected, {enabled:true, focus:true, values:[0, 2, 3, 0]});
+    const saved = await savedProject(page);
+    const piece = JSON.parse(saved).scene.objects.find(node => node.generator?.kind === 'game-piece');
+    assert.deepEqual(piece.generator.settings, selected.values);
+    assert.equal(await editor.locator('select').nth(3).evaluate(field => document.activeElement === field), true);
+    await reopenFirstPart(page, saved, editor);
+    assert.deepEqual(await editor.locator('select').evaluateAll(fields => fields.map(field => field.selectedIndex)), selected.values);
+    assert.deepEqual(problems, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('a damaged game-piece asset leaves the selected model and undo history intact', async () => {
   const {page, problems} = await open();
   try {
@@ -1548,6 +1643,7 @@ test('print colour uses the available filament and survives a lost reply', async
     await confirm.click();
     await dialog.getByRole('button', {name: 'Prøv igen', exact: true}).click();
     await dialog.getByText(/Farve: Rød/).waitFor();
+    assert.equal(await dialog.locator('#print-number').textContent(), 'AFE01234');
     assert(await dialog.locator('#print-size').isHidden());
     assert.deepEqual(submissions[0], submissions[1]);
     assert.equal(submissions[1].colour, '#E84142');
@@ -1556,6 +1652,24 @@ test('print colour uses the available filament and survives a lost reply', async
     await openPrint.click();
     await choose('Rød').waitFor();
     assert.equal(await choose('Rød').isChecked(), true);
+    assert.equal(await dialog.locator('#print-number').textContent(), 'AFE01234');
+    assert(await dialog.getByText('Modellen er allerede sendt').isVisible());
+    assert(await dialog.getByRole('button', {name:'Send en ekstra kopi'}).isDisabled());
+    assert.equal(submissions.length, 2, 'returning to the receipt makes no new submission');
+    await dialog.getByRole('button', {name:'Byg videre'}).click();
+
+    // A changed model has its own identity. Undo returns to the original receipt.
+    await writeMeasure(page, '[data-size="0"]', 38);
+    await openPrint.click();
+    assert(await dialog.locator('#print-receipt').isHidden());
+    await dialog.getByRole('button', {name:'Byg videre'}).click();
+    await page.locator('#undo').click();
+    await openPrint.click();
+    await dialog.getByText('Modellen er allerede sendt').waitFor();
+    await dialog.getByRole('button', {name:'Byg videre'}).click();
+    await writeMeasure(page, '[data-size="0"]', 38);
+    await openPrint.click();
+    await choose('Rød').check();
     await confirm.click();
     await dialog.getByRole('alert').getByText('Farven er ikke længere tilgængelig.').waitFor();
     await choose('Blå').waitFor();
@@ -3095,7 +3209,9 @@ test('a small push does not throw a part onto the one behind it; a text on any s
 
 test('an idea card opens a step panel that points at the button to use', async () => {
   const {page, problems} = await open();
-  await chooseExercise(page); assert.equal(await page.locator('.idea-card').count(), 4);
+  await chooseExercise(page);
+  assert.deepEqual(await page.locator('.idea-card').evaluateAll(cards => cards.map(c => c.dataset.guide)), GUIDES.map(item => item.id));
+  assert.equal(await page.locator('.idea-card').first().getAttribute('data-guide'), 'terning');
   await page.locator('.idea-card', {hasText: 'Terning med hul'}).click();
   assert.equal(await page.locator('#guide').isVisible(), true); assert.match(await page.locator('#guide-count').textContent(), /Trin 1 af 6/);
   assert.equal(await page.locator('[data-add="box"]:not([data-mode])').evaluate(element => element.classList.contains('guide-target')), true);
@@ -3128,7 +3244,8 @@ test('Hjælp opens the instructions and exercises by keyboard and takes focus ba
   assert.equal(await page.locator('#ideas').evaluate(el => el === document.activeElement), true);
   await page.keyboard.press('Enter');
   assert.equal(await page.locator('#ideas-dialog').isVisible(), true);
-  assert.equal(await page.locator('.idea-card').count(), 4);
+  assert.equal(await page.locator('.idea-card').count(), GUIDES.length);
+  assert.match(await page.locator('.idea-card').first().textContent(), /Start her/);
   await page.locator('#ideas-dialog form button').click();
   assert.equal(await page.locator('#guide').isHidden(), true);
   assert.equal(await help.evaluate(el => el === document.activeElement), true);

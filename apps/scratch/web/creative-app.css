@@ -1,135 +1,56 @@
 @font-face{font-family:Metrophobic;src:url('/assets/metrophobic-latin.ttf') format('truetype');font-display:swap}
-
 body[data-creative-app]{min-width:1024px!important}
-
-#creative-app-header{box-sizing:border-box;height:66px;min-height:66px;flex:0 0 66px;display:flex;align-items:center;justify-content:space-between;gap:25px;padding:0 25px;border-bottom:1px solid #ddd7ce;background:white;color:#333;font:14px/1.4 Metrophobic,Arial,sans-serif;position:relative;z-index:20}
-
-#creative-app-header *{box-sizing:border-box;font-family:Metrophobic,Arial,sans-serif}
-
-.creative-app-brand{display:flex;align-items:center;gap:12px}
-
+body.creative-project-header.elevhub-project-ready{padding-top:0!important}
+#creative-app-header{
+  box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;
+  height:64px;min-height:64px;flex:0 0 64px;gap:18px;padding:0 20px;
+  position:relative;z-index:20;border-bottom:1px solid #ddd7ce;
+  background:white;color:#293b44;font:14px/1.4 Metrophobic,Arial,sans-serif
+}
+#creative-app-header *,#creative-app-help *{box-sizing:border-box;font-family:Metrophobic,Arial,sans-serif}
+.creative-app-brand{display:flex;align-items:center;gap:12px;flex-shrink:0}
 .creative-app-brand img{width:32px;height:41px;object-fit:contain}
-
-.creative-app-brand>div{display:grid;border-left:1px solid #ddd;padding-left:12px}
-
-.creative-app-brand small{font-size:8px;letter-spacing:1.3px;color:#666}
-
-.creative-app-brand strong{font-size:23px;font-weight:500}
-
-#creative-app-header>p{font-size:12px;color:#666;margin:0}
-
-#creative-app-header button{background:#fff;border:1px solid var(--brand);color:var(--brand);font-size:12px;padding:9px 15px;cursor:pointer;border-radius:2px}
-
-#creative-app-header button span{margin-left:20px}
-
-#creative-app-header button:hover{background:#faf0ed}
-
-#creative-app-header button:focus-visible,#creative-app-help button:focus-visible{outline:3px solid var(--brand);outline-offset:3px}
-
-#creative-app-help{font:14px/1.6 Metrophobic,Arial,sans-serif;color:#333;width:830px;max-width:calc(100vw - 80px);max-height:calc(100vh - 40px);padding:0;border:1px solid #ddd7ce;border-radius:2px;overflow:auto;margin:auto;background:#fff;inset:0}
-
-#creative-app-help::backdrop{background:#30282088}
-
-#creative-app-help *{box-sizing:border-box;font-family:Metrophobic,Arial,sans-serif}
-
-.creative-app-help-grid{display:grid;grid-template-columns:.85fr 1.15fr;min-height:480px}
-
-.creative-app-photo{width:100%;height:100%;object-fit:cover}
-
-.creative-app-help-copy{padding:35px}
-
-.creative-app-eyebrow{font-size:10px;color:var(--brand);letter-spacing:1.4px;margin:0 0 14px}
-
-.creative-app-help-copy h2{font-size:32px;line-height:1.15;letter-spacing:-.8px;margin:0 0 15px;font-weight:600}
-
-.creative-app-intro{font-size:14px;color:#666}
-
-.creative-app-ideas{margin:20px 0}
-
-.creative-app-ideas details{border-bottom:1px solid #ddd7ce;padding:12px 0}
-
-.creative-app-ideas summary{cursor:pointer;font-size:15px;line-height:1.4}
-
-.creative-app-ideas p{color:#666;font-size:13px;margin:9px 0 0}
-
-.creative-app-tip{background:#f5f2ec;border-left:3px solid var(--brand);padding:12px 15px;font-size:12px;color:#666}
-
-.creative-app-return{background:var(--brand);border:1px solid var(--brand);color:white;padding:11px 17px;font-size:14px;margin-top:12px;cursor:pointer}
-
-.creative-app-close{position:absolute;right:10px;top:10px;background:white;border:1px solid #ddd;width:35px;height:35px;font-size:24px;cursor:pointer}
+.creative-app-brand>div{display:grid;border-left:1px solid #ddd;padding-left:12px;min-width:125px}
+.creative-app-brand small{font-size:12px;color:#52636d}
+.creative-app-brand h1{font-size:23px;margin:0;font-weight:700}
+#creative-app-header>button,.creative-app-close{
+  background:#fff;border:1px solid #bacbd2;color:#253943;font-size:15px;font-weight:600;
+  min-height:44px;padding:8px 14px;cursor:pointer;border-radius:6px;white-space:nowrap
+}
+#creative-app-header>button:hover,.creative-app-close:hover{border-color:var(--brand);background:#f2f6f7}
+#creative-app-header button:focus-visible,#creative-app-help :focus-visible{outline:3px solid var(--brand);outline-offset:3px}
+#creative-app-header #elevhub-project-bar{
+  position:static;min-width:0;flex:1;height:auto;padding:0;background:transparent;
+  border:0;gap:7px;font:14px Metrophobic,Arial,sans-serif
+}
+#creative-app-header #elevhub-project-bar button{padding:8px 11px;min-height:44px;white-space:nowrap}
+#creative-app-header #elevhub-project-bar span{font-size:14px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;max-height:40px;overflow:auto}
+#creative-app-help{
+  width:min(580px,94vw);max-height:calc(100vh - 40px);padding:0;overflow:auto;margin:auto;
+  border:1px solid #d5dee3;border-radius:10px;background:#fff;color:#253943;font:16px/1.45 Metrophobic,Arial,sans-serif
+}
+#creative-app-help::backdrop{background:#1b303ead}
+.creative-app-help-copy{padding:22px 26px}
+.creative-app-heading{display:flex;align-items:center;justify-content:space-between;gap:20px}
+.creative-app-heading h2{font-size:26px;line-height:1.2;margin:0}
+.creative-app-intro,.creative-app-ideas p{color:#455c68;margin:6px 0 16px}
+.creative-app-help-copy details{border-top:1px solid #d8e1e6}
+.creative-app-help-copy summary{cursor:pointer;line-height:1.4;padding:12px 2px;font-weight:600}
+.creative-app-help-copy summary:hover{color:var(--brand)}
+.creative-first-steps ol{padding-left:24px;margin:0 0 15px}
+.creative-first-steps li{margin-block:8px}
+.creative-first-steps strong{display:block}
+.creative-app-tip{background:#f1f5f6;border-left:3px solid var(--brand);padding:10px 12px;font-size:15px;margin:12px 0 0}
 
 /* Scratch keeps its block category colours, which carry meaning. */
-
-body[data-creative-app=scratch] #source-credit{background:#f5f5f5;color:#666;font:11px Metrophobic,Arial,sans-serif;height:25px;flex-basis:25px}
-
+body[data-creative-app=scratch] #source-credit{background:#f5f5f5;color:#555;font:12px Metrophobic,Arial,sans-serif;height:20px;flex-basis:20px}
 body[data-creative-app=scratch] [class*="menu-bar_menu-bar"]{background:var(--brand);border-radius:0}
-
 body[data-creative-app=scratch] [class*="gui_body-wrapper"]{background:#f5f5f5}
-
 body[data-creative-app=scratch] [class*="stage-header_stage-header"]{background:white}
-
 body[data-creative-app=scratch] [class*="menu-bar_main-menu"]{font-family:Metrophobic,Arial,sans-serif}
-
-/* Datatræner keeps its data, training and hardware functions and upstream credit. */
-
-/* One common header, so tools do not lose their canvas to stacked chrome. */
-
-#creative-app-header{height:64px;min-height:64px;flex-basis:64px;padding:0 20px;gap:18px}
-
-.creative-app-brand strong{font-size:25px;font-weight:bold}
-
-.creative-app-brand small{font-size:9px}
-
-.creative-app-brand>div{min-width:125px}
-
-#creative-app-header>button{background:#f5f5f5;color:#333;border-color:var(--brand);font-size:14px;font-weight:700;white-space:nowrap;min-height:44px}
-
-#creative-app-header>p{font-size:14px}
-
-body.creative-project-header.elevhub-project-ready{padding-top:0!important}
-
-#creative-app-header #elevhub-project-bar{position:static;min-width:0;flex:1;height:auto;padding:0;background:transparent;border:0;gap:7px;font:13px Metrophobic,Arial,sans-serif}
-
-#creative-app-header #elevhub-project-bar button{padding:8px 11px;min-height:44px;white-space:nowrap}
-
-#creative-app-header #elevhub-project-bar span{font-size:12px;white-space:normal;line-height:1.3;max-height:34px}
-
-body[data-creative-app=scratch] #source-credit{height:20px;flex-basis:20px;font-size:10px}
-
-#creative-app-help{width:960px;font-size:16px}
-
-.creative-app-help-grid{grid-template-columns:.8fr 1.2fr}
-
-.creative-app-help-copy{padding:32px}
-
-.creative-app-help-copy h2{font-size:37px}
-
-.creative-app-intro{font-size:16px}
-
-.creative-app-ideas summary{font-size:18px}
-
-.creative-app-ideas p{font-size:16px}
-
-.creative-app-tip{font-size:15px;background:#f5f5f5}
-
-.creative-app-close{width:42px;height:42px;z-index:2}
-
-.creative-first-steps{margin-top:20px;border:1px solid #ddd;padding:13px 16px;background:#f5f5f5}
-
-.creative-first-steps summary{cursor:pointer;color:#333;font-size:16px}
-
-.creative-first-steps ol{padding-left:20px;font-size:15px}
-
-.creative-first-steps li{margin:15px 0}
-
-.creative-first-steps p{margin:5px 0;color:#555}
-
-.creative-app-help-copy summary:focus-visible{outline:3px solid var(--brand);outline-offset:3px}
-
-.creative-app-brand{flex-shrink:0}
-
-@media(max-width:1150px){.creative-app-brand small{display:none}#creative-app-header{gap:12px}#creative-app-header #elevhub-project-bar span{max-width:135px}#creative-app-header #elevhub-project-bar button{font-size:12px;padding:8px}.creative-app-brand>div{min-width:90px}.creative-app-brand strong{font-size:23px}.creative-app-brand img{width:29px}}
-
-/* Vis hele den app-ejede CC0-figur i hjælpen. */
-
-.creative-app-photo{object-fit:contain;padding:24px;box-sizing:border-box;background:#f5f5f5}
+@media(max-width:1150px){
+  .creative-app-brand small{display:none}
+  #creative-app-header{gap:12px}
+  .creative-app-brand>div{min-width:90px}
+  .creative-app-brand img{width:29px}
+}

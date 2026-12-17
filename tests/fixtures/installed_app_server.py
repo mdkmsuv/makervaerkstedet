@@ -67,6 +67,11 @@ if NATIVE_WINDOWS:
 
 
 class NoSchool:
+    def colours(self):
+        # The real local colour route, with no central connection or submission.
+        return 200, {'colours': [{'hex': '#3678DC', 'name': 'Blå', 'ready': 1},
+                                {'hex': '#E84142', 'name': 'Rød', 'ready': 0}]}
+
     def health(self):
         return 503, {'error': 'Syntetisk offline-test; ingen skoleforbindelse.'}
 

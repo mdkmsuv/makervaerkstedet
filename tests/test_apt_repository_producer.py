@@ -50,7 +50,7 @@ class ModernGateTests(unittest.TestCase):
                     release_set=release_set, app_descriptors=spec['app_descriptors']), spec['install_gate']['sha256'])
 
     def test_app_catalog_growth_keeps_all_packages_bound_to_native_gate(self):
-        spec = self.inputs('app', [descriptor(project=False), descriptor('lommeregner', 8890, project=False)])
+        spec = self.inputs('app', [descriptor(project=False), descriptor('quiz-demo', 8890, project=False)])
         self.assertEqual(apt.validate_install_gate(spec['install_gate'], spec['packages'],
             release_set='app', app_descriptors=spec['app_descriptors']), spec['install_gate']['sha256'])
         with self.assertRaises(ValueError):

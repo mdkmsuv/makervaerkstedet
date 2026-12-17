@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "files": [
+    {
+      "source": "apps/tegnprint/web/index.html",
+      "path": "usr/share/makervaerkstedet/apps/tegnprint/www/index.html",
+      "tree": false
+    },
+    {
+      "source": "apps/tegnprint/web/studio.css",
+      "path": "usr/share/makervaerkstedet/apps/tegnprint/www/studio.css",
+      "tree": false
+    },
+    {
+      "source": "apps/tegnprint/web/studio.js",
+      "path": "usr/share/makervaerkstedet/apps/tegnprint/www/studio.js",
+      "tree": false
+    },
+    {
+      "source": "apps/tegnprint/web/print.js",
+      "path": "usr/share/makervaerkstedet/apps/tegnprint/www/print.js",
+      "tree": false
+    },
+    {
+      "source": "apps/tegnprint/web/vendor/tegnprint-engine.js",
+      "path": "usr/share/makervaerkstedet/apps/tegnprint/www/vendor/tegnprint-engine.js",
+      "tree": false
+    },
+    {
+      "source": "apps/tegnprint/web/vendor/tegnprint-engine.js.LEGAL.txt",
+      "path": "usr/share/makervaerkstedet/apps/tegnprint/www/vendor/tegnprint-engine.js.LEGAL.txt",
+      "tree": false
+    },
+    {
+      "source": "apps/tegnprint/web/assets/licenses/clipper-LICENSE.txt",
+      "path": "usr/share/makervaerkstedet/apps/tegnprint/www/assets/licenses/clipper-LICENSE.txt",
+      "tree": false
+    },
+    {
+      "source": "apps/tegnprint/web/assets/licenses/three-LICENSE.txt",
+      "path": "usr/share/makervaerkstedet/apps/tegnprint/www/assets/licenses/three-LICENSE.txt",
+      "tree": false
+    }
+  ]
+}

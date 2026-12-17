@@ -32,10 +32,11 @@ Søg efter symboler med `rg`; kortet erstatter ikke koden.
 | Signeret feed, appkatalog og apt-repository | `scripts/build_simple_feed.py`, `build_app_catalog.py`, `build_apt_repository.py` |
 | Kildeeksport og offentlighed | `scripts/export_build_source.py`, `scripts/public_source.py`, `deployment/public-source-manifest.json` |
 
-## De fem appkilder
+## De seks appkilder
 
-Hver app har en `README.md` med kilde, byg, kontrakt og prøver. Lommeregneren
-i `apps/lommeregner/` er en sjette testapp og SDK-eksempel.
+Hver app har en `README.md` med kilde, byg, kontrakt og prøver.
+Se [appguidens eksempler](NY-APP-GUIDE.md#1-opret-og-prøv-den-mindste-app)
+for at oprette en quiz uden lagring eller en idébog med lokale projekter.
 
 | App | Rediger her | Byg |
 |---|---|---|
@@ -43,7 +44,8 @@ i `apps/lommeregner/` er en sjette testapp og SDK-eksempel.
 | Folie | `apps/folie/web/`; filerne hedder `laser.*` | `npm run build:laser` → `apps/folie/build.mjs` |
 | 3D-værksted | `apps/3dprint/web/model3d/`, `model3d.html`, `model3d.css` | `npm run build:model3d` → `apps/3dprint/build.mjs` |
 | Scratch | `apps/scratch/web/`, `apps/scratch/build/` | Appens låste upstream-byg og kvittering; pakkes kun med `--scratch-lock` |
-| micro:bit | `apps/microbit/web/` | Statiske filer; MakeCode er ekstern |
+| micro:bit | `apps/microbit/web/` | Statiske filer. MakeCode er ekstern |
+| Tegn og print | `apps/tegnprint/web/` og `apps/tegnprint/src/` | `node apps/tegnprint/build.mjs` |
 
 `npm run build` bygger systemets viewer og Folie. Ignorerede
 browseroutputs skal bygges med de låste afhængigheder og beholde

@@ -35,6 +35,212 @@ async function saved(page, click) {
 async function exported(page) {
   return page.evaluate(async () => await (await window.ElevhubProjectAdapter.export()).text());
 }
+const workshopFonts = ['metrophobic','archivo-black','bebas-neue','bungee','dm-mono','old-standard-tt',
+  'patrick-hand','permanent-marker','rye','sniglet','stardos-stencil','unifrakturmaguntia'];
+
+async function workshopFontPicker(page) {
+  const picker = page.getByRole('combobox', {name:'Skrifttype', exact:true});
+  assert.equal(await picker.count(), 1, 'Text properties include a font picker');
+  assert.deepEqual(await picker.locator('option').evaluateAll(options => options.map(option => option.value)), workshopFonts);
+  return picker;
+}
+
+async function openFontProject(page, content) {
+  await page.evaluate(content => window.ElevhubProjectAdapter.import(new Blob([content])), content);
+}
+
+function svgFontPaths(svg) {
+  assert.doesNotMatch(svg, /<text\b|NaN/);
+  return [...svg.matchAll(/<path\b[^>]*\bd="([^"]+)"/g)].map(match => {
+    assert(match[1].split(/(?=M)/i).every(contour => /z$/i.test(contour.trim())), 'Font outlines are closed');
+    return match[1];
+  });
+}
+
+async function testLaserFonts(page) {
+  await page.locator('[data-add-type="text"]').click();
+  const picker = await workshopFontPicker(page);
+  const input = page.locator('#textContent');
+  assert(await input.evaluate(field => document.activeElement === field), 'Adding text focuses the text field');
+  await input.fill('Skole ÆØÅ æøå 2026');
+  await input.press('Tab');
+  await picker.selectOption('archivo-black');
+  await page.waitForFunction(() => [...document.fonts].some(font =>
+    font.family === 'WorkshopFont-archivo-black' && font.status === 'loaded'));
+  const project = JSON.parse(await exported(page));
+  const source = project.project.objects.find(object => object.type === 'text');
+  assert.equal(source.font, 'archivo-black');
+  await page.locator('#undoButton').click();
+  assert.equal(await picker.inputValue(), 'metrophobic');
+
+  // Test every emitted shape and nested font selection in one isolated submission.
+  const children = workshopFonts.map((key, index) => {
+    const object = {...source, id: 'test-font-' + index, name: key, x: 5, y: 5};
+    if (key === 'metrophobic') delete object.font;
+    else object.font = key;
+    return object;
+  });
+  project.project.objects = [{...source, id:'test-font-group', name:'Skrifttypeprøve', type:'group',
+    x:10, y:10, width:70, height:30, children}];
+  project.project.selectedIds = ['test-font-group'];
+  await openFontProject(page, JSON.stringify(project));
+  const reopened = JSON.parse(await exported(page));
+  assert.deepEqual(reopened.project.objects[0].children.map(object => object.font), children.map(object => object.font));
+
+  let submission;
+  await page.route('**/api/laser/submit', route => {
+    submission = route.request().postDataJSON();
+    return route.fulfill({status:202, json:{queued:true,requestId:submission.requestId}});
+  });
+  await page.locator('#reviewButton').click();
+  await page.locator('#reviewStudentName').fill('Syntetisk elev');
+  await page.locator('#reviewClass').fill('QA-6');
+  const reply = page.waitForResponse(response => new URL(response.url()).pathname === '/api/laser/submit');
+  await page.locator('#submitTestButton').click();
+  assert.equal((await reply).status(), 202);
+  await page.locator('#successHeading').filter({hasText:'venter på forbindelse'}).waitFor();
+  const paths = svgFontPaths(submission.svg);
+  assert.equal(paths.length, workshopFonts.length);
+  assert.equal(new Set(paths).size, workshopFonts.length);
+}
+
+async function testFolieFonts(page) {
+  await page.locator('#add-text').click();
+  const picker = await workshopFontPicker(page);
+  for (let step = 0; step < 2; step++) {
+    await page.locator('#workspace').press('Shift+ArrowRight');
+    await page.locator('#workspace').press('Shift+ArrowDown');
+  }
+  const input = page.locator('#text-value');
+  await input.fill('ÆØÅ æøå');
+  await input.press('Tab');
+  const paths = new Set();
+  for (const key of workshopFonts) {
+    if (key !== 'metrophobic') {
+      await picker.selectOption(key);
+      await page.waitForFunction(key => document.querySelector('#text-font').value === key &&
+        document.querySelector('#text-font-status').textContent === '', key);
+      assert((await exported(page)).includes('&quot;font&quot;:&quot;' + key + '&quot;'), key + ' is saved');
+    }
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export-button').click()]);
+    const svg = await fs.promises.readFile(await download.path(), 'utf8');
+    const [outline] = svgFontPaths(svg);
+    assert(outline, key + ' exports a contour');
+    paths.add(outline);
+  }
+  assert.equal(paths.size, workshopFonts.length);
+  const project = await exported(page);
+  await openFontProject(page, project);
+  await page.locator('#object-list button').filter({hasText:'ÆØÅ æøå'}).click();
+  assert.equal(await picker.inputValue(), 'unifrakturmaguntia');
+  await input.fill('Folie ÆØÅ');
+  await input.press('Tab');
+  await page.waitForFunction(() => document.querySelector('#object-list').textContent.includes('Folie ÆØÅ'));
+  assert((await exported(page)).includes('&quot;font&quot;:&quot;unifrakturmaguntia&quot;'));
+  await page.locator('#delete').click();
+}
+
+async function testFolieDrawingTools(page) {
+  const shapeLabels = page.locator('.tool-grid [data-add] span');
+  assert.deepEqual(await shapeLabels.allTextContents(), [
+    'Firkant', 'Afrundet', 'Cirkel', 'Oval', 'Trekant', 'Stjerne', 'Hjerte',
+    'Rombe', 'Femkant', 'Sekskant', 'Pil', 'Mærke'
+  ]);
+  assert.equal(await page.getByRole('button', {name:'Gravér', exact:false}).count(), 0);
+  assert.equal(await page.getByRole('button', {name:'Send til læreren'}).count(), 0);
+  await page.getByRole('button', {name:'Trekant', exact:true}).click();
+  const align = page.getByRole('button', {name:'Juster', exact:true});
+  const panel = page.getByRole('dialog', {name:'Juster', exact:true});
+  const reference = panel.getByLabel('Juster i forhold til');
+  await align.click();
+  assert.equal(await reference.inputValue(),'page');
+  assert(await reference.locator('option[value=selection]').isDisabled());
+  assert(await panel.locator('#align-distribute').isHidden());
+  const beforeAlignment=await exported(page);
+  await reference.evaluate(node=>{node.value='selection';node.dispatchEvent(new Event('change'));});
+  assert.match(await panel.locator('#align-help').innerText(),/mindst to/);
+  assert(await panel.getByRole('button',{name:'Venstre',exact:true}).isDisabled());
+  assert.equal(await exported(page),beforeAlignment,'one part is never silently aligned to the whole mat');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', {name:'Oval', exact:true}).click();
+  const triangle = page.getByRole('checkbox', {name:'Markér Trekant', exact:true});
+  await triangle.press('Space');
+  assert.equal(await triangle.isChecked(), true);
+  assert.equal(await triangle.evaluate(control => document.activeElement === control), true);
+
+  await align.click();
+  assert.equal(await reference.inputValue(),'selection');
+  assert(await reference.locator('option[value=selection]').isEnabled());
+  await reference.selectOption('page');
+  await panel.getByRole('button', {name:'Venstre', exact:true}).click();
+  await page.keyboard.press('Escape');
+  assert.equal(await align.evaluate(control => document.activeElement === control), true);
+  const bounds = () => page.locator('#items .visible-shape path').evaluateAll(paths =>
+    paths.map(path => { const {x, y, width, height} = path.getBBox(); return {x, y, width, height}; }));
+  assert((await bounds()).every(box => Math.abs(box.x) < 0.02), 'Both parts align to the mat edge');
+
+  const workspace = page.locator('#workspace');
+  await workspace.press('Control+d');
+  assert.equal(await page.locator('#export-button').isEnabled(), false, 'Identical contours would cut twice');
+  assert.match(await page.locator('#drawing-issues').textContent(), /ligger præcis oven på/);
+  await workspace.press('Shift+ArrowRight');
+  await workspace.press('Control+d');
+  const placed = await bounds();
+  assert.equal(placed.length, 6);
+  assert(Math.abs(placed[2].x - 5) < 0.02 && Math.abs(placed[4].x - 10) < 0.02, 'Ctrl+D repeats the last move');
+  await page.locator('#undo').click();
+  assert.equal((await bounds()).length, 4);
+  await page.locator('#redo').click();
+  assert.equal((await bounds()).length, 6);
+
+  const parts = page.locator('#object-list');
+  await parts.getByRole('button', {name:/^Trekant/}).first().click();
+  const before = (await bounds())[0];
+  await page.getByRole('button', {name:'Drej 90 grader mod højre'}).click();
+  assert(Math.abs((await bounds())[0].height - before.width) < 0.02);
+  await page.locator('#undo').click();
+  await page.locator('#zoom-in').click();
+  await page.getByRole('button', {name:'Vis hele tegningen', exact:true}).click();
+  assert.equal(await page.locator('#zoom-value').textContent(), '100 %');
+
+  await page.getByRole('button', {name:'Se skærelinjer', exact:true}).click();
+  const preview = page.getByRole('dialog', {name:'Dine skærelinjer'});
+  const [cutterFile] = await Promise.all([page.waitForEvent('download'),
+    preview.getByRole('button', {name:'SVG til Brother', exact:false}).click()]);
+  const svg = await fs.promises.readFile(await cutterFile.path(), 'utf8');
+  assert.match(svg, /width="296mm" height="298mm"/);
+  assert.equal((svg.match(/<path\b/g) || []).length, 6);
+  assert.doesNotMatch(svg, /engrave|<text\b|<image\b/);
+  await preview.getByRole('button', {name:'Tegn videre'}).click();
+  await workspace.press('Control+a');
+  await page.locator('#delete').click();
+
+  await page.getByRole('button', {name:'Trekant', exact:true}).click();
+  await workspace.press('Control+d');
+  const handle = await page.locator('#selection [data-rotate]').boundingBox();
+  const center = await page.locator('#items .visible-shape path').first().evaluate(path => {
+    const {x, y, width, height} = path.getBBox();
+    const point = new DOMPoint(x + width / 2, y + height / 2).matrixTransform(path.getScreenCTM());
+    return {x:point.x, y:point.y};
+  });
+  const handlePoint = {x:handle.x + handle.width / 2, y:handle.y + handle.height / 2};
+  assert.equal(await page.evaluate(({x, y}) => document.elementFromPoint(x, y)?.hasAttribute('data-rotate'), handlePoint),
+    true, 'The rotation handle stays reachable near the mat edge');
+  await page.mouse.move(handlePoint.x, handlePoint.y);
+  await page.mouse.down();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(center.x - (handlePoint.y - center.y), center.y + (handlePoint.x - center.x), {steps: 4});
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await workspace.press('Control+d');
+  const rotated = await bounds();
+  assert.equal(rotated.length, 3);
+  assert(Math.abs(rotated[1].height - rotated[0].width) < 0.02, 'Dragging the handle turns the copy 90°');
+  assert(Math.abs(rotated[2].width - rotated[0].width) < 0.02, 'Ctrl+D repeats the turn');
+  await workspace.press('Control+a');
+  await page.locator('#delete').click();
+}
+
 async function newContext() {
   const context = await browser.newContext({viewport: {width: 1440, height: 950}});
   await context.route('**/*', async route => {
@@ -120,6 +326,54 @@ async function microbitLayout(page) {
     assert(state.frame.height>state.viewport.height/2); assert(state.documentWidth<=state.viewport.width,'Native outer document fits the viewport');
   }
 }
+async function checkInstalledPrintReceipt(page) {
+  // Synthetic receipts only. The fixture refuses any contact with school equipment.
+  const posts = [];
+  const submit = async route => {
+    const headers = route.request().headers();
+    posts.push({file:decodeURIComponent(headers['x-filename']), id:headers['x-request-id'], colour:headers['x-colour']});
+    if (posts.length === 1) return route.fulfill({status:201, json:{id:'', status:'queued'}});
+    return route.fulfill({status:201, json:{id:posts.length === 2 ? 'a'.repeat(32) : 'b'.repeat(32),status:'queued'}});
+  };
+  await page.route('**/api/jobs', submit);
+  try {
+    const open = page.locator('#send-print'), dialog = page.locator('#print-dialog');
+    const colours = page.waitForResponse(response => response.url().endsWith('/api/print/colours'));
+    await open.click();
+    assert.equal((await colours).status(), 200);
+    await dialog.getByRole('radio', {name:'Blå',exact:true}).check();
+    await dialog.getByRole('button', {name:'Send til printkøen'}).click();
+    await dialog.getByText('Printet blev ikke bekræftet').waitFor();
+    assert(await dialog.locator('#print-receipt').isHidden());
+    await dialog.getByRole('button', {name:'Prøv igen'}).press('Enter');
+    await dialog.getByText('Din model er modtaget').waitFor();
+    assert.deepEqual(posts[0], posts[1]);
+    assert.equal(posts[1].file, 'Installeret-3D.stl');
+    assert.equal(posts[1].colour, '#3678DC');
+    assert.equal(await dialog.locator('#print-number').textContent(), 'AAAAAAAA');
+    await page.keyboard.press('Escape');
+    await open.click();
+    await dialog.getByText('Modellen er allerede sendt').waitFor();
+    const another = dialog.getByRole('button', {name:'Send en ekstra kopi'});
+    assert(await another.isDisabled());
+    await dialog.getByRole('radio', {name:'Rød'}).check();
+    assert(await another.isEnabled());
+    assert.equal(posts.length, 2);
+    await another.press('Enter');
+    await dialog.getByText('Din model er modtaget').waitFor();
+    assert.notEqual(posts[1].id, posts[2].id);
+    assert.equal(posts[2].colour, '#E84142');
+    await page.keyboard.press('Escape');
+    await open.click();
+    await dialog.getByRole('radio', {name:'Blå'}).check();
+    assert(await another.isDisabled());
+    assert.equal(await dialog.locator('#print-number').textContent(), 'AAAAAAAA');
+    assert.equal(posts.length, 3);
+    await page.keyboard.press('Escape');
+    report.printReceipts = {localColours:true, sameRequestOnMissingReceipt:true, separateCopy:true};
+  } finally { await page.unroute('**/api/jobs', submit); }
+}
+
 async function model3dLayout(page, project) {
   // School website skins describe document pages. Their late generic main
   // rule must not turn the installed editor into a centred article column.
@@ -143,15 +397,16 @@ async function model3dLayout(page, project) {
     });
     const layout = await page.evaluate(() => {
       const box = selector => {const r=document.querySelector(selector).getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom};};
-      return {editor:box('.editor'),workspace:box('#workspace'),canvas:box('#canvas canvas'),status:box('.status-bar'),send:box('#send-print'),snap:box('.snap-control'),scrollWidth:document.documentElement.scrollWidth};
+      return {editor:box('.editor'),workspace:box('#workspace'),canvas:box('#canvas canvas'),properties:box('#selection-controls'),status:box('.status-bar'),send:box('#send-print'),snap:box('.snap-control'),scrollWidth:document.documentElement.scrollWidth};
     });
     report.model3dLayout.push({viewport,...layout});
     if (process.env.MKV_BROWSER_REPORT) await page.screenshot({path:path.join(process.env.MKV_BROWSER_REPORT,`3dprint-layout-${viewport.width}.png`),fullPage:true});
     assert.equal(layout.editor.x,0,'School article margins must not centre the 3D editor');
     assert.equal(layout.editor.width,viewport.width,'3D editor must use the whole viewport width');
-    assert.equal(layout.canvas.right,viewport.width,'Canvas must reach the right edge');
+    assert.equal(layout.canvas.right,layout.workspace.right,'Canvas must fill its workspace');
+    assert.equal(layout.properties.right,viewport.width,'The selected figure panel must reach the right edge');
     assert(layout.status.bottom <= viewport.height + 1,'Status must fit below the canvas');
-    for (const control of [layout.send,layout.snap]) assert(control.x>=0 && control.right<=viewport.width && control.y>=54 && control.bottom<=viewport.height,'Editor controls must stay on screen');
+    for (const control of [layout.send,layout.snap]) assert(control.x>=0 && control.right<=viewport.width && control.y>=0 && control.bottom<=viewport.height,'Editor controls must stay on screen');
     assert.equal(layout.scrollWidth,viewport.width,'Editor must not introduce horizontal page scrolling');
     assert.equal(await page.evaluate(() => document.activeElement.id),'workspace','Resize must preserve project keyboard focus');
     assert.equal(await page.locator('#object-list button[aria-pressed=true]').count(),1,'Resize must preserve the selected object');
@@ -230,9 +485,12 @@ async function main() {
     const reopened = JSON.parse(await exported(page));
     const geometry = object => ({...object, rounded: Boolean(object.rounded)});
     assert.deepEqual(reopened.project.objects.map(geometry), expected.project.objects.map(geometry));
+    await testLaserFonts(page);
   });
   await run('folie', async page => {
     await namedStart(page, 'Installeret folie');
+    await testFolieFonts(page);
+    await testFolieDrawingTools(page);
     await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--school-brand') === '#157347');
     await page.locator('#library-button').click();
     await page.getByRole('button', {name: 'Tilføj skæremotiv', exact: true}).click();
@@ -251,17 +509,32 @@ async function main() {
     await page.locator('[data-add=box]:not([data-mode])').click();
     await page.waitForFunction(() => document.querySelector('#object-list')?.children.length === 1);
     const expected = JSON.parse(await exported(page)); assert.equal(expected.format, 'makervaerkstedet-3d-project');
-    const meta = await saved(page, () => page.locator('#elevhub-project-save').click());
+    await page.locator('#project-menu > summary').click();
+    const meta = await saved(page, () => page.locator('#project-save').click());
     await page.evaluate(() => window.ElevhubProjectSession.reset());
     assert.equal(await page.locator('#object-list button').count(), 0);
     await page.goto(urls['3dprint'] + '?elevhub_project=' + meta.id);
     await page.waitForFunction(() => document.querySelector('#object-list')?.children.length === 1);
     assert.deepEqual(JSON.parse(await exported(page)).scene, expected.scene);
+    await checkInstalledPrintReceipt(page);
     await model3dLayout(page, meta);
   });
   await run('scratch', async page => {
     await page.waitForFunction(() => document.querySelector('#creative-app-header [data-school-name]')?.textContent === 'Syntetisk QA-skole');
     await namedStart(page, 'Installeret Scratch');
+    await page.setViewportSize({width:1366,height:708});
+    const ideas = page.locator('#creative-app-header > button');
+    await ideas.press('Enter');
+    const help = page.getByRole('dialog',{name:'Lav dit eget spil'});
+    await help.getByText('Fang stjernen',{exact:true}).click();
+    await help.getByText('Kom i gang',{exact:true}).press('Enter');
+    assert.equal(await help.locator('details[open]').count(),1);
+    assert.equal(await help.locator('li:visible').count(),3);
+    assert.equal(await help.evaluate(el=>el.scrollHeight<=el.clientHeight),true);
+    if(process.env.MKV_BROWSER_REPORT) await page.screenshot({path:path.join(process.env.MKV_BROWSER_REPORT,'scratch-hjaelp.png')});
+    await page.keyboard.press('Escape');
+    await help.waitFor({state:'hidden',timeout:3000});
+    assert(await ideas.evaluate(el=>document.activeElement===el));
     const sprite = page.getByPlaceholder('Navn', {exact: true}); await sprite.fill('Installeret kat'); await sprite.press('Enter');
     await page.waitForFunction(() => window.ElevhubProjectAdapter.signature().includes('Installeret kat'));
     const meta = await saved(page, () => page.locator('#elevhub-project-save').click());

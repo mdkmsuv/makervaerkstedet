@@ -15,12 +15,33 @@ udvides efter behov og gemmes i projektet. Lærerens laserstation afgør,
 hvor pladen kan placeres på det valgte materiale.
 Eleven kan vælge at fjerne det urørte nøgleringseksempel ved indsættelsen.
 
+Vælg **Skrifttype** på et tekstobjekt. Alle 12 skrifttyper virker offline,
+og projektfilen gemmer valget. [Skrifttyper og licenser](web/assets/workshop-fonts/README.md).
+
+## Skærelinjer og former
+
+Vælg en figur, tekst eller flere dele, og tryk **Outline** ved siden af
+tegnefladen. Se den nye kant, vælg afstand fra 0,1 til 30 mm og runde eller
+skarpe hjørner. Vælg eventuelt **Medtag indvendige huller**. **Tilføj
+skærelinje** indsætter en selvstændig del med handlingen Skær. Originalen
+beholder sin handling. Vil du kun skære yderkanten og gravere motivet, så
+vælg Gravér på motivet. Hele indsættelsen kan fortrydes i ét trin.
+
+Vælg mindst to lukkede former, og åbn **Booleske** ved **Juster** og **Slet**.
+Illustrationerne viser før og efter. **Kombiner** bevarer konturerne og
+kan give et hul. **Sammensæt** fjerner de indre skel. **Træk fra** skærer
+de forreste former ud af den bagerste. **Behold overlap** og **Fjern
+overlap** gør hver sit med det fælles område. Resultatet overtager den
+bagerste forms handling.
+
 ## Kilde
 
 | Fil | Ansvar |
 |---|---|
 | `web/laservaerksted/index.html` | Markup og stilark i én fil |
 | `web/laservaerksted/laser-editor.js` | Editor, projektadapter, bibliotek og aflevering |
+| `web/laservaerksted/laser-offset.js` | Skærelinjer i millimeter efter Folies konturberegning, med Lasers egne tekstkonturer og grupper |
+| `web/laservaerksted/clipper.js` | Lokal kopi af `clipper-lib` 6.4.2 til offline brug. [Licens og kreditering](web/laservaerksted/CLIPPER-LICENSE.txt) |
 | `web/laservaerksted/board-generator.js` | Offline generator fra Skoleværkstedet, Mathias Kusk Damgaard. Kildehash er angivet i filen. |
 | `web/laservaerksted/usb-save.js` | Gem til USB; kun aktiv, når kioskens USB-bro findes |
 | `paper-core.min.js`, `opentype.min.js` | Tredjepart med licensfilerne ved siden af |
@@ -53,6 +74,7 @@ Kør fra produktroden:
 python -B sdk/check_app.py --app laser
 python -B sdk/preview.py --app laser
 python -B -m unittest tests.test_installed_editor_pages tests.test_laser_e2 tests.test_laser_submission_limits -q
+node tests/test_laser_outline_browser.cjs
 ```
 
 Forhåndsvisningen bruger den rigtige lokale gateway uden skoleforbindelse.

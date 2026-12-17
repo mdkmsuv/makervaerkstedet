@@ -7,7 +7,6 @@
   const MAX_WORKSPACE_SIZE = 390;
   const FILE_FORMAT = "laservaerkstedet";
   const ACCEPTED_FILE_FORMATS = new Set([FILE_FORMAT, "laservaerkstedet-test"]);
-  const FONT_URL = "/assets/metrophobic-latin.ttf";
   const SUBMIT_URL = "/api/laser/submit";
   const FILE_VERSION = 2;
   const SUPPORTED_FILE_VERSIONS = new Set([1, 2]);
@@ -16,6 +15,7 @@
   // The same limits apply when editing and reopening the saved JSON.
   const MAX_TOTAL_OBJECTS = 600;
   const MAX_OBJECT_DEPTH = 6;
+  const PATH_MM_DIGITS = 3; // Match the precision of the exported laser paths.
   const MAX_PROJECT_BYTES = 2_000_000;
   const PROJECT_SIZE_ERROR = "Tegningen bliver for stor til at kunne gemmes og åbnes igen. Fjern nogle detaljer, før du fortsætter. Din tegning er ikke ændret.";
   const zoomSteps = [25, 35, 50, 65, 75, 90, 100, 125, 150, 175, 200];
@@ -72,14 +72,31 @@
     alignButton: document.querySelector("#alignButton"),
     alignPanel: document.querySelector("#alignPanel"),
     alignHelp: document.querySelector("#alignHelp"),
+    geometryButton: document.querySelector("#geometryButton"),
+    geometryPanel: document.querySelector("#geometryPanel"),
     geometryMessage: document.querySelector("#geometryMessage"),
-    geometryDisclosure: document.querySelector("#geometryDisclosure")
+    offsetButton: document.querySelector("#offsetButton"),
+    offsetDialog: document.querySelector("#offsetDialog"),
+    offsetDistance: document.querySelector("#offsetDistance"),
+    offsetCorners: document.querySelector("#offsetCorners"),
+    offsetHoles: document.querySelector("#offsetHoles"),
+    offsetPreview: document.querySelector("#offsetPreview"),
+    offsetStatus: document.querySelector("#offsetStatus"),
+    insertOffsetButton: document.querySelector("#insertOffsetButton")
   };
 
-  if (!window.paper) {
+  if (!window.paper || !window.WorkshopTextFonts) {
     elements.statusMessage.textContent = "Figurværktøjerne kunne ikke indlæses. Genåbn den kopierede projektmappe.";
     return;
   }
+
+  const fontCatalog = window.WorkshopTextFonts;
+  const textFonts = fontCatalog.createLoader(buffer => window.opentype.parse(buffer));
+  const textFont = document.querySelector("#textFont");
+  const textFontStatus = document.querySelector("#textFontStatus");
+  let pendingFontChange = null;
+  fontCatalog.addOptions(textFont);
+  fontCatalog.registerPreviewFonts();
 
   const paperScope = new window.paper.PaperScope();
   paperScope.setup(document.createElement("canvas"));
@@ -485,7 +502,7 @@
       shape = svgElement("text", {
         x: object.x,
         y: object.y + object.height * 0.74,
-        "font-family": "Metrophobic, Helvetica, Arial, sans-serif",
+        "font-family": fontCatalog.family(object.font) + ", Metrophobic, Helvetica, Arial, sans-serif",
         "font-size": object.height * 0.72,
         textLength: Math.max(1, object.width),
         lengthAdjust: "spacingAndGlyphs"
@@ -753,6 +770,12 @@
     const hasSelection = objects.length > 0;
     elements.noSelectionMessage.hidden = hasSelection;
     elements.selectionPanel.hidden = !hasSelection;
+    if (objects.length !== 1 || primary?.type !== "text" || pendingFontChange?.object !== primary) {
+      pendingFontChange?.finish(new Error("Markeringen er ændret. Tjek tegningen, og gem igen."));
+      pendingFontChange = null;
+      textFont.value = fontCatalog.keyFor(primary?.font);
+      showTextFontStatus("");
+    }
     if (!hasSelection || !frame) return;
 
     const multi = objects.length > 1;
@@ -798,10 +821,12 @@
 
   function geometryEligibility() {
     const objects = selectedObjects();
-    if (objects.length < 2) return { ok: false, message: "Vælg mindst to lukkede former." };
-    if (objects.some((object) => object.type === "text")) return { ok: false, message: "Tekst skal først laves om til konturer i et rigtigt tegneprogram." };
-    if (objects.some((object) => !objectIsClosed(object))) return { ok: false, message: "Valget indeholder åbne streger. Vælg kun lukkede former." };
-    return { ok: true, message: `${objects.length} lukkede former er klar.` };
+    if (objects.length < 2) return { ok: false, message: "Vælg mindst to lukkede former med Shift eller flueben under »Dele i tegningen«." };
+    if (objects.some((object) => !objectIsClosed(object))) return { ok: false, message: "Vælg kun lukkede former. Fjern flueben ved tekst og åbne streger." };
+    const back = objects[0];
+    const action = back.process === "cut" ? "Skær" : "Gravér";
+    const note = processSummary(objects) === "mixed" ? ` Resultatet får ${action}.` : "";
+    return { ok: true, message: `${objects.length} former valgt. »${back.name}« ligger bagerst.${note}` };
   }
 
   function renderControls() {
@@ -813,6 +838,7 @@
     elements.pasteButton.disabled = !objectClipboard;
     elements.deleteButton.disabled = !hasSelection;
     elements.alignButton.disabled = !hasSelection;
+    elements.offsetButton.disabled = !hasSelection;
     if (!hasSelection && !elements.alignPanel.hidden) closeAlignment(false);
     elements.reviewButton.disabled = state.objects.length === 0;
     document.querySelector("#resetRotationButton").disabled = !hasSelection;
@@ -825,19 +851,18 @@
       elements.alignReference.value = objects.length > 1 ? "selection" : "page";
       lastSelectionCount = objects.length;
     }
+    elements.alignReference.querySelector('[value="selection"]').disabled = objects.length < 2;
     const selectionReferenceInvalid = elements.alignReference.value === "selection" && objects.length < 2;
     document.querySelectorAll("[data-align]").forEach((button) => { button.disabled = !hasSelection || selectionReferenceInvalid; });
     elements.alignHelp.textContent = !hasSelection
       ? "Vælg en del for at justere den på tegnefladen."
       : selectionReferenceInvalid
-        ? "Vælg mindst to dele, når De valgte dele er reference."
+        ? "Vælg mindst to dele, eller vælg Tegnefladen."
         : elements.alignReference.value === "page"
-          ? "De valgte dele justeres i forhold til hele tegnefladen."
-          : "Delene justeres inden for den samlede markering.";
+          ? objects.length === 1 ? "Delen flyttes i forhold til hele tegnefladen." : "Hver del flyttes i forhold til hele tegnefladen."
+          : "Delene flyttes i forhold til hinanden.";
 
-    const eligibility = geometryEligibility();
-    document.querySelectorAll("[data-boolean]").forEach((button) => { button.disabled = !eligibility.ok; });
-    if (!elements.geometryMessage.classList.contains("error")) elements.geometryMessage.textContent = eligibility.message;
+    if (!elements.geometryPanel.hidden) renderGeometryPanel();
   }
 
   function renderAll() {
@@ -881,7 +906,7 @@
     if (!allowObjectChange({ roots: state.objects.length + 1, total: countObjectTree(state.objects) + 1 })) return;
     const shape = SHAPES[type];
     const name = makeUniqueName(type === "text" ? "Ny tekst" : shape.label);
-    commit(`${name} er tilføjet.`, () => {
+    const added = commit(`${name} er tilføjet.`, () => {
       const object = type === "text"
         ? { id: allocateId(), type, name, text: "NY TEKST", width: 54, height: 14, process: "engrave", lockRatio: false }
         : { id: allocateId(), type, name, width: shape.width, height: shape.height, process: "cut", lockRatio: ["circle", "star", "heart", "pentagon", "hexagon"].includes(type) };
@@ -896,6 +921,11 @@
       state.objects.push(object);
       setSelectedIds([object.id]);
     });
+    if (added && type === "text") {
+      const input = document.querySelector("#textContent");
+      input.focus();
+      input.select();
+    }
   }
 
   const appCapabilities = window.ElevhubApp?.capabilities;
@@ -1270,13 +1300,13 @@
   const boardPartNames = { cut: "Pladens kant", "engrave-line": "Graverede streger", "engrave-fill": "Graverede flader" };
   let boardDraft = null;
 
-  function canRemoveBoardExample() {
+  function isUnsavedExample() {
     return state.isStarterExample && JSON.stringify(state.objects) === starterSignature &&
       !window.ElevhubProjectSession?.saveState?.().stored;
   }
 
   function renderBoardExampleChoice(reset = false) {
-    const available = canRemoveBoardExample();
+    const available = isUnsavedExample();
     document.querySelector("#boardExampleChoice").hidden = !available;
     if (reset) removeBoardExample.checked = available;
     document.querySelector("#boardOverlapNote").hidden = !state.objects.length || (available && removeBoardExample.checked);
@@ -1327,7 +1357,7 @@
   function insertBoard() {
     if (!boardDraft) return;
     const { size, layers } = boardDraft;
-    const removeExample = removeBoardExample.checked && canRemoveBoardExample();
+    const removeExample = removeBoardExample.checked && isUnsavedExample();
     const objects = removeExample ? [] : state.objects;
     boardError.hidden = true;
     if (!allowObjectChange({ roots: objects.length + 1, total: countObjectTree(objects) + 1 + layers.length }, boardError)) {
@@ -1710,6 +1740,55 @@
     });
   }
 
+  function showTextFontStatus(message, error = false) {
+    textFontStatus.textContent = message;
+    textFontStatus.classList.toggle("error", error);
+  }
+
+  async function waitForTextFont() {
+    const drawing = state;
+    while (pendingFontChange) {
+      const error = await pendingFontChange.done;
+      if (drawing !== state) throw new Error("Tegningen er skiftet. Gem den nye tegning igen.");
+      if (error) throw error;
+    }
+  }
+
+  async function changeTextFont() {
+    const object = primarySelected();
+    if (selectedObjects().length !== 1 || object?.type !== "text") return;
+    const key = textFont.value;
+    const change = {object};
+    // A save follows the latest choice without waiting for a superseded font.
+    change.done = new Promise(resolve => { change.finish = resolve; });
+    pendingFontChange?.finish(change.done);
+    pendingFontChange = change;
+    let failure;
+    try {
+      const loading = textFonts.load(key);
+      if (loading) {
+        showTextFontStatus("Indlæser " + fontCatalog.details(key).name + " …");
+        await loading;
+      }
+      if (pendingFontChange !== change) return;
+      if (key !== fontCatalog.defaultKey) fontCatalog.checkGlyphs(textFonts.get(key), object.text, key);
+      showTextFontStatus("");
+      if (key === fontCatalog.keyFor(object.font)) return;
+      if (!commit("Skrifttypen er ændret.", () => {
+        if (key === fontCatalog.defaultKey) delete object.font;
+        else object.font = key;
+      })) throw new Error(PROJECT_SIZE_ERROR);
+    } catch (error) {
+      if (pendingFontChange !== change) return;
+      failure = error;
+      textFont.value = fontCatalog.keyFor(object.font);
+      showTextFontStatus(error.message, true);
+    } finally {
+      if (pendingFontChange === change) pendingFontChange = null;
+      change.finish(failure);
+    }
+  }
+
   function handlePropertyChange(event) {
     const input = event.target.closest("[data-property]");
     const objects = selectedObjects();
@@ -1726,13 +1805,22 @@
 
     if (property === "name" || property === "text") {
       if (objects.length !== 1) return;
-      const value = input.value.trim();
+      const value = property === "text" ? input.value.normalize("NFC").trim() : input.value.trim();
       if (!value) {
         input.value = primary[property] || primary.name;
         announce("Feltet må ikke være tomt.");
         return;
       }
       if (value === primary[property]) return;
+      if (property === "text" && primary.font && textFonts.get(primary.font)) {
+        try {
+          fontCatalog.checkGlyphs(textFonts.get(primary.font), value, primary.font);
+          if (!pendingFontChange) showTextFontStatus("");
+        } catch (error) {
+          showTextFontStatus(error.message, true);
+          return;
+        }
+      }
       commit(property === "name" ? "Delen har fået et nyt navn." : "Teksten er ændret.", () => {
         primary[property] = value;
         if (property === "text" && primary.name.startsWith("Tekst:")) primary.name = `Tekst: ${value}`;
@@ -2143,6 +2231,7 @@
   }
 
   function openAlignment() {
+    closeGeometry(false);
     elements.alignPanel.hidden = false;
     elements.alignButton.setAttribute("aria-expanded", "true");
     requestAnimationFrame(() => elements.alignReference.focus({ preventScroll:true }));
@@ -2177,33 +2266,55 @@
     });
   }
 
-  function createResultObject(item, name, process, geometryKind) {
-    const pathData = item.pathData;
+  function renderGeometryPanel() {
+    const eligibility = geometryEligibility();
+    elements.geometryPanel.querySelectorAll("[data-boolean]").forEach((button) => { button.disabled = !eligibility.ok; });
+    elements.geometryMessage.classList.remove("error");
+    elements.geometryMessage.textContent = eligibility.message;
+  }
+
+  function openGeometry() {
+    closeAlignment(false);
+    renderGeometryPanel();
+    elements.geometryPanel.hidden = false;
+    elements.geometryButton.setAttribute("aria-expanded", "true");
+    document.querySelector("#closeGeometryButton").focus({ preventScroll: true });
+  }
+
+  function closeGeometry(restoreFocus = true) {
+    elements.geometryPanel.hidden = true;
+    elements.geometryButton.setAttribute("aria-expanded", "false");
+    if (restoreFocus) elements.geometryButton.focus({ preventScroll: true });
+  }
+
+  function createResultObject({ pathData, fillRule }, name, process, geometryKind) {
     if (!pathData) throw new Error("Der er ingen figur tilbage. Flyt formerne og prøv igen.");
     const normalized = normalizePathData(pathData);
     if (normalized.bounds.width < 0.05 || normalized.bounds.height < 0.05) throw new Error("Der er ingen synlig figur tilbage. Flyt formerne og prøv igen.");
+    if (!validPathData(normalized.pathData)) throw new Error("Figuren er for detaljeret. Vælg færre dele eller en enklere figur.");
+    // Keep the offset's millimetre precision when converting to the editor's 0–100 paths.
+    const digits = geometryKind ? 1 : PATH_MM_DIGITS;
     return {
       id: null,
       type: "path",
       name: makeUniqueName(name),
-      x: round(normalized.bounds.x),
-      y: round(normalized.bounds.y),
-      width: round(normalized.bounds.width),
-      height: round(normalized.bounds.height),
+      x: round(normalized.bounds.x, digits),
+      y: round(normalized.bounds.y, digits),
+      width: round(normalized.bounds.width, digits),
+      height: round(normalized.bounds.height, digits),
       rotation: 0,
       process,
       lockRatio: false,
       pathData: normalized.pathData,
-      fillRule: "evenodd",
+      fillRule: fillRule || "evenodd",
       closed: true,
-      geometryKind
+      ...(geometryKind ? { geometryKind } : {})
     };
   }
 
   function setGeometryMessage(message, error = false) {
     elements.geometryMessage.textContent = message;
     elements.geometryMessage.classList.toggle("error", error);
-    if (error) elements.geometryDisclosure.open = true;
     announce(message);
   }
 
@@ -2252,18 +2363,153 @@
       }
       const resultObject = createResultObject(result, names[kind], process, kind);
       result.remove();
-      commit(messages[kind], () => {
+      const applied = commit(messages[kind], () => {
         resultObject.id = allocateId();
         state.objects = state.objects.filter((object) => !selected.has(object.id));
         state.objects.splice(insertIndex, 0, resultObject);
         setSelectedIds([resultObject.id]);
       });
-      elements.geometryMessage.classList.remove("error");
-      elements.geometryMessage.textContent = messages[kind];
+      if (!applied) {
+        setGeometryMessage(PROJECT_SIZE_ERROR, true);
+        return;
+      }
+      closeGeometry(false);
       focusPrimaryCanvasObject();
     } catch (error) {
       setGeometryMessage(error.message || "Figurværktøjet kunne ikke gennemføre ændringen.", true);
     }
+  }
+
+  // Outline uses the same text, nested group and rotation transforms as laser export.
+  // Keep the preview outside the project until the pupil accepts this exact line.
+  let offsetSession = null;
+
+  function offsetSources(objects) {
+    const sources = [];
+    for (const root of objects) {
+      for (const { item, object } of exportItemsInParent(root)) {
+        try {
+          sources.push({
+            pathData: item.pathData, fillRule: item.fillRule, process: object.process,
+            closed: subpathsOf(item).every((part) => part.closed)
+          });
+        } finally { item.remove(); }
+      }
+    }
+    return sources;
+  }
+
+  function drawOffsetPreview(sources, result, bounds) {
+    const { x, y, width, height } = bounds;
+    const margin = Math.max(0.5, Math.max(width, height) * 0.05);
+    const svg = svgElement("svg", {
+      viewBox: `${x - margin} ${y - margin} ${width + 2 * margin} ${height + 2 * margin}`,
+      "aria-hidden": "true"
+    });
+    for (const source of sources) {
+      svg.append(svgElement("path", {
+        class: source.closed ? "offset-source" : "offset-source is-open",
+        d: source.pathData, "fill-rule": source.fillRule, "vector-effect": "non-scaling-stroke"
+      }));
+    }
+    svg.append(svgElement("path", {
+      class: "offset-line", d: result.pathData, "fill-rule": result.fillRule, "vector-effect": "non-scaling-stroke"
+    }));
+    elements.offsetPreview.replaceChildren(svg);
+  }
+
+  function offsetError(message) {
+    elements.insertOffsetButton.disabled = true;
+    elements.offsetStatus.classList.add("error");
+    elements.offsetStatus.textContent = message;
+  }
+
+  function updateOffset(defer = false) {
+    const session = offsetSession;
+    if (!session?.sources || !elements.offsetDialog.open) return;
+    clearTimeout(session.timer);
+    session.draft = null;
+    elements.insertOffsetButton.disabled = true;
+    elements.offsetStatus.classList.remove("error");
+    const distance = elements.offsetDistance.valueAsNumber;
+    if (!Number.isFinite(distance) || distance < 0.1 || distance > 30) {
+      elements.offsetPreview.replaceChildren();
+      elements.offsetDistance.setAttribute("aria-invalid", "true");
+      offsetError("Vælg en afstand mellem 0,1 og 30 mm.");
+      return;
+    }
+    elements.offsetDistance.removeAttribute("aria-invalid");
+    if (defer) {
+      elements.offsetStatus.textContent = "Opdaterer skærelinjen …";
+      session.timer = setTimeout(() => {
+        if (session === offsetSession) updateOffset();
+      }, 150);
+      return;
+    }
+    try {
+      const result = window.LaserOffset.offsetOutline(session.sources, {
+        distance, corners: elements.offsetCorners.value, holes: elements.offsetHoles.checked
+      });
+      const draft = createResultObject(result, `Skærelinje ${distance.toLocaleString("da-DK")} mm`, "cut");
+      drawOffsetPreview(session.sources, result, draft);
+      const { x, y, width, height } = draft;
+      if (x < -0.02 || y < -0.02 || x + width > state.workspace.widthMm + 0.02 || y + height > state.workspace.heightMm + 0.02) {
+        offsetError("Skærelinjen går ud over tegnefladen. Vælg en mindre afstand, eller flyt delene længere ind.");
+        return;
+      }
+      const count = result.contours === 1 ? "1 lukket kontur" : `${result.contours} lukkede konturer`;
+      const size = [width, height].map(value => value.toLocaleString("da-DK", { maximumFractionDigits: 1 })).join(" × ");
+      const notes = [`${count} · ${size} mm.`];
+      if (result.hasOpenPaths) notes.push("Åbne streger får en kant på begge sider.");
+      if (session.sources.some(source => source.process === "cut")) notes.push("Dele med Skær bliver også skåret langs deres oprindelige kant.");
+      elements.offsetStatus.textContent = notes.join(" ");
+      session.draft = draft;
+      elements.insertOffsetButton.disabled = false;
+    } catch (error) {
+      elements.offsetPreview.replaceChildren();
+      offsetError(error.message);
+    }
+  }
+
+  async function openOffset() {
+    const objects = selectedObjects();
+    if (!objects.length || interactionState) return;
+    clearTimeout(offsetSession?.timer);
+    const session = {};
+    offsetSession = session;
+    if (!elements.offsetDistance.validity.valid) elements.offsetDistance.value = "2";
+    elements.offsetDistance.removeAttribute("aria-invalid");
+    elements.offsetPreview.replaceChildren();
+    elements.insertOffsetButton.disabled = true;
+    elements.offsetStatus.classList.remove("error");
+    elements.offsetStatus.textContent = "Gør skærelinjen klar …";
+    openDialog(elements.offsetDialog, elements.offsetDistance, elements.offsetButton);
+    if (!allowObjectChange({ roots: state.objects.length + 1, total: countObjectTree(state.objects) + 1 }, elements.offsetStatus)) {
+      elements.offsetStatus.classList.add("error");
+      return;
+    }
+    try {
+      if (!window.LaserOffset || !window.ClipperLib) throw new Error("Outline kunne ikke indlæses. Åbn Laserværkstedet igen.");
+      await waitForTextFont();
+      await loadDrawingFonts(objects);
+      if (session !== offsetSession || !elements.offsetDialog.open) return;
+      session.sources = offsetSources(objects);
+      updateOffset();
+    } catch (error) {
+      if (session === offsetSession) offsetError(error.message);
+    }
+  }
+
+  function insertOffset() {
+    const draft = offsetSession?.draft;
+    if (!draft || elements.insertOffsetButton.disabled || !elements.offsetDialog.open) return;
+    const added = commit("Skærelinjen er tilføjet som en ny del.", () => {
+      draft.id = allocateId();
+      state.objects.push(draft);
+      setSelectedIds([draft.id]);
+    }, elements.offsetStatus);
+    if (added) closeDialog(elements.offsetDialog);
+    else offsetError(PROJECT_SIZE_ERROR);
   }
 
   function sizeCanvas() {
@@ -2329,42 +2575,25 @@
   // ---- Aflevering til læreren -------------------------------------------
   // The drawing is sent as the school's outlined laser SVG dialect (see
   // clean_svg in app/laser_server.py): one <g data-operation> per process and
-  // only <path> children. Text becomes Metrophobic outlines, so the laser
+  // only <path> children. Text becomes outlines in its chosen font, so the laser
   // never depends on fonts. The same requestId is reused while the drawing and
   // the pupil's details are unchanged, so a retry never creates a second job.
 
   // An export problem the pupil can act on; other errors get a general message.
   class ExportProblem extends Error {}
 
-  let laserFontPromise = null;
-  let lastSubmission = { signature: "", requestId: "" };
+  let lastSubmission = null;
+  const NO_RECEIPT = "Der kom ikke svar fra afleveringen. Prøv igen med samme tegning. Den kommer kun én gang i køen.";
   let submitting = false;
-
-  function loadLaserFont() {
-    if (!laserFontPromise) {
-      laserFontPromise = fetch(FONT_URL, { cache: "force-cache" })
-        .then((response) => {
-          if (!response.ok) throw new Error("font");
-          return response.arrayBuffer();
-        })
-        .then((buffer) => window.opentype.parse(buffer))
-        .catch((error) => {
-          laserFontPromise = null;
-          throw error;
-        });
-    }
-    return laserFontPromise;
-  }
 
   function textPaperItem(object, font) {
     const value = object.text || "TEKST";
     const size = object.height * 0.72;
-    const glyphs = font.getPath(value, 0, object.height * 0.74, size);
-    const pathData = glyphs.toPathData({ decimalPlaces: 4, flipY: false, optimize: false });
+    const pathData = fontCatalog.outline(font, value, 0, object.height * 0.74, size);
     if (!pathData) return null;
     const advance = font.getAdvanceWidth(value, size);
     const item = paperPath(pathData);
-    // Metrophobic's contours return to their start point without a Z command.
+    // Some font contours return to their start point without a Z command.
     // Glyph outlines are always closed shapes, so mark them closed for filling.
     item.children.forEach((contour) => { contour.closed = true; });
     item.fillRule = "nonzero";
@@ -2376,9 +2605,9 @@
   }
 
   // Like paperItemsInParent, but keeps text and remembers each part's process.
-  function exportItemsInParent(object, font) {
+  function exportItemsInParent(object) {
     if (object.type === "group") {
-      const parts = object.children.flatMap((child) => exportItemsInParent(child, font));
+      const parts = object.children.flatMap(exportItemsInParent);
       const pivot = new paperScope.Point(object.width / 2, object.height / 2);
       parts.forEach(({ item }) => {
         if (object.rotation) item.rotate(object.rotation, pivot);
@@ -2387,6 +2616,12 @@
       return parts;
     }
     if (object.type === "text") {
+      const key = fontCatalog.keyFor(object.font);
+      const font = textFonts.get(key);
+      if (key !== fontCatalog.defaultKey) {
+        try { fontCatalog.checkGlyphs(font, object.text || "TEKST", key); }
+        catch (error) { throw new ExportProblem(error.message); }
+      }
       const item = textPaperItem(object, font);
       return item ? [{ item, object }] : [];
     }
@@ -2405,14 +2640,24 @@
     return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&apos;" })[char]);
   }
 
+  async function loadDrawingFonts(objects) {
+    const keys = new Set();
+    function collectFonts(object) {
+      if (object.type === "text") keys.add(fontCatalog.keyFor(object.font));
+      else if (object.type === "group") object.children.forEach(collectFonts);
+    }
+    objects.forEach(collectFonts);
+    try { await Promise.all([...keys].map(key => textFonts.load(key))); }
+    catch (error) { throw new ExportProblem(error.message); }
+  }
+
   async function exportLaserSvg() {
-    const needsFont = JSON.stringify(state.objects).includes('"type":"text"');
-    const font = needsFont ? await loadLaserFont() : null;
+    await loadDrawingFonts(state.objects);
     const groups = { cut: [], "engrave-fill": [], "engrave-line": [] };
     const outside = [];
     let count = 0;
     state.objects.forEach((root) => {
-      exportItemsInParent(root, font).forEach(({ item, object }) => {
+      exportItemsInParent(root).forEach(({ item, object }) => {
         const bounds = item.bounds;
         if (bounds.left < -0.5 || bounds.top < -0.5 || bounds.right > state.workspace.widthMm + 0.5 || bounds.bottom > state.workspace.heightMm + 0.5) {
           if (!outside.includes(root.name)) outside.push(root.name);
@@ -2422,7 +2667,7 @@
         subpathsOf(item).forEach((path) => {
           if (!path.segments || path.segments.length < 2 && !path.closed) return;
           // Three decimals (1 µm) keeps detailed motifs under the server's path limit.
-          (path.closed ? closed : open).push(path.getPathData(null, 3));
+          (path.closed ? closed : open).push(path.getPathData(null, PATH_MM_DIGITS));
         });
         const name = escapeXml(object.name.slice(0, 60));
         const fillRule = item.fillRule === "nonzero" ? "nonzero" : "evenodd";
@@ -2470,25 +2715,42 @@
     return document.querySelector(id);
   }
 
-  function rememberPupil(name, classroom) {
-    try {
-      sessionStorage.setItem("laservaerksted.pupil", JSON.stringify({ name, classroom }));
-    } catch {}
+  // The project session already knows the pupil. Keep any corrections made
+  // in the review for retries, but never reuse them in another project.
+  let reviewNaming = null;
+  try { sessionStorage.removeItem("laservaerksted.pupil"); } catch {}
+
+  function clearReview() {
+    reviewNaming = null;
+    reviewField("#reviewStudentName").value = "";
+    reviewField("#reviewClass").value = "";
+    lastSubmission = null;
   }
 
-  function rememberedPupil() {
-    try {
-      const stored = JSON.parse(sessionStorage.getItem("laservaerksted.pupil") || "null");
-      if (stored && typeof stored.name === "string" && typeof stored.classroom === "string") return stored;
-    } catch {}
-    return null;
+  function prepareReviewFields() {
+    const naming = window.ElevhubProjectSession?.naming?.() || null;
+    const nameField = reviewField("#reviewStudentName");
+    const classField = reviewField("#reviewClass");
+    if (naming !== reviewNaming) {
+      reviewNaming = naming;
+      nameField.value = naming?.student || "";
+      classField.value = naming?.classroom || "";
+    }
+    setFieldError(nameField, false);
+    setFieldError(classField, false);
+    reviewField("#reviewSubtitle").textContent = nameField.value && classField.value
+      ? "Tjek tegningen, dit navn og din klasse."
+      : "Tjek tegningen, og skriv dit navn og din klasse.";
   }
 
   function setReviewError(message) {
     const node = reviewField("#reviewError");
     node.textContent = message || "";
     node.hidden = !message;
-    if (message) node.scrollIntoView({ block: "nearest" });
+    if (message) {
+      node.scrollIntoView({ block: "nearest" });
+      if (elements.reviewDialog.open) elements.submitTestButton.focus({ preventScroll: true });
+    }
   }
 
   function setFieldError(field, show) {
@@ -2500,8 +2762,11 @@
 
   function setSubmitting(active) {
     submitting = active;
+    const retry = lastSubmission?.uncertain;
+    reviewField("#reviewStudentName").readOnly = active || !!retry;
+    reviewField("#reviewClass").readOnly = active || !!retry;
     elements.submitTestButton.disabled = active;
-    elements.submitTestButton.textContent = active ? "Sender …" : "Aflever til læreren";
+    elements.submitTestButton.textContent = active ? "Sender …" : retry ? "Prøv igen" : "Aflever til læreren";
     elements.cancelReviewButton.disabled = active;
     document.querySelector("#closeReviewButton").disabled = active;
   }
@@ -2515,24 +2780,26 @@
     elements.submitTestButton.hidden = false;
     elements.cancelReviewButton.hidden = false;
     elements.finishReviewButton.hidden = true;
-    setReviewError("");
+    prepareReviewFields();
+    if (lastSubmission?.uncertain) {
+      const pupil = lastSubmission.pupil;
+      if (lastSubmission.drawing === projectAdapter.signature() && reviewNaming === pupil.naming) {
+        reviewField("#reviewStudentName").value = pupil.name;
+        reviewField("#reviewClass").value = pupil.classroom;
+      } else {
+        lastSubmission = null;
+      }
+    }
     setSubmitting(false);
-    document.querySelector("#reviewSubtitle").textContent = "Kontrollér tegningen, og skriv dit navn og din klasse.";
-    setFieldError(reviewField("#reviewStudentName"), false);
-    setFieldError(reviewField("#reviewClass"), false);
-    const pupil = rememberedPupil();
-    const nameField = reviewField("#reviewStudentName");
-    const classField = reviewField("#reviewClass");
-    if (pupil && !nameField.value) nameField.value = pupil.name;
-    if (pupil && !classField.value) classField.value = pupil.classroom;
+    setReviewError(lastSubmission?.uncertain ? NO_RECEIPT : "");
   }
 
   function openReview() {
     if (!state.objects.length) return;
     renderReview();
     const nameField = reviewField("#reviewStudentName");
-    openDialog(elements.reviewDialog, nameField);
-    requestAnimationFrame(() => nameField.select());
+    openDialog(elements.reviewDialog, lastSubmission?.uncertain ? elements.submitTestButton : nameField);
+    if (!nameField.value) requestAnimationFrame(() => nameField.select());
   }
 
   function showSubmissionResult(kind, jobId) {
@@ -2545,7 +2812,7 @@
       receipt.textContent = "Sig det til læreren, så I kan se efter tegningen i laserkøen senere.";
     } else {
       heading.textContent = kind === "duplicate" ? "Tegningen er allerede afleveret" : "Afleveringen er sendt";
-      text.textContent = kind === "duplicate" ? "Tegningen ligger allerede i lærerens laserkø. Der er ikke sendt en ekstra kopi." : "Din tegning ligger nu i lærerens laserkø.";
+      text.textContent = kind === "duplicate" ? "Din tegning er modtaget. Der er ikke sendt en ekstra kopi." : "Din tegning ligger nu i lærerens laserkø.";
       receipt.textContent = jobId ? `Afleveringsnummer: ${jobId.slice(0, 8).toUpperCase()}. Sig nummeret til læreren, hvis I skal finde tegningen.` : "";
     }
     document.querySelector("#reviewSubtitle").textContent = kind === "queued" ? "Tegningen er gemt." : "Tegningen er afleveret.";
@@ -2574,50 +2841,62 @@
     }
     setReviewError("");
     setSubmitting(true);
-    let svg;
-    try {
-      svg = await exportLaserSvg();
-    } catch (error) {
-      setSubmitting(false);
-      setReviewError(error instanceof ExportProblem
-        ? error.message
-        : "Tegningen kunne ikke gøres klar til laseren. Luk og åbn Laserværkstedet, og prøv igen.");
-      return;
+    // A reply may be lost after the teacher's queue accepted the drawing.
+    // Retry the exact saved body, even if a font has since finished loading.
+    const drawing = projectAdapter.signature();
+    const previous = lastSubmission?.pupil;
+    if (lastSubmission?.drawing !== drawing || previous.name !== pupilName || previous.classroom !== classroom) {
+      let svg;
+      try {
+        svg = await exportLaserSvg();
+      } catch (error) {
+        setSubmitting(false);
+        setReviewError(error instanceof ExportProblem
+          ? error.message
+          : "Tegningen kunne ikke gøres klar til laseren. Gem tegningen, og prøv igen.");
+        return;
+      }
+      const project = (state.name || "Min tegning").trim().slice(0, 60) || "Min tegning";
+      const requestId = newRequestId();
+      lastSubmission = {
+        drawing, requestId, pupil: {name: pupilName, classroom, naming: reviewNaming},
+        body: JSON.stringify({ elevnavn: pupilName, klasse: classroom, projekt: project, svg, requestId })
+      };
     }
-    const project = (state.name || "Min tegning").trim().slice(0, 60) || "Min tegning";
-    const signature = JSON.stringify([pupilName, classroom, project, svg]);
-    if (signature !== lastSubmission.signature) lastSubmission = { signature, requestId: newRequestId() };
-    rememberPupil(pupilName, classroom);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
     try {
       const response = await fetch(SUBMIT_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ elevnavn: pupilName, klasse: classroom, projekt: project, svg, requestId: lastSubmission.requestId }),
+        body: lastSubmission.body,
         signal: controller.signal,
         cache: "no-store"
       });
       let payload = null;
       try { payload = await response.json(); } catch {}
-      if (response.status === 202 && payload?.queued) {
+      lastSubmission.uncertain = false;
+      if (response.status === 202 && payload?.queued === true && payload.requestId === lastSubmission.requestId) {
         setSubmitting(false);
         showSubmissionResult("queued");
         return;
       }
-      if (response.ok && typeof payload?.id === "string") {
+      if (response.status === 200 && typeof payload?.id === "string" && /^[a-f0-9]{32}$/.test(payload.id)
+          && typeof payload.duplicate === "boolean") {
         setSubmitting(false);
         showSubmissionResult(payload.duplicate ? "duplicate" : "sent", payload.id);
         return;
       }
+      if (response.ok || response.status >= 500) throw new Error("Unconfirmed submission");
       const message = typeof payload?.error === "string" && payload.error ? payload.error : "";
       setSubmitting(false);
       if (response.status === 423) setReviewError(message || "Læreren har lukket for afleveringer lige nu. Gem projektet, og prøv igen senere.");
       else if (response.status === 413) setReviewError("Tegningen er for stor til at blive sendt. Fjern nogle dele, og prøv igen.");
       else setReviewError(message || "Tegningen kunne ikke afleveres. Prøv igen om lidt.");
     } catch {
+      lastSubmission.uncertain = true;
       setSubmitting(false);
-      setReviewError("Der kom ikke svar fra afleveringen. Prøv igen. Du sender ikke en ekstra kopi ved at prøve igen.");
+      setReviewError(NO_RECEIPT);
     } finally {
       clearTimeout(timer);
     }
@@ -2650,8 +2929,10 @@
     return `${cleaned || "laserprojekt"}.laser.json`;
   }
 
-  function saveProject() {
-    const blob = new Blob([JSON.stringify(projectPayload(), null, 2)], { type: "application/json" });
+  async function saveProject() {
+    let blob;
+    try { blob = await projectAdapter.export(); }
+    catch (error) { announce(error.message); return; }
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -2663,9 +2944,9 @@
     announce(`Projektfilen ${link.download} er hentet.`);
   }
 
-  function finiteNumber(value, label, minimum, maximum) {
+  function finiteNumber(value, label, minimum, maximum, digits = 1) {
     if (!Number.isFinite(value) || value < minimum || value > maximum) throw new Error(`${label} har en ugyldig værdi.`);
-    return round(value);
+    return round(value, digits);
   }
 
   function validateProjectFile(data) {
@@ -2674,7 +2955,7 @@
     const heightMm = Number(data.workspace?.heightMm);
     if (!Number.isInteger(widthMm) || widthMm < DEFAULT_WORKSPACE.widthMm || widthMm > MAX_WORKSPACE_SIZE ||
         !Number.isInteger(heightMm) || heightMm < DEFAULT_WORKSPACE.heightMm || heightMm > MAX_WORKSPACE_SIZE) {
-      throw new Error("Projektfilen har ugyldige mål for tegnefladen.");
+      throw new Error(`Tegnefladen skal være mindst ${DEFAULT_WORKSPACE.widthMm} × ${DEFAULT_WORKSPACE.heightMm} mm og højst ${MAX_WORKSPACE_SIZE} × ${MAX_WORKSPACE_SIZE} mm. Vælg en anden projektfil.`);
     }
     if (!data.project || typeof data.project !== "object") throw new Error("Projektoplysningerne mangler i filen.");
     const name = typeof data.project.name === "string" ? data.project.name.trim() : "";
@@ -2696,14 +2977,16 @@
       const objectName = typeof source.name === "string" ? source.name.trim() : "";
       if (!objectName || objectName.length > 80) throw new Error(`${label} mangler et gyldigt navn.`);
       if (source.process !== "cut" && source.process !== "engrave") throw new Error(`${objectName} har en ukendt handling.`);
+      // Reopening a curved outline must not resize or move it to the nearest 0.1 mm.
+      const digits = source.type === "path" ? PATH_MM_DIGITS : 1;
       const object = {
         id,
         type: source.type,
         name: objectName,
-        x: finiteNumber(Number(source.x), `${objectName}: X`, -widthMm * 2, widthMm * 3),
-        y: finiteNumber(Number(source.y), `${objectName}: Y`, -heightMm * 2, heightMm * 3),
-        width: finiteNumber(Number(source.width), `${objectName}: bredde`, 0.1, widthMm * 2),
-        height: finiteNumber(Number(source.height), `${objectName}: højde`, 0.1, heightMm * 2),
+        x: finiteNumber(Number(source.x), `${objectName}: X`, -widthMm * 2, widthMm * 3, digits),
+        y: finiteNumber(Number(source.y), `${objectName}: Y`, -heightMm * 2, heightMm * 3, digits),
+        width: finiteNumber(Number(source.width), `${objectName}: bredde`, 0.1, widthMm * 2, digits),
+        height: finiteNumber(Number(source.height), `${objectName}: højde`, 0.1, heightMm * 2, digits),
         rotation: finiteNumber(Number(source.rotation || 0), `${objectName}: rotation`, -3600, 3600),
         process: source.process,
         lockRatio: Boolean(source.lockRatio)
@@ -2712,6 +2995,7 @@
         const text = typeof source.text === "string" ? source.text.trim() : "";
         if (!text || text.length > 80) throw new Error(`${objectName} mangler en gyldig tekst.`);
         object.text = text;
+        if (fontCatalog.keyFor(source.font) !== fontCatalog.defaultKey) object.font = source.font;
       }
       if (source.type === "motif") {
         if (!LIBRARY_ITEMS.some((item) => item.id === source.motifId)) throw new Error(`${objectName} har et ukendt SVG-motiv.`);
@@ -2778,19 +3062,25 @@
   }
 
   function isTextEditingTarget(target) {
-    return target instanceof HTMLElement && (target.matches("input, textarea, select") || target.isContentEditable);
+    // In Chromium's in-page picker the key event can target an option inside the select.
+    return target instanceof HTMLElement && (Boolean(target.closest("input, textarea, select")) || target.isContentEditable);
   }
 
   function handleGlobalKeydown(event) {
     // The kiosk uses Alt+Left to return; browser navigation must not move a selected part.
     if (event.altKey && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
     if (event.key === "Escape" && CSS.supports("selector(select:open)") && document.querySelector("select:open")) return;
+    if (event.key === "Escape" && !elements.geometryPanel.hidden) {
+      event.preventDefault();
+      closeGeometry();
+      return;
+    }
     if (event.key === "Escape" && !elements.alignPanel.hidden) {
       event.preventDefault();
       closeAlignment();
       return;
     }
-    if (event.target.closest?.("#alignPanel") && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Delete","Backspace"].includes(event.key)) return;
+    if (event.target.closest?.("#alignPanel, #geometryPanel") && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Delete","Backspace"].includes(event.key)) return;
     if (event.key === "Escape" && cancelInteraction()) {
       event.preventDefault();
       return;
@@ -2829,8 +3119,31 @@
 
   elements.alignButton.addEventListener("click", () => elements.alignPanel.hidden ? openAlignment() : closeAlignment());
   document.querySelector("#closeAlignButton").addEventListener("click", () => closeAlignment());
-  document.addEventListener("pointerdown", (event) => {
+  elements.geometryButton.addEventListener("click", () => elements.geometryPanel.hidden ? openGeometry() : closeGeometry());
+  document.querySelector("#closeGeometryButton").addEventListener("click", () => closeGeometry());
+  function dismissOtherPanels(event) {
     if (!elements.alignPanel.hidden && !elements.alignPanel.contains(event.target) && !elements.alignButton.contains(event.target)) closeAlignment(false);
+    if (!elements.geometryPanel.hidden && !elements.geometryPanel.contains(event.target) && !elements.geometryButton.contains(event.target)) closeGeometry(false);
+  }
+  document.addEventListener("pointerdown", dismissOtherPanels);
+  document.addEventListener("focusin", dismissOtherPanels);
+
+  elements.offsetButton.addEventListener("click", openOffset);
+  elements.offsetDistance.addEventListener("input", () => updateOffset(true));
+  elements.offsetCorners.addEventListener("change", () => updateOffset());
+  elements.offsetHoles.addEventListener("change", () => updateOffset());
+  elements.insertOffsetButton.addEventListener("click", insertOffset);
+  for (const id of ["closeOffsetButton", "cancelOffsetButton"]) {
+    document.getElementById(id).addEventListener("click", () => closeDialog(elements.offsetDialog));
+  }
+  elements.offsetDialog.addEventListener("close", () => {
+    // Native close is queued. Escape followed immediately by Enter can reopen
+    // the dialog before the previous close event arrives.
+    if (elements.offsetDialog.open) return;
+    clearTimeout(offsetSession?.timer);
+    offsetSession = null;
+    elements.offsetPreview.replaceChildren();
+    if (!document.querySelector("dialog[open]")) handleDialogClose();
   });
 
   const libraryDialog = document.querySelector("#libraryDialog");
@@ -2923,6 +3236,7 @@
   });
 
   document.querySelector("#propertyForm").addEventListener("change", handlePropertyChange);
+  textFont.addEventListener("change", changeTextFont);
   elements.processCut.addEventListener("change", () => elements.processCut.checked && setSelectedProcess("cut"));
   elements.processEngrave.addEventListener("change", () => elements.processEngrave.checked && setSelectedProcess("engrave"));
   elements.projectName.addEventListener("change", () => {
@@ -2951,10 +3265,7 @@
     const deltaY = state.workspace.heightMm / 2 - bounds.centerY;
     moveSelected(deltaX, deltaY, objects.length === 1 ? `${objects[0].name} er centreret.` : `${objects.length} dele er centreret.`);
   });
-  elements.alignReference.addEventListener("change", () => {
-    elements.geometryMessage.classList.remove("error");
-    renderControls();
-  });
+  elements.alignReference.addEventListener("change", renderControls);
   document.querySelectorAll("[data-align]").forEach((button) => button.addEventListener("click", () => alignSelected(button.dataset.align)));
   document.querySelectorAll("[data-boolean]").forEach((button) => button.addEventListener("click", () => performGeometry(button.dataset.boolean)));
 
@@ -2977,14 +3288,33 @@
   // Keep the dialog open while a submission is in flight, so the pupil sees the answer.
   elements.reviewDialog.addEventListener("cancel", (event) => { if (submitting) event.preventDefault(); });
 
-  document.querySelector("#newProjectButton").addEventListener("click", () => openDialog(elements.newProjectDialog, document.querySelector("#keepProjectButton")));
+  document.querySelector("#newProjectButton").addEventListener("click", async () => {
+    const session = window.ElevhubProjectSession;
+    if (projectAdapter.inline.active && session && !isUnsavedExample()) {
+      // Detach the saved project before starting a new one. The shared
+      // flow offers save/discard/cancel and resets the previous pupil.
+      if (await session.finish()) {
+        replaceProject(createEmptyProject());
+        await session.begin();
+      }
+      return;
+    }
+    const example = isUnsavedExample();
+    document.querySelector("#newProjectTitle").textContent = example ? "Fjern eksemplet?" : "Start en ny tegning?";
+    document.querySelector("#newProjectHint").textContent = example
+      ? "Du får en tom tegneflade. Du kan fortryde, hvis du vil have eksemplet tilbage."
+      : "Gem tegningen først, hvis du vil kunne åbne den igen.";
+    openDialog(elements.newProjectDialog, document.querySelector("#keepProjectButton"));
+  });
   document.querySelector("#keepProjectButton").addEventListener("click", () => closeDialog(elements.newProjectDialog));
   document.querySelector("#confirmNewProjectButton").addEventListener("click", () => {
     closeDialog(elements.newProjectDialog);
-    try { sessionStorage.removeItem("laservaerksted.pupil"); } catch {}
-    document.querySelector("#reviewStudentName").value = "";
-    document.querySelector("#reviewClass").value = "";
-    commit("En ny tom tegning er klar.", () => { state = createEmptyProject(); });
+    const name = isUnsavedExample() && window.ElevhubProjectSession?.naming?.() ? state.name : "";
+    clearReview();
+    commit("En ny tom tegning er klar.", () => {
+      state = createEmptyProject();
+      if (name) state.name = name;
+    });
     requestAnimationFrame(fitDrawing);
   });
 
@@ -3014,18 +3344,38 @@
 
   function replaceProject(nextProject) {
     cancelInteraction("");
+    if (elements.offsetDialog.open) closeDialog(elements.offsetDialog);
+    closeGeometry(false);
+    closeAlignment(false);
+    elements.offsetDistance.value = elements.offsetDistance.defaultValue;
+    elements.offsetCorners.value = "round";
+    elements.offsetHoles.checked = false;
     state = nextProject;
     history = [];
     future = [];
-    lastSubmission = { signature: "", requestId: "" };
+    clearReview();
     normalizeSelection();
     renderAll();
     requestAnimationFrame(fitDrawing);
   }
 
   // Contract used by the device's shared project service (project-session.js).
+  const checkedProjects = new WeakMap();
+  async function readProject(blob) {
+    if (!blob || typeof blob.text !== "function") throw new Error("Projektet kunne ikke læses.");
+    if (blob.size > MAX_PROJECT_BYTES) throw new Error("Filen er for stor til Laserværkstedet.");
+    if (checkedProjects.has(blob)) return checkedProjects.get(blob);
+    let data;
+    try {
+      data = JSON.parse(await blob.text());
+    } catch {
+      throw new Error("Projektet kunne ikke læses. Vælg et projekt fra Laserværkstedet.");
+    }
+    return validateProjectFile(data);
+  }
   const projectAdapter = {
     type: "laser",
+    titleLimit: elements.projectName.maxLength,
     extension: ".laser.json",
     inline: {
       active: false,
@@ -3047,26 +3397,27 @@
     },
     prepareSave: () => {
       if (interactionState) cancelInteraction("");
-    },
-    export: async () => new Blob([JSON.stringify(projectPayload(), null, 2)], { type: "application/json" }),
-    import: async (blob) => {
-      if (!blob || typeof blob.text !== "function") throw new Error("Projektet kunne ikke læses.");
-      if (blob.size > MAX_PROJECT_BYTES) throw new Error("Filen er for stor til Laserværkstedet.");
-      let data;
-      try {
-        data = JSON.parse(await blob.text());
-      } catch {
-        throw new Error("Projektet kunne ikke læses. Det er måske gemt i den gamle lasereditor.");
+      if (pendingFontChange) {
+        elements.statusMessage.classList.remove("error");
+        announce("Gemmer projektet, når skrifttypen er klar …");
       }
-      replaceProject(validateProjectFile(data));
+      return waitForTextFont();
+    },
+    prepareFinish: waitForTextFont,
+    export: async () => {
+      if (pendingFontChange) await waitForTextFont();
+      return new Blob([JSON.stringify(projectPayload(), null, 2)], { type: "application/json" });
+    },
+    validateImport: async (blob) => { checkedProjects.set(blob, await readProject(blob)); },
+    import: async (blob) => {
+      const project = await readProject(blob);
+      checkedProjects.delete(blob);
+      replaceProject(project);
       return state;
     },
     reset: async () => {
       if (submitting) throw new Error("Vent, til afleveringen er færdig.");
       if (elements.reviewDialog.open) closeDialog(elements.reviewDialog);
-      try { sessionStorage.removeItem("laservaerksted.pupil"); } catch {}
-      document.querySelector("#reviewStudentName").value = "";
-      document.querySelector("#reviewClass").value = "";
       replaceProject(createKeyringProject());
     }
   };
@@ -3076,5 +3427,5 @@
   normalizeSelection();
   renderAll();
   requestAnimationFrame(fitDrawing);
-  if (window.opentype) loadLaserFont().catch(() => {});
+  if (window.opentype) textFonts.load()?.catch(() => {});
 })();

@@ -154,7 +154,7 @@
     }
     .brand-mark .od-icon { --od-icon-size: 25px; }
     .brand-copy { min-width: 0; }
-    .brand-name { display: block; color: var(--text-strong); font-size: 20px; font-weight: 700; line-height: 1.1; }
+    .brand-name { display: block; margin: 0; color: var(--text-strong); font-size: 20px; font-weight: 700; line-height: 1.1; }
     .school-name { display: block; color: var(--muted); font-size: 13px; line-height: 1.35; }
     .prototype-label {
       display: inline-flex;
@@ -277,7 +277,7 @@
 
     .workspace {
       display: grid;
-      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-rows: auto minmax(0, 1fr);
       min-width: 0;
       min-height: 0;
       background: var(--workspace);
@@ -330,25 +330,31 @@
     .work-zone {
       position: relative;
       display: grid;
-      grid-template-columns: 72px minmax(0, 1fr);
+      grid-template-columns: 78px minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) auto;
       min-height: 0;
     }
     .action-strip {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
-      padding: 12px 8px;
+      display: grid;
+      grid-auto-rows: minmax(44px, 58px);
+      align-content: start;
+      justify-items: center;
+      gap: clamp(4px, 3vh - 16px, 8px);
+      min-height: 0;
+      padding: 6px 5px;
+      overflow-y: auto;
+      scrollbar-width: thin;
       background: #f7f7f7;
       border-right: 1px solid var(--line);
     }
     .action-button {
       display: grid;
       place-items: center;
+      align-content: center;
       gap: 2px;
-      width: 58px;
-      min-height: 58px;
-      padding: 5px 2px;
+      width: 100%;
+      min-width: 0;
+      padding: 2px 0;
       color: var(--text-strong);
       background: #fff;
       border: 1px solid var(--line-strong);
@@ -358,6 +364,7 @@
       line-height: 1.1;
     }
     .action-button .od-icon { --od-icon-size: 19px; }
+    .action-button:focus-visible { outline-offset: 0; }
     .action-button:hover:not(:disabled) { background: var(--brand-soft); border-color: var(--brand); }
     .action-button:disabled { color: #777; background: #e5e5e5; border-color: #d0d0d0; }
 
@@ -431,6 +438,7 @@
     .empty-state p { margin-bottom: 16px; }
 
     .canvas-statusbar {
+      grid-column: 1 / -1;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -441,7 +449,7 @@
       border-top: 1px solid var(--line);
       font-size: 13px;
     }
-    #statusMessage { color: var(--text-strong); font-weight: 700; }
+    #statusMessage { color: var(--text-strong); font-weight: 700; overflow-wrap: anywhere; }
     .keyboard-hint { color: var(--muted); }
 
     .inspector-header {
@@ -508,6 +516,8 @@
     .field textarea { min-height: 74px; resize: vertical; }
     .field input:hover, .field textarea:hover { border-color: #8b8b8b; }
     .field input:disabled { color: #666; background: #ededed; }
+    #textFontStatus:not(:empty) { margin: 0; }
+    #textFontStatus.error { color: var(--brand); }
     .field-help { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; }
     .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .input-unit { position: relative; }
@@ -602,8 +612,8 @@
 
     .selection-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; }
     .selection-help { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.4; }
-    .alignment-panel { position:absolute; z-index:30; top:12px; left:88px; width:304px; max-width:calc(100% - 100px); max-height:calc(100% - 24px); overflow-y:auto; padding:12px; border:1px solid var(--line-strong); border-radius:8px; background:#fff; box-shadow:var(--shadow); }
-    .alignment-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px; }
+    .action-panel { position:absolute; grid-row:1 / 2; z-index:30; top:12px; left:88px; width:304px; max-width:calc(100% - 100px); max-height:calc(100% - 24px); overflow-y:auto; padding:12px; border:1px solid var(--line-strong); border-radius:8px; background:#fff; box-shadow:var(--shadow); }
+    .action-panel-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px; }
     
 
     .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
@@ -629,25 +639,54 @@
     .alignment-legend { margin:0; font-size:13px; line-height:1.4; color:var(--text-muted); }
     .alignment-choice:not(:disabled):hover { border-color:var(--brand); background:var(--brand-soft); }
 
-    .alignment-header h2 { margin:0; font-size:18px; }
+    .action-panel-header h2 { margin:0; font-size:18px; }
+    #closeGeometryButton, #closeOffsetButton { font-size: 22px; padding: 0; }
     .alignment-panel .advanced-section-body { padding:0; }
-    .alignment-panel .advanced-section-body label, .alignment-panel .compact-tool-grid .button, .alignment-panel .tool-message { font-size:13px; }
+    .alignment-panel .advanced-section-body label, .alignment-panel .tool-message { font-size:13px; }
     .action-button[aria-expanded="true"] { color:var(--brand); border-color:var(--brand); background:var(--brand-soft); }
     #selectionOverlay .resize-connector { stroke:var(--focus); stroke-width:1; stroke-dasharray:2 2; vector-effect:non-scaling-stroke; pointer-events:none; }
     #selectionOverlay .resize-handle-hit:hover + .resize-handle-visible { fill:var(--brand-soft); stroke:var(--brand); }
 
-    .advanced-section { border: 1px solid var(--line); border-radius: 6px; background: #fff; }
-    .advanced-section > summary { min-height: 42px !important; padding: 7px 9px !important; font-size: 13px; }
-    .advanced-section[open] > summary { border-bottom: 1px solid var(--line); }
     .advanced-section-body { display: grid; gap: 8px; padding: 9px; }
     .advanced-section-body label { display: grid; gap: 4px; color: var(--text-strong); font-size: 12px; font-weight: 700; }
     .advanced-section-body select { width: 100%; min-height: 40px; padding: 6px 8px; color: var(--text-strong); background: #fff; border: 1px solid var(--line-strong); }
-    .compact-tool-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    .compact-tool-grid .button { min-width: 0; min-height: 42px; padding: 6px 5px; font-size: 12px; line-height: 1.25; }
     .tool-message { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
     .tool-message.error { color: #7b1419; }
-    .boolean-explanation { display: grid; gap: 4px; margin: 0; padding-left: 17px; color: var(--muted); font-size: 12px; line-height: 1.35; }
 
+    .geometry-panel {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto minmax(0, 1fr);
+      width: 400px;
+      overflow: hidden;
+    }
+    #geometryMessage { margin-bottom: 10px; font-size: 14px; overflow-wrap: anywhere; }
+    .geometry-choices {
+      display: grid;
+      gap: 7px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 5px;
+      margin: -5px;
+      scroll-padding: 5px;
+    }
+    .geometry-choice {
+      display: grid;
+      grid-template-columns: 112px minmax(0, 1fr);
+      gap: 10px;
+      min-height: 58px;
+      padding: 7px 8px;
+      text-align: left;
+      line-height: 1.25;
+    }
+    .geometry-choice svg { display: block; width: 100%; }
+    .geometry-choice small { display: block; margin-top: 2px; color: var(--text); font-size: 13px; font-weight: 400; }
+    .geometry-choice:not(:disabled):hover { background: var(--brand-soft); border-color: var(--brand); }
+    .geometry-choice:disabled { opacity: 1; background: var(--surface-soft); color: var(--muted); }
+    .geometry-choice:disabled svg { filter: grayscale(1); }
+    .geometry-back { fill: #b6dcee; stroke: #155979; }
+    .geometry-front { fill: #ffc661; stroke: #894a08; }
+    .geometry-result { fill: #17668a; stroke: #15435c; stroke-linejoin: round; }
 
     dialog {
       width: min(680px, calc(100vw - 32px));
@@ -683,6 +722,39 @@
       border-top: 1px solid var(--line);
     }
     .dialog-close { flex: none; }
+    #offsetDialog { width: min(730px, calc(100vw - 32px)); }
+    .offset-layout { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: 20px; }
+    .offset-figure { display: grid; grid-template-rows: 1fr auto; margin: 0; }
+    #offsetPreview {
+      position: relative;
+      min-height: clamp(180px, 38vh, 300px);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+      background: var(--paper);
+    }
+    #offsetPreview svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #offsetPreview:empty::after { content: "Ingen skærelinje at vise"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+    #offsetPreview:empty + .offset-legend { visibility: hidden; }
+    #offsetPreview .offset-source { fill: #e2e2e2; stroke: #626262; stroke-width: 1.2px; }
+    #offsetPreview .offset-source.is-open { fill: none; }
+    #offsetPreview .offset-line { fill: none; stroke: var(--cut); stroke-width: 2.2px; }
+    .offset-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 14px; }
+    .offset-legend span { display: flex; gap: 6px; align-items: center; }
+    .offset-legend span::before { content: ""; width: 16px; height: 10px; background: #e2e2e2; border: 1px solid #626262; }
+    .offset-legend .offset-cut::before { height: 0; background: none; border: 0; border-top: 3px solid var(--cut); }
+    .offset-controls { display: grid; gap: 12px; align-content: start; }
+    .offset-controls .field label { font-size: 15px; }
+    .offset-controls :is(input[type="number"], select) { min-height: var(--control); }
+    .offset-controls select:hover { border-color: #8b8b8b; }
+    .offset-controls .check-row { padding-inline: 0; cursor: pointer; }
+    #offsetDistance[aria-invalid="true"] { border-color: var(--danger); }
+    #offsetStatus { min-height: 4.2em; margin: 0; line-height: 1.4; font-size: 14px; overflow-wrap: anywhere; }
+    #offsetStatus.error { color: var(--danger); }
+    #insertOffsetButton:disabled { opacity: 1; background: #e5e5e5; color: #666; border-color: var(--line-strong); }
+    @media (max-width: 620px) {
+      .offset-layout { grid-template-columns: 1fr; gap: 12px; }
+      #offsetPreview { min-height: 160px; }
+    }
     .review-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(220px, .75fr); gap: 20px; }
     .preview-panel { padding: 12px; background: var(--workspace); border: 1px solid var(--line); border-radius: 6px; }
     #reviewCanvas { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--line-strong); }
@@ -740,6 +812,7 @@
     .success-panel p { max-width: 480px; margin: 0 auto 12px; }
     .help-steps { margin: 0; padding-left: 22px; }
     .help-steps li { margin-bottom: 12px; padding-left: 4px; }
+    #helpDialog .dialog-body:focus-visible { outline-offset: -4px; }
     .field-error { margin: 6px 0 0; color: #8c1d24; font-weight: 700; }
     #successHeading:focus { outline: none; }
     .file-error:not(:empty)::before, .field-error:not(:empty)::before, .tool-message.error:not(:empty)::before { content: "Fejl: "; font-weight: 700; }
@@ -764,9 +837,35 @@
       .editor-layout { grid-template-columns: 188px minmax(0, 1fr) 286px; }
     }
 
-    @media (max-height: 620px) and (min-width: 901px) {
-      body { overflow-y: auto; }
-      .app { height: auto; min-height: 720px; }
+    @media (max-height: 700px) {
+      /* Keep the actions in place when a message below the canvas wraps. */
+      .action-strip { grid-row: 1 / -1; }
+      .canvas-statusbar { grid-column: 2; }
+      .keyboard-hint { display: none; }
+      .geometry-panel { top: 8px; max-height: calc(100% - 16px); padding: 8px 10px; }
+      .geometry-panel .action-panel-header { margin-bottom: 2px; }
+      #geometryMessage { margin-bottom: 6px; }
+      .geometry-choices { gap: 5px; }
+      .geometry-choice { min-height: 46px; padding-block: 4px; }
+    }
+
+    @media (max-height: 620px) {
+      .app { min-height: 480px; }
+      .action-strip { padding-block: 3px; gap: 2px; }
+      .geometry-panel { top: 5px; max-height: calc(100% - 10px); padding-block: 5px; }
+      .geometry-panel .action-panel-header { margin-bottom: 0; }
+      #geometryMessage { font-size: 13px; line-height: 1.25; margin-bottom: 5px; }
+      .geometry-choices { gap: 4px; }
+      .geometry-choice { min-height: var(--control); padding-block: 2px; }
+      #offsetDialog :is(.dialog-header, .dialog-footer) { padding-block: 10px; }
+      #offsetDialog .dialog-body { padding-block: 12px; }
+      .offset-controls { gap: 8px; }
+    }
+
+    @media (max-height: 595px) and (max-width: 1180px), (max-height: 540px) {
+      .work-zone { grid-template-columns: 146px minmax(0, 1fr); }
+      .action-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; padding-block: 6px; }
+      .action-panel { left: 154px; max-width: calc(100% - 162px); }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -800,7 +899,7 @@
           </svg>
         </div>
         <div class="brand-copy">
-          <span class="brand-name">Laserværkstedet</span>
+          <h1 class="brand-name">Laserværkstedet</h1>
           <span class="school-name" data-school-name>Makerværkstedet</span>
         </div>
       </div>
@@ -875,26 +974,6 @@
                 <span>Flyt i trin på 1 mm</span>
               </label>
               <button class="button small" id="centerObjectButton" type="button">Centrer valgt del</button>
-
-              <details class="advanced-section" id="geometryDisclosure">
-                <summary>Booleske</summary>
-                <div class="advanced-section-body">
-                  <p class="tool-message" id="geometryMessage">Vælg mindst to lukkede former.</p>
-                  <div class="compact-tool-grid" aria-label="Figurværktøjer">
-                    <button class="button" type="button" data-boolean="combine">Kombiner</button>
-                    <button class="button" type="button" data-boolean="unite">Sammensæt</button>
-                    <button class="button" type="button" data-boolean="subtract">Træk fra</button>
-                    <button class="button" type="button" data-boolean="intersect">Behold overlap</button>
-                    <button class="button" type="button" data-boolean="exclude">Fjern overlap</button>
-                  </div>
-                  <ul class="boolean-explanation">
-                    <li><strong>Kombiner</strong> samler konturer; en figur indeni bliver et hul.</li>
-                    <li><strong>Sammensæt</strong> smelter overlappende former sammen.</li>
-                    <li><strong>Træk fra</strong> fjerner de forreste former fra den bagerste.</li>
-                    <li>Værktøjerne kræver lukkede former, ikke tekst eller åbne streger.</li>
-                  </ul>
-                </div>
-              </details>
             </div>
           </details>
         </div>
@@ -937,13 +1016,25 @@
               <img class="od-icon" src="/laservaerksted/icons/align-left.svg" width="24" height="24" alt="" aria-hidden="true" draggable="false">
               <span>Juster</span>
             </button>
+            <button class="action-button" id="geometryButton" type="button" aria-controls="geometryPanel" aria-expanded="false" title="Saml former, eller skær dem ud af hinanden">
+              <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 16H2V3H15V8"/><circle cx="15" cy="15" r="7"/>
+              </svg>
+              <span>Booleske</span>
+            </button>
+            <button class="action-button" id="offsetButton" type="button" aria-haspopup="dialog" aria-controls="offsetDialog" title="Lav en skærelinje rundt om de valgte dele">
+              <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="2" width="20" height="20" rx="5"/><rect x="7" y="7" width="10" height="10"/>
+              </svg>
+              <span>Outline</span>
+            </button>
           </div>
 
-          <section class="alignment-panel" id="alignPanel" hidden aria-labelledby="alignPanelTitle">
-            <div class="alignment-header"><h2 id="alignPanelTitle">Juster</h2><button class="button icon-only small" id="closeAlignButton" type="button" aria-label="Luk Juster">×</button></div>
+          <section class="action-panel alignment-panel" id="alignPanel" hidden aria-labelledby="alignPanelTitle">
+            <div class="action-panel-header"><h2 id="alignPanelTitle">Juster</h2><button class="button icon-only small" id="closeAlignButton" type="button" aria-label="Luk Juster">×</button></div>
                 <div class="advanced-section-body">
                   <label for="alignReference">Juster i forhold til
-                    <select id="alignReference">
+                    <select id="alignReference" aria-describedby="alignHelp">
                       <option value="page">Tegnefladen</option>
                       <option value="selection">De valgte dele</option>
                     </select>
@@ -979,6 +1070,60 @@
                 </div>
 
           </section>
+          <section class="action-panel geometry-panel" id="geometryPanel" hidden aria-labelledby="geometryPanelTitle" aria-describedby="geometryMessage">
+            <div class="action-panel-header">
+              <h2 id="geometryPanelTitle">Booleske værktøjer</h2>
+              <button class="button icon-only" id="closeGeometryButton" type="button" aria-label="Luk booleske værktøjer">×</button>
+            </div>
+            <p class="tool-message" id="geometryMessage" role="status">Vælg mindst to lukkede former med Shift eller flueben under »Dele i tegningen«.</p>
+            <div class="geometry-choices" role="group" aria-label="Vælg, hvad der skal ske med formerne">
+              <button class="button geometry-choice" type="button" data-boolean="combine" aria-labelledby="combineLabel" aria-describedby="combineHelp" disabled>
+                <svg viewBox="0 0 104 34" stroke-width="1.6" aria-hidden="true">
+                  <defs>
+                    <path id="geometryArrow" d="M44 17H60M54 11L60 17L54 23" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <g id="geometryOverlap">
+                      <rect class="geometry-back" x="2" y="2" width="24" height="24"/>
+                      <circle class="geometry-front" cx="26" cy="18.5" r="12.5"/>
+                      <use href="#geometryArrow"/>
+                    </g>
+                  </defs>
+                  <rect class="geometry-back" x="5" y="2" width="30" height="30"/>
+                  <circle class="geometry-front" cx="20" cy="17" r="8"/>
+                  <use href="#geometryArrow"/>
+                  <path class="geometry-result" fill-rule="evenodd" d="M69 2H99V32H69Z M76 17a8 8 0 1 0 16 0a8 8 0 1 0-16 0Z"/>
+                </svg>
+                <span><span id="combineLabel">Kombiner</span><small id="combineHelp">En form indeni bliver til et hul.</small></span>
+              </button>
+              <button class="button geometry-choice" type="button" data-boolean="unite" aria-labelledby="uniteLabel" aria-describedby="uniteHelp" disabled>
+                <svg viewBox="0 0 104 34" stroke-width="1.6" aria-hidden="true">
+                  <use href="#geometryOverlap"/>
+                  <path class="geometry-result" transform="translate(64)" d="M2 2H26V6A12.5 12.5 0 1 1 16 26H2Z"/>
+                </svg>
+                <span><span id="uniteLabel">Sammensæt</span><small id="uniteHelp">Smelt formerne sammen til én.</small></span>
+              </button>
+              <button class="button geometry-choice" type="button" data-boolean="subtract" aria-labelledby="subtractLabel" aria-describedby="subtractHelp" disabled>
+                <svg viewBox="0 0 104 34" stroke-width="1.6" aria-hidden="true">
+                  <use href="#geometryOverlap"/>
+                  <path class="geometry-result" transform="translate(64)" d="M2 2H26V6A12.5 12.5 0 0 0 16 26H2Z"/>
+                </svg>
+                <span><span id="subtractLabel">Træk fra</span><small id="subtractHelp">Skær de forreste ud af den bagerste.</small></span>
+              </button>
+              <button class="button geometry-choice" type="button" data-boolean="intersect" aria-labelledby="intersectLabel" aria-describedby="intersectHelp" disabled>
+                <svg viewBox="0 0 104 34" stroke-width="1.6" aria-hidden="true">
+                  <use href="#geometryOverlap"/>
+                  <path class="geometry-result" transform="translate(64)" d="M26 6V26H16A12.5 12.5 0 0 1 26 6Z"/>
+                </svg>
+                <span><span id="intersectLabel">Behold overlap</span><small id="intersectHelp">Behold kun det fælles område.</small></span>
+              </button>
+              <button class="button geometry-choice" type="button" data-boolean="exclude" aria-labelledby="excludeLabel" aria-describedby="excludeHelp" disabled>
+                <svg viewBox="0 0 104 34" stroke-width="1.6" aria-hidden="true">
+                  <use href="#geometryOverlap"/>
+                  <path class="geometry-result" transform="translate(64)" fill-rule="evenodd" d="M2 2H26V26H2Z M26 6a12.5 12.5 0 1 1 0 25a12.5 12.5 0 1 1 0-25Z"/>
+                </svg>
+                <span><span id="excludeLabel">Fjern overlap</span><small id="excludeHelp">Fjern det fælles område.</small></span>
+              </button>
+            </div>
+          </section>
           <div class="canvas-scroll" id="canvasScroll">
             <div class="canvas-holder">
               <div class="paper-frame">
@@ -1008,11 +1153,10 @@
               </div>
             </div>
           </div>
-        </div>
-
-        <div class="canvas-statusbar">
-          <div id="statusMessage" role="status" aria-live="polite">Klar. Tre dele i tegningen.</div>
-          <div class="keyboard-hint">Piletaster flytter 1 mm · Shift flytter 5 mm</div>
+          <div class="canvas-statusbar">
+            <div id="statusMessage" role="status" aria-live="polite">Klar. Tre dele i tegningen.</div>
+            <div class="keyboard-hint">Piletaster flytter 1 mm · Shift flytter 5 mm</div>
+          </div>
         </div>
       </section>
 
@@ -1042,6 +1186,9 @@
               <div class="field" id="textContentField" hidden>
                 <label for="textContent">Tekst</label>
                 <textarea id="textContent" data-property="text" maxlength="80"></textarea>
+                <label for="textFont">Skrifttype</label>
+                <select id="textFont"></select>
+                <p id="textFontStatus" class="field-help" role="status"></p>
               </div>
 
               <fieldset class="property-group">
@@ -1122,6 +1269,47 @@
   </div>
 
 
+  <dialog id="offsetDialog" aria-labelledby="offsetTitle" aria-describedby="offsetHelp">
+    <div class="dialog-shell">
+      <header class="dialog-header">
+        <div>
+          <h2 id="offsetTitle">Skærelinje rundt om de valgte dele</h2>
+          <p id="offsetHelp">Du beholder dine dele. Skærelinjen tilføjes som en ny del.</p>
+        </div>
+        <button class="button icon-only dialog-close" id="closeOffsetButton" type="button" aria-label="Luk Outline">×</button>
+      </header>
+      <div class="dialog-body offset-layout">
+        <figure class="offset-figure">
+          <div id="offsetPreview" role="img" aria-label="Forhåndsvisning af skærelinjen" aria-describedby="offsetStatus"></div>
+          <figcaption class="offset-legend"><span>Valgte dele</span><span class="offset-cut">Ny skærelinje</span></figcaption>
+        </figure>
+        <div class="offset-controls">
+          <div class="field">
+            <label for="offsetDistance">Afstand fra kanten</label>
+            <div class="input-unit">
+              <input id="offsetDistance" type="number" inputmode="decimal" min="0.1" max="30" step="0.1" value="2" required autofocus aria-describedby="offsetDistanceHelp" aria-errormessage="offsetStatus">
+              <span aria-hidden="true">mm</span>
+            </div>
+            <small class="field-help" id="offsetDistanceHelp">Fra 0,1 til 30 mm</small>
+          </div>
+          <div class="field">
+            <label for="offsetCorners">Hjørner</label>
+            <select id="offsetCorners">
+              <option value="round">Runde</option>
+              <option value="miter">Skarpe</option>
+            </select>
+          </div>
+          <label class="check-row"><input id="offsetHoles" type="checkbox">Medtag indvendige huller</label>
+          <p id="offsetStatus" role="status"></p>
+        </div>
+      </div>
+      <footer class="dialog-footer">
+        <button class="button" id="cancelOffsetButton" type="button">Annuller</button>
+        <button class="button primary" id="insertOffsetButton" type="button" disabled>Tilføj skærelinje</button>
+      </footer>
+    </div>
+  </dialog>
+
   <dialog id="boardDialog" aria-labelledby="boardTitle">
     <div class="dialog-shell">
       <header class="dialog-header">
@@ -1194,7 +1382,7 @@
       <header class="dialog-header">
         <div>
           <h2 id="reviewTitle">Se og aflever</h2>
-          <p id="reviewSubtitle">Kontrollér tegningen, og skriv dit navn og din klasse.</p>
+          <p id="reviewSubtitle">Tjek tegningen, dit navn og din klasse.</p>
         </div>
         <button class="button icon-only dialog-close" id="closeReviewButton" type="button" aria-label="Luk og gå tilbage">
           <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"></path></svg>
@@ -1262,8 +1450,8 @@
 
   <dialog id="newProjectDialog" aria-labelledby="newProjectTitle">
     <div class="dialog-shell">
-      <header class="dialog-header"><div><h2 id="newProjectTitle">Start en ny tegning?</h2><p>Din nuværende tegning bliver ikke gemt automatisk.</p></div></header>
-      <div class="dialog-body"><p>Gem projektet først, hvis du vil kunne åbne det igen.</p></div>
+      <header class="dialog-header"><h2 id="newProjectTitle">Start en ny tegning?</h2></header>
+      <div class="dialog-body"><p id="newProjectHint">Gem tegningen først, hvis du vil kunne åbne den igen.</p></div>
       <footer class="dialog-footer">
         <button class="button" id="keepProjectButton" type="button">Behold tegningen</button>
         <button class="button danger" id="confirmNewProjectButton" type="button">Start ny tegning</button>
@@ -1274,15 +1462,17 @@
   <dialog id="helpDialog" aria-labelledby="helpTitle">
     <div class="dialog-shell">
       <header class="dialog-header"><div><h2 id="helpTitle">Sådan kommer du i gang</h2><p>Du kan altid lukke hjælpen og arbejde videre.</p></div></header>
-      <div class="dialog-body">
+      <div class="dialog-body" tabindex="0" role="region" aria-label="Vejledning til tegneværktøjerne">
         <ol class="help-steps">
           <li>Tilføj en af de 12 former, tekst eller et motiv fra <strong>SVG-bibliotek</strong>.</li>
           <li>Vælg en del, eller træk en ramme fra et tomt sted på tegnefladen. Dele helt inden for rammen bliver valgt. Hold Shift nede for at tilføje flere, eller brug flueben i <strong>Dele i tegningen</strong>. Escape annullerer en ramme, du er ved at trække.</li>
-          <li>Flyt med musen eller piletasterne. Træk i de fire hjørner for at ændre størrelse, eller skriv mål i millimeter.</li>
+          <li>Flyt med musen, eller brug piletasterne til at flytte 1 mm. Hold <strong>Shift</strong> nede, mens du trykker på en piletast, for at flytte 5 mm. Træk i hjørnerne for at ændre størrelse, eller skriv mål i millimeter.</li>
           <li>Træk i det runde <strong>drejehåndtag</strong>, eller brug <strong>Drej</strong> i siden. Hold Shift for trin på 15°. Escape annullerer.</li>
           <li><strong>Ctrl+A</strong> markerer alle dele. <strong>Ctrl+C</strong> kopierer, <strong>Ctrl+X</strong> klipper, og <strong>Ctrl+V</strong> indsætter. <strong>Ctrl+Z</strong> fortryder. I tekst- og talfelter gælder genvejene kun feltet.</li>
           <li><strong>Ctrl+D</strong> laver en kopi oven på de valgte dele. Flyt eller drej kopien, og tryk Ctrl+D igen for at gentage. Ctrl+Z fortryder.</li>
           <li>Brug <strong>Grupper</strong>, <strong>Ophæv gruppe</strong> og <strong>Juster</strong>, når flere dele skal arbejde sammen.</li>
+          <li>Vælg mindst to lukkede former. Brug <strong>Booleske</strong> til at samle dem eller skære en form ud af en anden. Pilene viser før og efter.</li>
+          <li>Vælg en eller flere dele, og brug <strong>Outline</strong> til at lave en skærelinje rundt om dem. Vælg afstanden i millimeter.</li>
           <li>Vælg <strong>Skær</strong> for en gennemskæring eller <strong>Gravér</strong> for et mærke på overfladen.</li>
           <li>Brug <strong>Se og aflever</strong>, når tegningen er færdig. Læreren får den i laserkøen. Uden forbindelse til skolens server gemmes afleveringen på computeren og sendes senere.</li>
         </ol>
@@ -1309,10 +1499,13 @@
   </dialog>
 
   <script src="/laservaerksted/paper-core.min.js"></script>
+  <script src="/laservaerksted/clipper.js"></script>
+  <script src="/laservaerksted/laser-offset.js"></script>
   <script src="/laservaerksted/opentype.min.js"></script>
   <script src="/school-theme.js" defer></script>
   <script src="/laservaerksted/usb-save.js"></script>
   <script src="/laservaerksted/board-generator.js"></script>
+  <script src="/assets/workshop-fonts/text-fonts.js"></script>
   <script src="/laservaerksted/laser-editor.js"></script>
 </body>
 </html>

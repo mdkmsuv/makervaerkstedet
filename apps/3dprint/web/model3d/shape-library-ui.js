@@ -9,9 +9,18 @@ import {thumbnailColumns, thumbnailRows, thumbnailSlots} from './form-thumbnail-
 const byId = id => document.getElementById(id);
 const mm = value => value.toLocaleString('da-DK', {maximumFractionDigits: 2});
 const searchAliases = {
-  box: 'terning kube firkant',
-  cylinder: 'stang',
+  box: 'terning kube firkant firkantet plade klods',
+  cylinder: 'stang cirkel rund',
   sphere: 'bold',
+  text: 'navn bogstaver tal ord skriv skrive skrift',
+  'cylinder-6': 'sekskant hexagon',
+  star: 'stjerne stjerner',
+  roof: 'hustag',
+  heart: 'hjerter',
+  cone: 'kræmmerhus',
+  'game-piece': 'spil figur brætspil',
+  cup: 'krus',
+  gear: 'gear',
   tube: 'rundt rør',
   torus: 'donut krans',
   'cylinder-hole': 'cirkelhul',
@@ -358,6 +367,7 @@ export function setupShapeLibrary({insert, startDrag, unavailable}) {
     }
     for (const grid of [extended, basics, presets, holes]) grid.hidden = !grid.querySelector('button:not([hidden])');
     category.closest('label').hidden = Boolean(query);
+    byId('sketch-tools').hidden = Boolean(query);
     clear.hidden = !search.value;
     status.textContent = !query ? '' : matches ? `${matches} ${matches === 1 ? 'form fundet' : 'former fundet'}`
       : 'Ingen former fundet. Prøv et andet navn.';
@@ -374,7 +384,12 @@ export function setupShapeLibrary({insert, startDrag, unavailable}) {
   function resetCategory() { category.value = 'basic'; search.value = ''; showForms(); }
   search.addEventListener('input', showForms);
   search.addEventListener('keydown', event => {
+    if (event.isComposing) return;
     if (event.key === 'Escape' && search.value) { event.preventDefault(); clearSearch(); }
+    if (event.key === 'ArrowDown' && search.value.trim()) {
+      const match = cards.find(({button}) => !button.hidden && !button.disabled);
+      if (match) { event.preventDefault(); match.button.focus(); }
+    }
   });
   clear.addEventListener('click', clearSearch);
   category.addEventListener('change', showForms);

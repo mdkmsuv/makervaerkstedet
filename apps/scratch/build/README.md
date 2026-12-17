@@ -204,7 +204,7 @@ python -B system/linux-elevhub/packaging/prepare_app_inputs.py \
   --output-dir "$OUT/locks"
 python -B system/linux-elevhub/packaging/build_debian.py \
   --input-lock "$OUT/locks/makervaerkstedet-scratch.json" \
-  --output "$OUT/debian/makervaerkstedet-scratch_15.1.1+local.20261116.3_all.deb"
+  --output "$OUT/debian/makervaerkstedet-scratch_15.1.1+local.20261217.1_all.deb"
 ```
 
 Ret pakkefilens version til den faktiske `../app.json` ved næste opdatering.

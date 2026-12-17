@@ -42,6 +42,16 @@ async function answer(action, projectToSave) {
   assert.deepEqual(value.project, renamed);
   listeners.message({source: frame.contentWindow, origin: 'https://evil.example', data: {type: 'pxthost', action: 'workspacesave', project: {header: {name: 'bad'}, text: {}}}});
   assert.equal(adapter.name(), 'Renamed');
+  const before = sent.length;
+  await adapter.validateImport(blob);
+  for (const invalid of ['{', JSON.stringify({...value,version:99}),
+    JSON.stringify({...value,project:{...renamed,text:{'pxt.json':'invalid'}}})]) {
+    const file = new Blob([invalid]);
+    await assert.rejects(adapter.validateImport(file), /gyldigt micro:bit-projekt/);
+    await assert.rejects(adapter.import(file), /gyldigt micro:bit-projekt/);
+  }
+  assert.equal(sent.length, before, 'a broken file must never reach the editor');
+  assert.equal(adapter.name(), 'Renamed');
   const flush = adapter.prepareSave();
   await answer('saveproject', renamed);
   await flush;

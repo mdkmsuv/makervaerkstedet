@@ -242,7 +242,7 @@ async function record(guide, exercise) {
       const request = route.request();
       const {size} = validateSTL(request.postDataBuffer());
       submitted = {name: decodeURIComponent(request.headers()['x-filename']), colour: request.headers()['x-colour'], size};
-      return route.fulfill({status: 201, json: {id: 'demo1234567890123456789012345678', status: 'queued'}});
+      return route.fulfill({status: 201, json: {id: 'deac1234567890123456789012345678', status: 'queued'}});
     });
     await page.route('**/api/school-appearance', route => route.fulfill({json: {theme: 'red', school_name: 'Makerværkstedet'}}));
     await page.goto(url.href);

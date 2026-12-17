@@ -53,7 +53,7 @@ async function fixture() {
    const title='AUTOGEM '+app;
    await page.locator('#project-title').fill(title);
    await page.locator('#project-start-confirm').click();
-   await page.waitForFunction(()=>document.querySelector('#elevhub-project-bar [role=status]')?.textContent.startsWith('Gemt'),null,{timeout:20000});
+   await page.waitForFunction(()=>(document.querySelector('#project-save-status') || document.querySelector('#elevhub-project-bar [role=status]'))?.textContent.startsWith('Gemt'),null,{timeout:20000});
    const list=async()=> (await(await page.request.get(new URL('/_elevhub/projekter/api/list',server.urls[app]).href)).json()).projects;
    let project=(await list()).find(p=>p.name===title);assert(project,'First named project must already exist in shelf');
    const first=project.revision;
@@ -125,7 +125,7 @@ async function fixture() {
    const card=shelf.locator('article.project').filter({has:shelf.getByRole('heading',{name:title,exact:true})});
    await card.locator('.open-project').click();
    await shelf.waitForURL(url=>url.origin===new URL(server.urls[app]).origin);
-   try { await shelf.locator('#elevhub-project-bar').waitFor({timeout:45000}); }
+   try { await shelf.locator(app==='3dprint' ? '#project-menu > summary' : '#elevhub-project-bar').waitFor({timeout:45000}); }
    catch(error) {
     await shelf.screenshot({path:path.join(output,app+'-reopen-failure.png')});
     await fs.writeFile(path.join(output,app+'-reopen-failure.json'),JSON.stringify({
@@ -148,7 +148,8 @@ async function fixture() {
     normal_shelf_reopen:true,fresh_browser_context:true,manual_save_clicks:0,editable_content_retained:true,
     undo_across_autosave:true,redo_across_autosave:true};
    // Protect a deliberate older-version view from overwriting the latest autosave.
-   await shelf.locator('#elevhub-project-save').click();
+   if(app==='3dprint') await shelf.locator('#project-menu > summary').click();
+   await shelf.locator(app==='3dprint' ? '#project-save' : '#elevhub-project-save').click();
    await until(()=>shelf.evaluate(()=>!ElevhubProjectSession.saveState().ready
      ? false : !ElevhubProjectSession.saveState().historical),'manual checkpoint');
    const checkpoint=project.revision;
@@ -162,7 +163,7 @@ async function fixture() {
    catch(error) {
     await fs.writeFile(path.join(output,app+'-history-setup-failure.json'),JSON.stringify({checkpoint,
      meta:await current(),editor:await shelf.evaluate(()=>({state:ElevhubProjectSession.saveState(),
-       naming:ElevhubProjectSession.naming(),status:document.querySelector('#elevhub-project-bar [role=status]')?.textContent,
+       naming:ElevhubProjectSession.naming(),status:(document.querySelector('#project-save-status') || document.querySelector('#elevhub-project-bar [role=status]'))?.textContent,
        signature:ElevhubProjectAdapter.signature()}))},null,2));
     await shelf.screenshot({path:path.join(output,app+'-history-setup-failure.png')});throw error;
    }

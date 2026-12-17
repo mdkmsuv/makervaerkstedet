@@ -41,7 +41,7 @@
 <div class="shape-search">
   <label for="shape-search">Søg i alle former</label>
   <div class="shape-search-field">
-    <input id="shape-search" type="search" placeholder="Fx tandhjul" autocomplete="off">
+    <input id="shape-search" type="search" placeholder="Fx navn eller tandhjul" autocomplete="off">
     <button id="shape-search-clear" type="button" aria-label="Ryd søgning" hidden>Ryd</button>
   </div>
 </div>
@@ -50,11 +50,12 @@
   <option value="basic">Grundformer</option>
   <option value="hardware">Byggedele</option>
   <option value="everyday">Hverdagsobjekter</option>
-  <option value="connectors">Connectorer</option>
+  <option value="connectors">Samledele</option>
   <option value="inspiration">Inspiration</option>
 </select></label>
 <p id="shape-search-status" role="status"></p>
 </div>
+<div id="sketch-tools">
 <button id="draw-shape-open" class="sketch-open" type="button" aria-haspopup="dialog">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
     <path d="M5 18V10l7-6c4 1 7 4 7 8v6Z"/>
@@ -70,6 +71,7 @@
   </svg>
   <span>Drej profil om akse</span>
 </button>
+</div>
 <div class="library-shapes">
 <div id="basic-shapes" class="shape-grid basic-shapes">
 <button data-add="box" draggable="true" aria-label="Kasse" data-tip="Kasse"><svg viewBox="0 0 60 48" aria-hidden="true"><path d="M8 15 28 5 52 14 32 25Z" fill="#e35c62"/><path d="M8 15 32 25V44L8 34Z" fill="#ce353d"/><path d="M32 25 52 14V33L32 44Z" fill="#a5252d"/></svg><span class="shape-name">Kasse</span></button>
@@ -232,7 +234,7 @@
 <fieldset id="size-controls"><legend class="section-label">Mål i mm</legend><div class="fields letters"><label data-tip="Længde i mm"><span class="measure-name" aria-hidden="true">Længde</span><input type="number" data-size="0" min="0.1" max="1000" step="1" aria-label="Længde i mm"></label><label data-tip="Bredde i mm"><span class="measure-name" aria-hidden="true">Bredde</span><input type="number" data-size="1" min="0.1" max="1000" step="1" aria-label="Bredde i mm"></label><label data-tip="Højde i mm"><span class="measure-name" aria-hidden="true">Højde</span><input type="number" data-size="2" min="0.1" max="1000" step="1" aria-label="Højde i mm"></label></div><p id="multiple-hint" class="micro" hidden>Vælg én figur for at ændre dens mål.</p></fieldset>
 <label id="facets-row" class="round-row" hidden><span>Runding</span><select id="facets" aria-label="Runding" aria-describedby="facets-hint"><option value="8">8 facetter</option><option value="12">12 facetter</option><option value="16">16 facetter</option><option value="24">24 facetter</option><option value="32">32 facetter</option><option value="48">48 facetter</option><option value="64">64 facetter</option><option value="96">96 facetter</option></select></label>
 <p id="facets-hint" class="parameter-note" hidden>Færre facetter giver en mere kantet form.</p>
-<details id="color-details" open><summary>Farve</summary><div id="color-row" class="colors" role="group" aria-label="Farve"></div></details>
+<details id="color-details" open><summary>Farve på skærmen</summary><div id="color-row" class="colors" role="group" aria-label="Farve"></div></details>
 <details id="position-details"><summary aria-label="Placering, lås og skjul" data-tip="Placering, lås og skjul"><svg class="i" aria-hidden="true"><use href="#i-move"/></svg><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Placering</summary><div class="fields position-fields"><label data-tip="X i mm"><span class="measure-name" aria-hidden="true">X <small>mm</small></span><input type="number" data-position="0" step="1" aria-label="X i mm"></label><label data-tip="Y i mm"><span class="measure-name" aria-hidden="true">Y <small>mm</small></span><input type="number" data-position="1" step="1" aria-label="Y i mm"></label><label data-tip="Bund: afstand til pladen i mm"><span class="measure-name" aria-hidden="true">Bund <small>mm</small></span><input type="number" data-position="2" step="1" aria-label="Bund i mm"></label></div><div class="flags"><button id="lock" class="icon" aria-pressed="false" aria-label="Lås" data-tip="Lås: figuren kan ikke flyttes, ændres eller slettes"><svg class="i off" aria-hidden="true"><use href="#i-unlock"/></svg><svg class="i on" aria-hidden="true"><use href="#i-lock"/></svg><span>Lås</span></button><button id="hide" class="icon" aria-pressed="false" aria-label="Skjul" data-tip="Skjul: figuren kommer ikke med i filen"><svg class="i off" aria-hidden="true"><use href="#i-eye"/></svg><svg class="i on" aria-hidden="true"><use href="#i-eye-off"/></svg><span>Skjul</span></button></div></details>
 <details id="rotation-controls" hidden><summary aria-label="Drejning i grader" data-tip="Drejning i grader"><svg class="i" aria-hidden="true"><use href="#i-rotate"/></svg>Drejning</summary><div class="fields worded"><label data-tip="Drej rundt, som på en drejeskive"><span class="word"><svg class="i" aria-hidden="true"><use href="#i-rz"/></svg>Rundt</span><input type="number" data-rotation="2" step="15" aria-label="Drej rundt, grader"></label><label data-tip="Vip frem mod dig"><span class="word"><svg class="i" aria-hidden="true"><use href="#i-rx"/></svg>Frem</span><input type="number" data-rotation="0" step="15" aria-label="Vip frem, grader"></label><label data-tip="Vip til siden"><span class="word"><svg class="i" aria-hidden="true"><use href="#i-ry"/></svg>Side</span><input type="number" data-rotation="1" step="15" aria-label="Vip til siden, grader"></label></div></details>
 <label id="sides-row" class="round-row" hidden data-tip="Kanter: 0 er rund, 3 er en trekant og 6 en sekskant"><svg class="i" aria-hidden="true"><use href="#i-sides"/></svg><span>Kanter</span><input id="sides" type="number" min="0" max="64" step="1" aria-label="Antal kanter, 0 er rund"></label><label id="wall-row" class="round-row" hidden data-tip="Væg: rørets tykkelse i mm"><svg class="i" aria-hidden="true"><use href="#i-wall"/></svg><span>Vægtykkelse (mm)</span><input id="wall" type="number" min="0" max="90" step="0.5" aria-label="Rørets væg i mm"></label><label id="round-row" class="round-row" hidden data-tip="Runde hjørner: radius i mm"><svg class="i" aria-hidden="true"><use href="#i-round"/></svg><span>Runde hjørner (mm)</span><input id="box-round" type="number" min="0" max="90" step="1" aria-label="Runde hjørner, radius i mm"></label><p id="field-error" class="field-error" role="alert" hidden></p><p id="selection-hint" class="micro" hidden></p></aside>
@@ -318,6 +320,11 @@
   <h2 id="print-title" tabindex="-1">Send til printkøen</h2>
   <div class="print-dialog-body">
     <p id="print-message" role="status"></p>
+    <div id="print-receipt" hidden>
+      <span>Afleveringsnummer</span>
+      <strong id="print-number"></strong>
+      <span id="print-receipt-colour"></span>
+    </div>
     <p id="print-error" class="print-error" role="alert" hidden></p>
     <dl id="print-size" aria-label="Modellens samlede mål" hidden>
       <div><dt>Længde</dt><dd></dd></div>

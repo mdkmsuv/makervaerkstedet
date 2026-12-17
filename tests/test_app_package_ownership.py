@@ -84,7 +84,7 @@ class AppOwnershipTests(unittest.TestCase):
     def test_app_release_can_add_a_new_app_without_dropping_existing_choices(self):
         base = [{'package': name} for name in packages.BASE_PACKAGES]
         specs = []
-        for index, app_id in enumerate(('idebog', 'lommeregner')):
+        for index, app_id in enumerate(('idebog', 'quiz-demo')):
             specs.append(packages.prepare(self.root, descriptor(app_id, 8890 + index, project=False),
                 self.records(f'usr/share/makervaerkstedet/apps/{app_id}/www/index.html'),
                 self.root / app_id))

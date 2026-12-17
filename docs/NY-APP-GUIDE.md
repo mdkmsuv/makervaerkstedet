@@ -14,7 +14,7 @@ er en selvstændig byggeprøve; den er ikke en godkendt offentlig udgivelse.
 
 ## Opdater en eksisterende app
 
-Start her og i den konkrete `apps/<id>/README.md`; alle seks apps har én.
+Start her og i appens egen `apps/<id>/README.md`.
 Du skal kunne følge appens bygge-/testopskrift derfra; hovedsystemets
 implementering er ikke en forudsætning for at ændre en app. Bemærk at
 kildefilerne `laser.*` og `npm run build:laser` hører til Folie, ikke Laser.
@@ -62,7 +62,7 @@ bogstaver, tal og bindestreg og en ledig loopback-port over 1023.
 | 8797 | micro:bit |
 | 8798 | 3D-værksted |
 | 8799 | Scratchs lokale smoke-test |
-| 8892 | Lommeregner (testapp) |
+| 8893 | Tegn og print |
 
 `new_app.py` afviser kun porte, som apps i samme kildetræ allerede bruger.
 Det signerede katalog afviser to apps på samme port. Udvikler du i et andet
@@ -111,10 +111,11 @@ med mocks eller på det aftalte testmiljø.
 Forhåndsvisningen erstatter ikke en installeret prøve med elevbjælke, offline
 genstart og lærerens adgangsstyring.
 
-Preview bruger en frossen kopi af appen. Stop med Ctrl+C og start igen efter
-kildeændringer; der er ingen automatisk genindlæsning. Den lille
-[lommeregner](../apps/lommeregner/README.md) er et eksempel på at erstatte
-quizindholdet med en anden stateless app uden at ændre hovedsystemet.
+Prøv at ændre spørgsmålet og svarmulighederne i
+`apps/plantequiz/web/index.html`. Tilpas det rigtige svar og elevens
+feedback i `apps/plantequiz/web/app.js`. Forhåndsvisningen bruger en kopi
+af appen. Stop med Ctrl+C, og kør `python -B sdk/preview.py --app plantequiz`
+igen for at se ændringerne.
 
 ## 2. Appens egne filer og kontrakt
 
@@ -207,8 +208,9 @@ erstatte det første `</head>` i hver HTML-side.
 
 Laser, Folie, 3D-værksted, Scratch og micro:bit fandtes før appopdelingen og
 har faste særregler i `system/`: genveje som `/laser.html`, egne
-projektformater og gamle formatlister. En ny app får ingen af dem. Brug
-skabelonerne og [lommeregneren](../apps/lommeregner/README.md) som forbillede.
+projektformater og gamle formatlister. En ny app får ingen af dem. Vælg
+[SDK-skabelonen](#1-opret-og-prøv-den-mindste-app) med `--stateless`, hvis
+svar må forsvinde, eller `--project`, hvis eleven skal kunne gemme og genåbne.
 
 Scratch er desuden den ene undtagelse fra pakkereglerne. Pakken hedder
 `makervaerkstedet-scratch` og ejer også `usr/local/share/elevhub/apps/scratch/`,
@@ -354,6 +356,7 @@ apps med bundling bygger fra deres egne mapper:
 ```powershell
 npm run build:laser
 npm run build:model3d
+node apps/tegnprint/build.mjs
 npm run build
 # En kildeeksport kan genbruge en eksisterende fastlåst node_modules:
 npm run build:model3d -- --dependencies C:/sti/til/node_modules
