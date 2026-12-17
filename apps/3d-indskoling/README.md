@@ -2,7 +2,7 @@
 
 Et tegneværksted til 1. klasse. Barnet tegner en figur med mus eller finger og ser den vokse frem i 3D. Værkstedet bruger ét materiale. Pynten er et lavt relief i samme model.
 
-[Åbn 3D-værksted Indskoling på Skoleværkstedet](https://skoleværkstedet.dk/makervaerkstedet/3d-indskoling/). I webudgaven gemmer eleven sit projekt på enheden og henter en STL-fil til læreren. Klassevalg, lærerstyring og aflevering i skolens printkø kræver den installerede udgave.
+[Åbn 3D-værksted Indskoling på Skoleværkstedet](https://skoleværkstedet.dk/makervaerkstedet/3d-indskoling/). I webudgaven følger henteknappen den valgte visning. Vælg **3D** eller **Se lag** og tryk **Færdig → Hent STL** for at hente den samlede figur. Vælg **Træ → Færdig → Hent SVG** for at hente skærelinjer og gravering. **Mine projekter** gemmer og åbner tegningen på enheden. Klassevalg, lærerstyring og aflevering i skolens printkø kræver den installerede udgave.
 
 ## Første opgave
 
@@ -12,8 +12,8 @@ Prøv at sige »Lav et dyr, ingen har set før. Hvad kan du tegne på det, så j
 2. Vælg **Tegn selv** for at tegne frit, eller **Tegn efter** for at følge en stiplet kant. Du beholder det, du allerede har tegnet. Vælg **Nyt projekt**, hvis du vil starte forfra. Tegn hele vejen rundt. Man må gerne løfte fingeren og fortsætte med en ny streg.
 3. Vælg **Fyld** og tryk i midten. Ved en lille åbning kan to prikker vise, hvor barnet kan tegne den sidste streg.
 4. Vælg **Pynt**. **Se hvordan** viser en kort øvelse med øjne og mund. Tryk på de gule prikker og tegn langs stregerne, eller find selv på pynt. **Skjul hjælp** fjerner hjælpen. Under fri tegning kan barnet selv slå **Vis prikker** til, hvis der er plads til et ansigt. Drej figuren. Se den fra siden, og prøv **Lav** og **Høj**.
-5. Under **Færdig** kan barnet gemme tegningen. Ved flere dele kan **Vis hvor** pege på mulige forbindelser. Barnet tegner selv broerne.
-6. Vælg **Færdig → Send til print**. Tryk på én farve for at se hele figuren i den. **Vælg for mig** overlader valget til printkøen. Først **Ja, send til print** afleverer figuren.
+5. Tryk på **Færdig**. Ved flere dele kan **Vis hvor** pege på mulige forbindelser. Barnet tegner selv broerne.
+6. På hjemmesiden vælger barnet **Hent STL** eller **Hent SVG** alt efter visningen. I skoleappen vælger barnet **Send til print**. Tryk på én farve for at se hele figuren i den. **Vælg for mig** overlader valget til printkøen. Først **Ja, send til print** afleverer figuren.
 
 ## Lærerens valg af Tegn efter
 
@@ -41,11 +41,13 @@ De seks guider og demonstrationen er adskilt fra elevens data. En guide kan hver
 
 ## Voksne og filer
 
-**Færdig → Til en voksen** viser mål og lokale downloads. STL er en binær model i millimeter med en samlet højde på 2–25 mm. Pynten bruger 0,85 mm af højden. Den grønne farve er til skærmen. Den fysiske farve afhænger af materialet. I trævisningen bliver pynt til graveringslinjer. SVG-filens røde og blå streger angiver henholdsvis snit og gravering. Tjek mål, samlinger, tynde steder og huller i den relevante software før brug.
+I skoleappen og den selvstændige HTML-fil viser **Færdig → Til en voksen** mål og lokale downloads. STL er en binær model i millimeter med en samlet højde på 2–25 mm. Pynten bruger 0,85 mm af højden. Den grønne farve er til skærmen. Den fysiske farve afhænger af materialet. I trævisningen bliver pynt til graveringslinjer. SVG-filens røde og blå streger angiver henholdsvis snit og gravering. Tjek mål, samlinger, tynde steder og huller i den relevante software før brug.
 
 Appen har ingen direkte maskinstyring. Visningen er en skitse. Den kontrollerer hverken styrke, maskinindstillinger eller fysisk pasform. Pynten er begrænset til underlaget. Flyttes en del ud under pynt, kan pynten blive beskåret. Fortryd genskaber den.
 
-## To måder at prøve appen
+## Udgaver
+
+- Hjemmesiden bygges særskilt med `npm run build -- --website` til `dist/website/`. Webudgaven indeholder hverken farvevalg, printdialog eller kald til printkøen. Ved publicering lægges den tilhørende kildepakke med licenser som `kildekode.zip` ved siden af `index.html`. Linket **Værksteder** går til mappen ovenfor.
 
 - Åbn `dist/3D-vaerksted-Indskoling.html` direkte i en moderne browser efter bygning. Alle ressourcer ligger i filen. **Mine projekter** gemmer og åbner `.3dindskoling.mkv` på enheden. Gem manuelt. Her viser printdialogen prøvefarver og henter en STL med farvenavnet i filnavnet. Den selvstændige fil har ingen forbindelse til printkøen. STL-filen indeholder kun geometrien.
 - I Makerværkstedet bruger appen projektbroen og skolens tema. Autogem arbejder lokalt efter navngivning og pauser ved en historisk version. **Nyt projekt** går via det fælles elevskift. Projektfiler har schema 1, højst 5 MiB, 240 dele og 35.000 punkter. De indeholder kun geometri, reliefniveau, markering af udfyldte former og højde.
@@ -71,6 +73,8 @@ Webprøverne bruger Playwright fra produktrodens udviklingsafhængigheder og Chr
 ```sh
 node tests/browser.cjs
 node tests/browser.cjs --preview
+npm run build -- --website
+node tests/website.cjs
 ```
 
 Prøverne kontrollerer bl.a. fri tegning, pyntehjælp, lagvisning, eksport, genåbning, mobilvisning og elevskift. De sammenligner både projektdata og STL før og efter, at pynt er tegnet og visket helt ud. SDK-prøven simulerer også en afvist gemning. Webprøven opsnapper farve- og printkald lokalt og tester mistet svar, genforsøg, køkvittering, manglende farve og lukning. Se `docs/NY-APP-GUIDE.md` for separat apppakke, katalog og udgivelse. Udkastet er beregnet til lokal afprøvning.

@@ -758,9 +758,9 @@ async function boot() {
   document.addEventListener('pointerdown', (e) => {
     if (!e.target.closest('#pop,#tools')) $('pop').hidden = true;
   });
-  const printing = printFlow(download);
+  const printing = import.meta.website ? null : printFlow(download);
   function load(v, example = false) {
-    printing.reset();
+    printing?.reset();
     guide = 0;
     showGuide = example && tracingAllowed;
     helpPynt = showGuide;
@@ -792,8 +792,8 @@ async function boot() {
       load(v, reset && firstReset);
       firstReset = false;
     },
-    prepare: printing.prepare,
-    idle: () => !printing.busy() && !drag && !editingHeight && Date.now() - changed > 850,
+    prepare: printing?.prepare ?? (() => {}),
+    idle: () => !printing?.busy() && !drag && !editingHeight && Date.now() - changed > 850,
   });
   function modal(title, html = '') {
     if (dlg.open) dlg.close();
@@ -846,6 +846,11 @@ async function boot() {
         dlg.close();
         saveFile();
       });
+      if (import.meta.website)
+        dlg.insertAdjacentHTML(
+          'beforeend',
+          '<p class="note">Udviklet af Mathias Kusk Damgaard. Kreditering: Klostermarksskolen. <a href="kildekode.zip" download>Kildekode og licenser · GPL-3.0-or-later</a></p>',
+        );
     });
     $('file').onchange = async (e) => {
       const f = e.target.files[0];
@@ -928,52 +933,62 @@ async function boot() {
         returnToDrawing();
         tell('Tegn fra prik til prik.');
       });
-    const send = button(dlg, icon('printer') + 'Send til print', () => {
-      dlg.close();
-      const name = window.ElevhubProjectSession?.naming()?.title || adapter.name() || 'Min figur';
-      printing.open(doc, name, parts);
-    });
-    send.id = 'send-print';
-    send.className = 'primary';
-    option('folder', 'Gem min tegning', 'Gem på computeren', () => {
-      dlg.close();
-      if (hosted) $('save').click();
-      else saveFile();
-    });
-    option('cube', 'Til en voksen', 'Hent en fil til 3D eller træ', () => {
-      modal(
-        'Til en voksen',
-        `<div class="sample">${preview(doc.items)}<span>${mm(a.w)} × ${mm(a.h)} mm<br>${mm(height)} mm høj i 3D</span></div>${parts > 1 ? `<p class="warning">Tegningen har ${parts} separate dele.</p>` : ''}`,
-      );
-      if (hosted)
-        option('download', 'Hent projektfil', 'Til videre arbejde i værkstedet', () => {
-          dlg.close();
-          saveFile();
-        });
-      const make = (asWood) =>
-        option(
-          asWood ? 'log' : 'cube',
-          asWood ? 'Hent til træ' : 'Hent til 3D-print',
-          asWood ? 'SVG · kant og gravering' : 'STL · én farve',
-          () => {
-            try {
-              download(asWood ? vector(doc.items) : stl(doc.items, doc.height), asWood ? '.svg' : '.stl');
-              dlg.close();
-              tell('Filen er hentet. Vis den til din lærer.');
-            } catch {
-              const p = document.createElement('p');
-              p.textContent = 'Filen kunne ikke laves. Prøv at gøre tegningen enklere.';
-              dlg.append(p);
-            }
-          },
+    function exportFigure(asWood) {
+      try {
+        download(asWood ? vector(doc.items) : stl(doc.items, doc.height), asWood ? '.svg' : '.stl');
+        dlg.close();
+        tell('Filen er hentet. Vis den til din lærer.');
+      } catch {
+        if (dlg.querySelector('[role="alert"]')) return;
+        const error = document.createElement('p');
+        error.setAttribute('role', 'alert');
+        error.textContent = 'Filen kunne ikke laves. Prøv at gøre tegningen enklere.';
+        dlg.append(error);
+      }
+    }
+    if (import.meta.website) {
+      // The layer view separates the parts on screen only. Its file is the assembled model.
+      const get = button(dlg, icon('download') + (wood ? 'Hent SVG' : 'Hent STL'), () => exportFigure(wood));
+      get.id = 'download-figure';
+      get.className = 'primary';
+    } else {
+      const send = button(dlg, icon('printer') + 'Send til print', () => {
+        dlg.close();
+        const name = window.ElevhubProjectSession?.naming()?.title || adapter.name() || 'Min figur';
+        printing.open(doc, name, parts);
+      });
+      send.id = 'send-print';
+      send.className = 'primary';
+      option('folder', 'Gem min tegning', 'Gem på computeren', () => {
+        dlg.close();
+        if (hosted) $('save').click();
+        else saveFile();
+      });
+      option('cube', 'Til en voksen', 'Hent en fil til 3D eller træ', () => {
+        modal(
+          'Til en voksen',
+          `<div class="sample">${preview(doc.items)}<span>${mm(a.w)} × ${mm(a.h)} mm<br>${mm(height)} mm høj i 3D</span></div>${parts > 1 ? `<p class="warning">Tegningen har ${parts} separate dele.</p>` : ''}`,
         );
-      make(wood);
-      make(!wood);
-      dlg.insertAdjacentHTML(
-        'beforeend',
-        '<p class="note">Tjek mål, huller og samlinger. Her henter du kun filer.</p><p class="note">Makerværkstedet · Udviklet af Mathias Kusk Damgaard. Kreditering: Klostermarksskolen. GPL-3.0-or-later.</p>',
-      );
-    });
+        if (hosted)
+          option('download', 'Hent projektfil', 'Til videre arbejde i værkstedet', () => {
+            dlg.close();
+            saveFile();
+          });
+        const make = (asWood) =>
+          option(
+            asWood ? 'log' : 'cube',
+            asWood ? 'Hent til træ' : 'Hent til 3D-print',
+            asWood ? 'SVG · kant og gravering' : 'STL · én farve',
+            () => exportFigure(asWood),
+          );
+        make(wood);
+        make(!wood);
+        dlg.insertAdjacentHTML(
+          'beforeend',
+          '<p class="note">Tjek mål, huller og samlinger. Her henter du kun filer.</p><p class="note">Makerværkstedet · Udviklet af Mathias Kusk Damgaard. Kreditering: Klostermarksskolen. GPL-3.0-or-later.</p>',
+        );
+      });
+    }
   });
   applyTracingChoice(tracingAllowed);
   if (hosted && lessonOptions) {
