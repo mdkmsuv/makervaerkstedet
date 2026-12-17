@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from app.bambu import CERTIFICATE_CHANNELS, CertificatePins
 from app.camera import capture_jpeg
-import test_camera_capture as fixtures
+from tests import test_camera_capture as fixtures
 
 
 class CameraCertificateCompatibilityTests(unittest.TestCase):

@@ -7,7 +7,7 @@ const {chromium} = require('playwright');
 const root = path.resolve(__dirname, '../../..');
 const web = path.join(root, 'system/linux-elevhub/server/elevhub/web');
 const origin = 'http://127.0.0.1:38786';
-const descriptor = JSON.parse(readFileSync(path.join(root, 'apps/tegnprint/app.json'), 'utf8'));
+const descriptor = JSON.parse(readFileSync(path.join(process.env.MKV_TEST_APP_REPO || root, 'apps/tegnprint/app.json'), 'utf8'));
 const appURL = descriptor.start;
 const app = {id:descriptor.id, navn:descriptor.navn, type:'lokal', aaben:true, klar:true, i_brug:0};
 

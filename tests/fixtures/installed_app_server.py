@@ -103,6 +103,8 @@ class PublicLibrary:
 
 
 def stage_inputs(stage, app_ids=None):
+    # A release can be tested against a separate, pinned checkout of the apps.
+    app_source = Path(os.environ.get('MKV_TEST_APP_REPO') or ROOT)
     if app_ids is None:
         selected = os.environ.get('MKV_INSTALLED_APP_FILTER')
         app_ids = (selected,) if selected else ('laser', 'folie', '3dprint', 'scratch', 'microbit')
@@ -111,14 +113,14 @@ def stage_inputs(stage, app_ids=None):
             raise ValueError('Unknown built-in app fixture')
         folder = stage / 'apps' / app_id
         folder.mkdir(parents=True)
-        shutil.copy2(ROOT / 'apps' / app_id / 'app.json', folder / 'app.json')
+        shutil.copy2(app_source / 'apps' / app_id / 'app.json', folder / 'app.json')
         if app_id == 'scratch':
             supplied = os.environ.get('MKV_INSTALLED_SCRATCH_BUILD')
             source = Path(supplied) if supplied else next((p / 'byggeinput/linux/scratch-gui-v15.1.1-local-projects-build' for p in ROOT.parents if (p / 'byggeinput').is_dir()), None)
             if source is None or not (source / 'guistandalone.js').is_file():
                 raise RuntimeError('Approved Scratch build missing; set MKV_INSTALLED_SCRATCH_BUILD')
             shutil.copytree(source, folder / 'www')
-        manifest = json.loads((ROOT / 'apps' / app_id / 'files.json').read_text())
+        manifest = json.loads((app_source / 'apps' / app_id / 'files.json').read_text())
         for entry in manifest['files']:
             prefix = 'usr/share/makervaerkstedet/apps/' + app_id + '/'
             if app_id == 'scratch' and entry['path'].startswith('usr/local/share/elevhub/apps/scratch/'):
@@ -126,7 +128,7 @@ def stage_inputs(stage, app_ids=None):
             else:
                 assert entry['path'].startswith(prefix)
                 target = folder / entry['path'][len(prefix):]
-            source = ROOT / entry['source']
+            source = app_source / entry['source']
             if entry['tree']:
                 shutil.copytree(source, target)
             else:
