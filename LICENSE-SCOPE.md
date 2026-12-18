@@ -26,7 +26,8 @@ og [Elevhubs notices](system/linux-elevhub/THIRD_PARTY.md).
 De eksplicit godkendte egne projektillustrationer har CC BY 4.0 med
 Klostermarksskolens kreditering; se [billedafgrænsningen](system/web/assets/PUBLIC-ILLUSTRATIONS.md)
 og [den fulde tekst](system/web/assets/CC-BY-4.0.txt). Det gælder kun de navngivne,
-checksumfastlåste billeder og omfatter ikke skolelogoet eller private fotos.
+checksumfastlåste billeder og syntetiske skærmvideoer fra 3D-værkstedets
+øvelser og printtjek. Skolelogoer og private fotos falder uden for afgrænsningen.
 Der følger ikke skolelogoer, elevdata, private konfigurationer eller
 færdige runtime-/modelpakker med den rene kildeeksport.
 
