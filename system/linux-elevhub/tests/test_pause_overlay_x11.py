@@ -7,8 +7,11 @@ DISPLAY and XAUTHORITY unchanged after the test class finishes.
 
 from __future__ import annotations
 
+import atexit
+from contextlib import contextmanager
 import ctypes
 import ctypes.util
+from functools import cache
 import json
 import os
 import pathlib
@@ -163,7 +166,7 @@ class _Xvfb:
         if process.stderr:
             process.stderr.close()
 
-    def __enter__(self):
+    def _start(self):
         xvfb = shutil.which("Xvfb")
         if not xvfb:
             raise unittest.SkipTest("Xvfb is required for the Tk/X11 integration test")
@@ -236,6 +239,34 @@ class _Xvfb:
             self._temporary = None
             raise unittest.SkipTest("could not allocate an unused private Xvfb display")
 
+    @classmethod
+    @cache
+    def _tk_server(cls):
+        # Tk keeps its display connection even after the last window has
+        # been destroyed. Closing it between test classes aborts the next Tk
+        # interpreter with XIO. Own one private server per Python process.
+        server = cls()
+        server._start()
+        atexit.register(server._stop)
+        return server
+
+    @classmethod
+    @contextmanager
+    def tk_session(cls):
+        server = cls._tk_server()
+        with mock.patch.dict(os.environ, DISPLAY=server.display, XAUTHORITY=server.xauthority):
+            yield server
+
+    @staticmethod
+    def close_toolbar(root):
+        # The real toolbar has its own process. Tests can create another Tk
+        # interpreter while this toolbar still has theme and USB polls queued.
+        for token in root.tk.splitlist(root.tk.call("after", "info")):
+            root.tk.call("after", "cancel", token)
+        root.destroy()
+
+    def __enter__(self):
+        self._start()
         self._old_display = os.environ.get("DISPLAY")
         self._old_xauthority = os.environ.get("XAUTHORITY")
         os.environ["DISPLAY"] = self.display
@@ -251,7 +282,9 @@ class _Xvfb:
             os.environ.pop("XAUTHORITY", None)
         else:
             os.environ["XAUTHORITY"] = self._old_xauthority
+        self._stop()
 
+    def _stop(self):
         if self._process is not None:
             self._process.terminate()
             try:
@@ -417,20 +450,9 @@ class PauseOverlayX11Test(unittest.TestCase):
     def setUpClass(cls):
         if PauseOverlay is None:
             raise unittest.SkipTest("pause_overlay.py or a Linux Tk runtime is unavailable")
-        cls._xvfb = _Xvfb()
-        cls._xvfb.__enter__()
-        try:
-            cls._xtest = _XTest()
-        except unittest.SkipTest:
-            cls._xvfb.__exit__(None, None, None)
-            raise
-
-    @classmethod
-    def tearDownClass(cls):
-        if getattr(cls, "_xtest", None):
-            cls._xtest.close()
-        if getattr(cls, "_xvfb", None):
-            cls._xvfb.__exit__(None, None, None)
+        cls.enterClassContext(_Xvfb.tk_session())
+        cls._xtest = _XTest()
+        cls.addClassCleanup(cls._xtest.close)
 
     def setUp(self):
         import tkinter as tk
@@ -654,6 +676,47 @@ class PauseOverlayX11Test(unittest.TestCase):
         self._pump(.15)
         self.assertFalse(self.overlay._body.winfo_ismapped())
         self.assertEqual(self.overlay.window.grab_status(), 'global')
+
+    def test_resize_keeps_pause_and_input_grab_on_the_same_window(self):
+        # Tk's initial screen dimensions can stay stale after an XRandR change.
+        with (
+            mock.patch('pause_overlay.screen_size', return_value=(1024, 768)) as size,
+            mock.patch('pause_overlay.watch_screen') as watch,
+        ):
+            self._pause()
+            window = self.overlay.window
+            guard = self.overlay._safety.process
+            self.assertEqual((window.winfo_width(), window.winfo_height()), (1024, 768))
+            callback = watch.call_args.args[1]
+            size.return_value = (1920, 1080)
+            callback(*size.return_value)
+            self.assertIs(self.overlay.window, window)
+            self.assertIs(self.overlay._safety.process, guard)
+            self.assertEqual((window.winfo_width(), window.winfo_height()), (1920, 1080))
+            self.assertEqual(window.grab_status(), 'global')
+            self.assertEqual(self.overlay.acknowledgement(), {'version': 1, 'shown': True})
+            for label in (self.overlay._title, self.overlay._body):
+                self.assertEqual(int(label.cget('wraplength')), 1536)
+
+            # The regular security check also repairs a missed resize event.
+            size.return_value = (800, 600)
+            self._pump(.35)
+            self.assertEqual((window.winfo_width(), window.winfo_height()), (800, 600))
+            self.assertEqual(int(self.overlay._body.cget('wraplength')), 640)
+            self.assertEqual(window.grab_status(), 'global')
+            self.assertEqual(self.overlay._body.cget('text'), 'Gem dit arbejde først')
+
+            self.overlay.update_pause({'version': 2, 'paused': False})
+            self._pump(.1)
+            self._xtest.click()
+            self.probe.wait_for('ButtonPress')
+            callback(1024, 768)
+            self._pump(.1)
+            self._xtest.key('r')
+            self.probe.wait_for('KeyPress:r')
+            self.assertIsNone(self.overlay.window)
+            self._pause(version=3)
+            watch.assert_called_once_with(self.root, callback)
 
     def test_interrupted_boot_requires_server_then_releases_and_resumes_on_reconnect(self):
         ledger = self.overlay._safety.path

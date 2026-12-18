@@ -182,6 +182,9 @@
     - /etc/systemd/system/getty@tty1.service.d
   tags: [lokale_apps]
 
+- name: Lyd, eksterne skærme og standby på elevcomputeren
+  ansible.builtin.import_tasks: hardware.yml
+
 - name: Mapper til lokale elevapps og projekthylde
   ansible.builtin.file:
     path: "{{ item.path }}"

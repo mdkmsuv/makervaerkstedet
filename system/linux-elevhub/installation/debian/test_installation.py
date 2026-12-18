@@ -69,6 +69,30 @@ class Installation(unittest.TestCase):
         self.assertLessEqual({"nftables","squid-openssl"},set(build_iso.recipe_dependencies("python3","base")))
         source=(HERE/"install_payload.py").read_text()
         self.assertLess(source.index('"mask","squid.service"'),source.index('"enable",*units'))
+    def test_iso_installs_user_audio_and_display_firmware_even_for_older_cores(self):
+        source = HERE.parents[1] / "testmiljoe/vm/preseed-usb.skabelon.cfg"
+        hardware = json.loads((HERE / "hardware-packages.json").read_text())
+        self.assertLessEqual({"pipewire", "pipewire-alsa", "pipewire-pulse", "wireplumber",
+                              "dbus-user-session", "rtkit", "alsa-utils", "alsa-ucm-conf",
+                              "alsa-topology-conf"}, set(hardware["main"]))
+        self.assertLessEqual({"firmware-sof-signed", "firmware-intel-sound", "firmware-intel-graphics",
+                              "firmware-amd-graphics"}, set(hardware["non-free-firmware"]))
+        for release_set, dependencies in (
+                ("base", "python3, xserver-xorg-input-libinput, pipewire, pipewire-alsa | pulseaudio"),
+                ("legacy", "python3, xserver-xorg-input-libinput")):
+            with self.subTest(release_set=release_set):
+                packages = build_iso.recipe_dependencies(dependencies, release_set)
+                self.assertEqual(len(packages), len(set(packages)))
+                self.assertTrue(set(hardware["main"] + hardware["non-free-firmware"]) <= set(packages))
+                self.assertFalse({"pipewire-system-services", "wireplumber-system-services",
+                                  "pipewire-audio", "bluez", "pulseaudio"} & set(packages))
+                text = build_iso.preseed(source, "a" * 64, packages)
+                self.assertEqual(text.count("d-i apt-setup/non-free-firmware boolean true"), 1)
+                self.assertIn("d-i pkgsel/include string " + " ".join(packages) + "\n", text)
+    def test_hardware_package_names_cannot_change_apt_options_or_add_an_app(self):
+        for package in ("--allow-unauthenticated", "python3-", "python3\nd-i", "makervaerkstedet-scratch"):
+            with self.subTest(package=package), self.assertRaisesRegex(ValueError, "invalid_hardware_packages"):
+                build_iso.hardware_packages({"main": [package], "non-free-firmware": ["firmware-sof-signed"]})
     def test_existing_different_identity_is_preserved(self):
         self.extract();self.profile();target=self.root/"etc/elevhub/enhed.json";target.parent.mkdir(parents=True);target.write_text('{"computer":"old","token":"KEEP"}');target.chmod(0o600)
         with patch.object(enroll_device,"validator",self.validator),self.assertRaisesRegex(ValueError,"existing_identity"):enroll_device.apply_profile(self.root)

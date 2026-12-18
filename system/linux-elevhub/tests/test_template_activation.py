@@ -257,6 +257,9 @@ class TemplateActivation(unittest.TestCase):
         self.assertFalse(result["paired"])
         page=(self.root/"usr/local/share/elevhub/start.html").read_text()
         session=(self.root/"usr/local/lib/elevhub/kiosk-session").read_text()
+        self.assertIn("python3 /usr/local/lib/elevhub/display_outputs.py &",session)
+        self.assertNotIn("xrandr --output",session)
+        subprocess.run(["/bin/sh","-n",str(self.root/"usr/local/lib/elevhub/kiosk-session")],check=True)
         self.assertIn("http://127.0.0.1:8792/",page)
         self.assertNotIn("fresh_session.py",session)
         self.assertNotIn("start_cad",page)
@@ -308,6 +311,7 @@ class TemplateActivation(unittest.TestCase):
         text=unit.read_text();session=(self.root/"usr/local/lib/elevhub/kiosk-session").read_text()
         self.assertIn("--projects /home/elev/Bevarede --state /var/lib/elevhub-arkiv",text)
         self.assertIn("setxkbmap de",session);self.assertIn("xrandr --output HDMI-1 --mode 1920x1080",session)
+        self.assertNotIn("display_outputs.py",session)
         self.assertIn("--use-gl=angle",session)
         self.assertEqual(self.project.read_bytes(),b"synthetic legacy data")
 

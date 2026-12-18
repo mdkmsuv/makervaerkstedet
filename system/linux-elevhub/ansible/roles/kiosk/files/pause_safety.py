@@ -19,7 +19,8 @@ import time
 
 
 def safety_clock():
-    # Unlike monotonic, Linux BOOTTIME includes time spent suspended.
+    # The teacher's deadline includes standby. Heartbeats use monotonic
+    # instead: neither process can respond while the computer is asleep.
     if hasattr(time, 'CLOCK_BOOTTIME'):
         return time.clock_gettime(time.CLOCK_BOOTTIME)
     return time.monotonic()
@@ -91,7 +92,7 @@ class PauseSafety:
                 raise OSError('watchdog did not become ready')
             os.set_blocking(self.process.stdin.fileno(), False)
             os.set_blocking(self.process.stdout.fileno(), False)
-            self._last_ack = safety_clock()
+            self._last_ack = time.monotonic()
             if not self.heartbeat():
                 raise OSError('watchdog did not accept heartbeat')
             return deadline
@@ -108,12 +109,12 @@ class PauseSafety:
             try:
                 acknowledgement = os.read(self.process.stdout.fileno(), 4096)
                 if acknowledgement:
-                    self._last_ack = safety_clock()
+                    self._last_ack = time.monotonic()
                 elif acknowledgement == b'':
                     return False
             except BlockingIOError:
                 pass
-            return safety_clock() - self._last_ack < 3
+            return time.monotonic() - self._last_ack < 3
         except (OSError, ValueError):
             return False
 
@@ -158,26 +159,34 @@ def _guard(pidfd, path, record, heartbeat_timeout, grace):
     except OSError:
         return
     deadline = record['deadline']
-    last = safety_clock()
+    last = time.monotonic()
+    grace_until = None
     reason = 'owner-pipe-closed'
     os.write(1, b'R')
     while True:
-        now = safety_clock()
-        if now >= deadline + grace:
-            reason = 'deadline'
-            break
+        now = time.monotonic()
+        remaining = deadline - safety_clock()
+        if remaining <= 0:
+            # A pause can expire in standby. Give Tk its normal awake grace
+            # to release the grab on resume before terminating its process.
+            if grace_until is None:
+                grace_until = now + grace
+            remaining = grace_until - now
+            if remaining <= 0:
+                reason = 'deadline'
+                break
         if now - last >= heartbeat_timeout:
             reason = 'event-loop-timeout'
             break
         readable, _, _ = select.select([0, pidfd], [], [], min(
-            .5, max(0, deadline + grace - now), max(0, heartbeat_timeout - (now - last))))
+            .5, remaining, heartbeat_timeout - (now - last)))
         if pidfd in readable:
             return  # The original owner exited; never target another PID.
         if 0 in readable:
             data = os.read(0, 4096)
             if not data:
                 break
-            last = safety_clock()
+            last = time.monotonic()
             try:
                 os.write(1, b'.')
             except BrokenPipeError:

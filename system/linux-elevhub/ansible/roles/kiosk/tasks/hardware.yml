@@ -1,0 +1,57 @@
+---
+# Genbrug elevinstallationens pakkeliste. Bevar maskinens aktive lydsystem
+# og brug kun firmware fra de Debian-kilder, der allerede er valgt.
+- name: Find installeret lydsystem
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: Find tilgængelige firmwarepakker i APT
+  ansible.builtin.command:
+    argv: ["/usr/bin/apt-cache", "pkgnames", "firmware-"]
+  register: kiosk_firmware
+  changed_when: false
+  check_mode: false
+
+- name: Installér lyd og tilgængelig grafik- og lydfirmware
+  vars:
+    hardware: "{{ lookup('ansible.builtin.file', role_path ~ '/../../../installation/debian/hardware-packages.json') | from_json }}"
+    sound: >-
+      {{ hardware.main | difference(['pipewire-alsa', 'pipewire-pulse', 'wireplumber'])
+         if 'pulseaudio' in ansible_facts.packages else hardware.main }}
+    firmware: "{{ hardware['non-free-firmware'] | intersect(kiosk_firmware.stdout_lines) }}"
+  ansible.builtin.apt:
+    name: "{{ (sound + firmware) | sort }}"
+    state: present
+    install_recommends: false
+    fail_on_autoremove: true
+    policy_rc_d: 101
+
+- name: Opret mappen til systemets standardvalg for låget
+  ansible.builtin.file:
+    path: /usr/lib/systemd/logind.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Lad logind læse valget ved næste opstart, uden at afbryde elevernes sessioner.
+- name: Gå på standby når låget lukkes
+  ansible.builtin.copy:
+    src: 40-elevhub-lid.conf
+    dest: /usr/lib/systemd/logind.conf.d/40-elevhub-lid.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Installér skærmstyring og lokal hardwarestatus
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/local/lib/elevhub/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - audio_keys.py
+    - display_outputs.py
+    - hardware_status.py
+    - screen_geometry.py

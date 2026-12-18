@@ -111,10 +111,12 @@ Versioner, der ikke længere er aktuelle, accepteres ikke.
 
 `pause_overlay.py` dækker hele X11-skærmen, inklusive elevbjælken, med en sort
 flade og “Skærmpause” i lys Metrophobic. Har læreren skrevet en besked,
-vises den under overskriften. Geometrien sættes
-eksplicit: Matchbox ignorerede tidligere fuldskærmsflaget og efterlod et
-200 × 200-vindue. Den globale Tk-grab fanger både mus og tastatur på tværs af
-programmer; Escape og almindelige vinduesskift kan ikke fjerne pausen.
+vises den under overskriften. Ved skærmskift følger pausevinduet, teksten
+og bjælken X11-skrivebordets aktuelle størrelse via `screen_geometry.py`.
+Tk kan huske den gamle opløsning, når en projektor kobles fra. En ubekræftet
+strømhandling lukkes, når pausen starter eller skærmens størrelse ændres.
+Den globale Tk-grab fanger både mus og tastatur på tværs af programmer.
+Escape og almindelige vinduesskift kan ikke fjerne pausen.
 `shown: true` kræver et synligt vindue i skærmens størrelse og en aktiv global
 grab. Hvis en anden dialog midlertidigt holder input, prøves igen uden at
 melde skærmen låst for tidligt. Se [Tk-grab-dokumentationen](https://www.tcl-lang.org/man/tcl9.0/TkLib/Grab.html).
@@ -134,10 +136,13 @@ straks skærmen, når meldingen når frem.
 
 `pause_safety.py` starter en separat sikkerhedsvagt, før klienten må låse
 input. Den kræver et fungerende Linux-pidfd og skriver først en lokal
-nedbrudsmarkering. Hvis Tk-løkken ikke svarer i 15 sekunder, eller fristen
-overskrides med 2 sekunder, afslutter vagten kun elevbjælkeprocessen.
-X11 frigiver dermed dens vinduer og input; Chromium og de native værksteder
-fortsætter. Uret tæller også under dvale. En død eller fastfrosset vagt får
+nedbrudsmarkering. Lærerens frist fortsætter under standby. Vagten tæller
+kun den tid, computeren er vågen, når den venter på et svar fra Tk.
+Hvis fristen udløb under standby, har Tk to sekunder efter opvågning til
+at frigive skærmen. Hvis Tk-løkken ikke svarer i 15 vågne sekunder eller
+overskrider frigivelsesfristen, afslutter vagten kun elevbjælkeprocessen.
+X11 frigiver dermed dens vinduer og input. Chromium og de native værksteder
+fortsætter. En død eller fastfrosset vagt får
 den stadig fungerende Tk-løkke til at frigive skærmen.
 
 Markeringen ligger i elevkontoens `.cache/elevhub/pause-safety-*.json`.

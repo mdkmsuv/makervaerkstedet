@@ -162,12 +162,7 @@ class PrivateX11Tests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls._xvfb = _Xvfb()
-        cls._xvfb.__enter__()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls._xvfb.__exit__(None, None, None)
+        cls.enterClassContext(_Xvfb.tk_session())
 
     def _windows(self, title=startup_screen.READY_TITLE, bar_mapped=True):
         import tkinter as tk

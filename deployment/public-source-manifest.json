@@ -110,6 +110,7 @@
     "system/linux-elevhub/ansible/roles/adminkonto/templates/admin-bash-profile.j2",
     "system/linux-elevhub/ansible/roles/kiosk/files/update_status.py",
     "system/linux-elevhub/backup/README.md",
+    "system/linux-elevhub/docs/ELEVUDSTYR.md",
     "system/linux-elevhub/docs/MICROBIT-USB.md",
     "system/linux-elevhub/docs/PROJEKTAABNING.md",
     "system/linux-elevhub/docs/SKAERMPAUSE-API.md",

@@ -32,6 +32,7 @@ VERSION=re.compile(r'\d{4}\.\d{2}\.\d{2}(?:\.\d{1,8})?')
 HEX=re.compile(r'[0-9a-f]{64}')
 LINUX_PATHS=(
     'CREDITS.md','linux-elevhub/ansible/roles','linux-elevhub/ansible/site.yml',
+    'linux-elevhub/installation/debian/hardware-packages.json',
     'linux-elevhub/ansible/ansible.cfg','linux-elevhub/ansible/requirements.yml',
     'linux-elevhub/projekter','linux-elevhub/server/microbit-controller',
     'linux-elevhub/server/elevhub/release.json','linux-elevhub/server/elevhub/web/assets',

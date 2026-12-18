@@ -78,6 +78,7 @@ def bundle(args):
         paths = [
             'CREDITS.md',
             'linux-elevhub/ansible/site.yml',
+            'linux-elevhub/installation/debian/hardware-packages.json',
             'linux-elevhub/ansible/ansible.cfg', 'linux-elevhub/ansible/requirements.yml',
             'linux-elevhub/projekter',
             'linux-elevhub/server/microbit-controller',

@@ -229,6 +229,7 @@ class FullInstallationTests(unittest.TestCase):
         self.assertNotIn('d-i partman/early_command', result)
         self.assertNotIn('while :; do sleep', result)
         self.assertIn("openssh-server sudo python3 python3-apt ansible", result)
+        self.assertEqual(result.count("d-i apt-setup/non-free-firmware boolean true"), 1)
         self.assertIn(payload_hash + "  /cdrom/elevhub/payload.tar.gz", result)
         self.assertIn("in-target systemctl enable ssh.service", result)
         self.assertIn("in-target systemctl enable elevhub-firstboot.service", result)

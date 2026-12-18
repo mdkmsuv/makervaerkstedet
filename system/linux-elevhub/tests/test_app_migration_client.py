@@ -12,8 +12,8 @@ import test_apt_client as legacy
 M=legacy.M
 
 LEGACY='2.0.0~20261114.2'
-# The live app descriptors below require at least this modular core.
-MODULAR='2.1.0~20261116.1'
+# The live 3dprint descriptor sets the highest minimum for this catalog.
+MODULAR='2.1.0~20261118.1'
 BRIDGE='1.1.0~20261114.1'
 FOUR={'laser','folie','3dprint','microbit'}
 

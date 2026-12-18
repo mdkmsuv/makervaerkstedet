@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from installation.debian.hardware_packages import hardware_packages
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from repository import source_path
 import re
@@ -14,9 +16,9 @@ _model3d_gate=build_gate('3dprint')
 validate_model3d_bundle=_model3d_gate.validate_model3d_bundle
 MODEL3D_OUTPUTS=_model3d_gate.MODEL3D_OUTPUTS
 
-CORE_VERSION = "2.1.0~20261217.1"
+CORE_VERSION = "2.1.0~20261217.2"
 MATCHBOX_VERSION = "1.2.2+git20200512+guard.20261201.1"
-UPDATER_VERSION = "1.1.0~20261217.1"
+UPDATER_VERSION = "1.1.0~20261217.2"
 SCRATCH_RECEIPT_SHA256 = "e6526962d7114eb8547b527c41cbed348f1cc8fb8c4d44c635dfb8cb0aa00677"
 
 SPECS = {
@@ -193,6 +195,16 @@ def main():
                 else:
                     add(source_path(rel,args.fallback_root), target, old[rel])
             kiosk = source_path("linux-elevhub/ansible/roles/kiosk", root)
+            add(kiosk / "files/40-elevhub-lid.conf", "usr/lib/systemd/logind.conf.d/40-elevhub-lid.conf")
+            hardware = source_path("linux-elevhub/installation/debian/hardware-packages.json", root)
+            add(hardware, "usr/share/makervaerkstedet/hardware-packages.json")
+            # Existing machines can use their current sound server. Only a
+            # fresh image can assume a non-free-firmware archive is enabled.
+            components = json.loads(hardware.read_bytes())
+            hardware_packages(components)
+            alternatives = {"pipewire-alsa", "pipewire-pulse", "wireplumber"}
+            dependencies = [*dependencies, *(name + " | pulseaudio" if name in alternatives else name
+                                              for name in components["main"])]
             for p in sorted((kiosk / "files").glob("*.py")):
                 if not p.name.startswith("test_"):
                     target = "usr/local/sbin/elevhub-power" if p.name == "elevhub-power.py" else "usr/local/lib/elevhub/" + p.name

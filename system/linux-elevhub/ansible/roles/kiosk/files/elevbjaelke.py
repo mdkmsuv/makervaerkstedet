@@ -37,6 +37,7 @@ except ImportError:  # kept for older staged bundles during rolling updates
         return (isinstance(fejl, (OSError, TimeoutError)) and
                 not isinstance(fejl, (urllib.error.HTTPError, RedirectError, ssl.SSLError)))
 from pause_overlay import PauseOverlay  # noqa: E402
+from screen_geometry import screen_size, watch_screen  # noqa: E402
 from update_status import STATUS_PATH, current_boot_id, message, read_status  # noqa: E402
 
 BRUGER = os.environ.get('USER', 'elev')
@@ -344,8 +345,8 @@ class Bjaelke:
         self.konf = konf
         self.rod = tk.Tk(className='elevbjaelke')
         self.rod.protocol('WM_DELETE_WINDOW', lambda: None)
-        bredde = self.rod.winfo_screenwidth()
-        self.rod.geometry(f'{bredde}x{HOEJDE}+0+0')
+        self._skaermstoerrelse(*screen_size(self.rod))
+        watch_screen(self.rod, self._skaermstoerrelse)
         self.rod.configure(bg='white')
         try:
             self.rod.wm_attributes('-type', 'dock')
@@ -366,7 +367,10 @@ class Bjaelke:
         # The overlay is deliberately local to this Tk process. It keeps the
         # current Chromium document alive, so Scratch work can remain in the
         # open editor while a teacher temporarily closes the workshop.
-        self.pause_overlay = PauseOverlay(self.rod)
+        # A modal confirmation loses its grab to the teacher's overlay.
+        # Do not leave an old power action hidden behind the editor.
+        self.pause_overlay = PauseOverlay(
+            self.rod, before_show=lambda: self.power.cancel(restore_focus=False))
 
         self.config_path = Path(config_path)
         self.profile_stamp = None
@@ -395,7 +399,6 @@ class Bjaelke:
         self.usb_tekst = tk.Label(ramme, justify='left', anchor='w')
         self.usb_knap = self.style.button(ramme, text='Tag USB ud', command=self.skub_ud)
         self.usb_navn = ''
-        ramme.bind('<Configure>', lambda _event: self.vis_usb())
         self.batteri = tk.Frame(ramme)
         self.batteri_status = tk.Label(self.batteri, anchor='w')
         self.batteri_status.pack(anchor='w')
@@ -412,6 +415,12 @@ class Bjaelke:
             self.home_shortcut = GlobalShortcut(self.rod, 'b', self.til_start)
         except Exception as exc:
             print(f'Ctrl+Alt+B: {exc}', file=sys.stderr)
+        try:
+            from audio_keys import AudioKeys
+            self.audio_keys = AudioKeys(self.rod, paused=lambda: self.pause_overlay.paused,
+                                        notify=lambda text: self.besked(text, 2))
+        except Exception as exc:
+            print(f'Lydtaster: {exc}', file=sys.stderr)
         if self.config_path.with_name('admin-login.json').is_file():
             try:
                 self.admin_shortcut = GlobalShortcut(self.rod, 'a', self.admin_login)
@@ -423,6 +432,7 @@ class Bjaelke:
         self.power_slot.grid(row=0, column=6, sticky='ns')
         self.power = PowerControls(self.rod, self.power_slot, paused=lambda: self.pause_overlay.paused,
                                    before_power=self.afslut_foer, button_factory=self.style.button)
+        ramme.bind('<Configure>', self._tilpas_bjaelke)
         self._style(self.konf)
         self.tjek_tema()
 
@@ -432,6 +442,21 @@ class Bjaelke:
         self.rod.after(1000, self.tjek_batteri)
         self.rod.after(1000, self.tjek_opdatering)
         self.rod.after(2000, self.tjek_vinduer)
+
+    def _skaermstoerrelse(self, bredde, _hoejde):
+        self.rod.geometry(f'{bredde}x{HOEJDE}+0+0')
+
+    def _tilpas_bjaelke(self, event):
+        # Leave space for a readable warning on an 800x600 projector.
+        smal = event.width < 960
+        self.ramme.configure(padx=4 if smal else 12)
+        self.start.grid_configure(padx=(0, 4 if smal else 16))
+        self.power.frame.pack_configure(padx=0 if smal else (6, 10))
+        if smal:
+            self.deler.grid_remove()
+        else:
+            self.deler.grid()
+        self.vis_usb()
 
     def _resize_status(self, event):
         for label in (self.tekst, self.opdateringsstatus):
@@ -722,10 +747,12 @@ class Bjaelke:
             self.usb_knap.grid_remove()
             self.usb_tekst.grid_remove()
             return
-        compact = self.ramme.winfo_width() < 1200
-        if compact:
+        width = self.ramme.winfo_width()
+        if width < 1200:
             self.usb_tekst.grid_remove()
-            text = 'Tag USB ud' if self.opdateringsstatus.winfo_manager() else f'Tag USB ud\n«{self.usb_navn}»'
+            text = 'Tag USB ud'
+            if width >= 960 and not self.opdateringsstatus.winfo_manager():
+                text += f'\n«{self.usb_navn}»'
             self.usb_knap.configure(text=text)
         else:
             self.usb_tekst.configure(text=f'Gemmer på USB\n«{self.usb_navn}»')
@@ -758,7 +785,7 @@ class Bjaelke:
             forael = subprocess.run(['lsblk', '-no', 'pkname', enhed], capture_output=True, text=True).stdout.strip()
             ud = subprocess.run(['udisksctl', 'unmount', '-b', enhed], capture_output=True, text=True)
             if ud.returncode != 0:
-                self.besked('USB-nøglen er i brug. Luk den fil, du gemmer, og prøv igen.')
+                self.besked('USB er i brug. Luk filen, og prøv igen.')
                 return
             if forael:
                 subprocess.run(['udisksctl', 'power-off', '-b', f'/dev/{forael}'], capture_output=True)

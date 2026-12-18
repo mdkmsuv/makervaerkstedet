@@ -94,6 +94,38 @@ class DebianPackages(unittest.TestCase):
         self.assertNotIn("libmb1", prepare_inputs.SPECS["matchbox"][3])
         self.assertTrue({"xserver-xorg-core", "xserver-xorg-input-libinput", "udisks2", "polkitd", "sudo"} <= names)
 
+    def test_existing_machine_gets_lid_policy_display_and_audio_from_real_core_inputs(self):
+        from unittest.mock import patch
+        sys.path.insert(0,str(SOURCE.parent))
+        import prepare_inputs
+        hub = SOURCE.parents[1]
+        repo = hub.parents[1]
+        legacy = self.root / "legacy.json"
+        legacy.write_text('{"files":{}}')
+        output = self.root / "locks"
+        args = ["prepare_inputs", "--components", "core", "--source-root", str(repo),
+                "--fallback-root", str(repo), "--legacy-manifest", str(legacy),
+                "--scratch", "unused", "--matchbox", "unused", "--output-dir", str(output)]
+        with patch.object(sys, "argv", args):
+            prepare_inputs.main()
+        spec = json.loads((output / "makervaerkstedet-elev.json").read_text())
+        files = {f["path"]: f for f in spec["files"]}
+        for path in ("usr/lib/systemd/logind.conf.d/40-elevhub-lid.conf",
+                     "usr/local/lib/elevhub/audio_keys.py",
+                     "usr/local/lib/elevhub/screen_geometry.py",
+                     "usr/local/lib/elevhub/display_outputs.py",
+                     "usr/local/lib/elevhub/hardware_status.py"):
+            self.assertEqual(files[path]["mode"], 0o644)
+            self.assertEqual(files[path]["sha256"], M.sha(hub / "ansible/roles/kiosk/files" / Path(path).name))
+        packages = json.loads((hub / "installation/debian/hardware-packages.json").read_bytes())
+        names = {item.split()[0] for item in spec["depends"]}
+        self.assertTrue(set(packages["main"]) <= names)
+        # A school that already uses PulseAudio must not have to remove it
+        # in order to update the kiosk. Firmware needs its own Debian component.
+        self.assertIn("pipewire-pulse | pulseaudio", spec["depends"])
+        self.assertFalse(set(packages["non-free-firmware"]) & names)
+        self.assertIn("usr/share/makervaerkstedet/hardware-packages.json", files)
+
     def test_release_gate_failure_does_not_publish_success_marker(self):
         from unittest.mock import patch
         sys.path.insert(0,str(SOURCE.parent))

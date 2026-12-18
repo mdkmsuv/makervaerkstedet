@@ -11,11 +11,13 @@ import math
 import time
 
 from pause_safety import PauseSafety, safety_clock
+from screen_geometry import screen_size, watch_screen
 
 
 class PauseOverlay:
-    def __init__(self, host, *, clock=safety_clock, wall_clock=time.time, safety=None):
+    def __init__(self, host, *, clock=safety_clock, wall_clock=time.time, safety=None, before_show=None):
         self.host, self.clock, self.wall_clock = host, clock, wall_clock
+        self._before_show = before_show
         self.window = None
         self._version = None
         self._shown = False
@@ -27,6 +29,7 @@ class PauseOverlay:
         self._safety = safety if safety is not None else PauseSafety()
         self._pause_key = self._armed_key = self._failed_key = None
         self._title = self._body = self._timer = None
+        self._watching_screen = False
 
     @staticmethod
     def _number(value):
@@ -51,15 +54,13 @@ class PauseOverlay:
     def _build(self, title, message):
         import tkinter as tk
 
+        if self._before_show is not None:
+            self._before_show()
         win = self.window = tk.Toplevel(self.host)
         win.withdraw()
         win.title('Skærmpause · Elevhub')
         win.overrideredirect(True)
         win.attributes('-topmost', True)
-        # Matchbox silently ignores fullscreen on override-redirect windows.
-        # Explicit geometry prevents the old 200x200 window in the corner.
-        width, height = self.host.winfo_screenwidth(), self.host.winfo_screenheight()
-        win.geometry(f'{width}x{height}+0+0')
         win.configure(background='#080808', cursor='none')
         win.protocol('WM_DELETE_WINDOW', lambda: None)
         for event in ('<KeyPress>', '<KeyRelease>', '<ButtonPress>', '<ButtonRelease>', '<Motion>'):
@@ -67,16 +68,31 @@ class PauseOverlay:
 
         frame = tk.Frame(win, bg='#080808')
         frame.place(relx=.5, rely=.5, anchor='center', relwidth=.86)
-        wrap = max(160, int(width * .8))
         self._title = tk.Label(frame, text=title, font=('Metrophobic', 32),
-                               bg='#080808', fg='white', wraplength=wrap)
+                               bg='#080808', fg='white')
         self._title.pack()
         self._body = tk.Label(frame, text=message, font=('Metrophobic', 20),
-                              bg='#080808', fg='#e1e1e1', justify='center', wraplength=wrap)
+                              bg='#080808', fg='#e1e1e1', justify='center')
+        self._fit_screen(*screen_size(self.host))
         win.deiconify()
         win.update_idletasks()
+        if not self._watching_screen:
+            watch_screen(self.host, self._screen_changed)
+            self._watching_screen = True
 
-    def _secure(self):
+    def _fit_screen(self, width, height):
+        # Matchbox ignores fullscreen on override-redirect windows. Resize
+        # the existing window in place so the global grab stays in effect.
+        self.window.geometry(f'{width}x{height}+0+0')
+        wrap = max(160, int(width * .8))
+        self._title.configure(wraplength=wrap)
+        self._body.configure(wraplength=wrap)
+
+    def _screen_changed(self, width, height):
+        if self.window is not None and (self._pause or self._closure):
+            self._secure(size=(width, height))
+
+    def _secure(self, *, size=None):
         """Acknowledge only a mapped full-screen window with the required grab.
 
         Menus in another app can temporarily hold a grab. Retry on the Tk loop,
@@ -95,9 +111,9 @@ class PauseOverlay:
             return
         try:
             win = self.window
-            width, height = self.host.winfo_screenwidth(), self.host.winfo_screenheight()
+            width, height = size or screen_size(self.host)
             if (win.winfo_width(), win.winfo_height(), win.winfo_x(), win.winfo_y()) != (width, height, 0, 0):
-                win.geometry(f'{width}x{height}+0+0')
+                self._fit_screen(width, height)
                 win.update_idletasks()
             win.lift()
             if not win.winfo_viewable():

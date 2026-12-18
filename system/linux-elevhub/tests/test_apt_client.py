@@ -293,11 +293,66 @@ class HTTPSAndCommands(unittest.TestCase):
             self.assertTrue(any(value.startswith("Dir::Etc::") for value in apply))
             self.assertIn("--no-remove",apply)
             self.assertEqual("--allow-downgrades" in apply,rollback)
+    def test_sleep_is_blocked_only_during_core_migration_and_app_changes(self):
+        from tests.test_app_catalog import descriptor
+        app=descriptor();adapter=M.Commands(options=[]);files=[self.root/"fixed.deb"]
+        create=subprocess.Popen;holders=[];changes=[]
+        def inhibit(args,**kwargs):
+            self.assertEqual(args[0],"/usr/bin/systemd-inhibit")
+            self.assertIn("--what=sleep",args);self.assertIn("--mode=block",args)
+            self.assertIn("--no-ask-password",args)
+            self.assertEqual(args[-1],"/usr/bin/cat")
+            holders.append(create([args[-1]],**kwargs))
+            return holders[-1]
+        def command(args,**kwargs):
+            changing=args[0]=="/usr/bin/apt-get" and "--simulate" not in args and args[-2] in ("install","remove")
+            self.assertEqual(sum(p.poll() is None for p in holders),int(changing))
+            if args[0]=="/usr/bin/dpkg-query":
+                return subprocess.CompletedProcess(args,1,"","no packages found matching "+args[-1])
+            if changing:changes.append(args[-2])
+            output=("Remv "+app["package"]+"\n").encode() if "remove" in args else b""
+            return subprocess.CompletedProcess(args,0,output,b"")
+        with patch("subprocess.Popen",side_effect=inhibit),patch("subprocess.run",side_effect=command), \
+                patch("app_archive.inspect_deb",return_value={"allocation":{}}):
+            adapter.installed();adapter.app_inventory([app])
+            adapter.refresh()
+            with self.assertRaisesRegex(M.UpdateError,"unexpected_download_files"):
+                adapter.download({"package":app["package"],"version":app["version"]},self.root)
+            adapter.install(files,False)
+            adapter.install(files,False,migration_targets={app["package"]:app["version"]})
+            adapter.install_app(files,app)
+            adapter.remove_app(app)
+        self.assertEqual(changes,["install","install","install","remove"])
+        self.assertEqual([p.returncode for p in holders],[0]*4)
+    def test_missing_inhibitor_or_logind_keeps_the_single_apt_result(self):
+        create=subprocess.Popen;adapter=M.Commands(options=[])
+        success=subprocess.CompletedProcess([],0,b"",b"")
+        failure=subprocess.CompletedProcess([],100,b"",b"dpkg was interrupted")
+        for helper,result in ((None,success),("/usr/bin/false",success),(None,failure),
+                              ("/usr/bin/false",failure),("/usr/bin/cat",failure)):
+            with self.subTest(helper=helper,status=result.returncode):
+                children=[]
+                def inhibit(args,**kwargs):
+                    if not helper:raise FileNotFoundError()
+                    children.append(create([helper],**kwargs))
+                    return children[-1]
+                with patch("subprocess.Popen",side_effect=inhibit) as holder, \
+                        patch("subprocess.run",side_effect=[success,result]) as run:
+                    if result.returncode:
+                        with self.assertRaisesRegex(M.UpdateError,"dpkg_manual_repair_required"):
+                            adapter.install([self.root/"fixed.deb"],False)
+                    else:adapter.install([self.root/"fixed.deb"],False)
+                self.assertTrue(all(child.returncode is not None for child in children))
+                self.assertEqual(holder.call_count,1)
+                self.assertEqual(run.call_count,2)
+                self.assertIn("--simulate",run.call_args_list[0].args[0])
+                self.assertNotIn("--simulate",run.call_args_list[1].args[0])
     def test_needed_system_dependencies_require_strict_refresh_and_matching_resimulation(self):
         options=["-o","Dir::Etc::sourcelist=/etc/apt/sources.list.d/makervaerkstedet.sources","-o","Dir::Etc::sourceparts=-","-o","Acquire::https::school.example::CAInfo=/etc/elevhub/ca.pem"]
         adapter=M.Commands(options=options)
         with patch.object(adapter,"call",side_effect=[M.UpdateError("command_failed"),"","",""]) as run:adapter.install([self.root/"fixed.deb"],False)
         original,refresh,simulation,apply=[c.args[0] for c in run.call_args_list]
+        self.assertEqual([c.kwargs.get("package_change",False) for c in run.call_args_list],[False,False,False,True])
         self.assertIn("--simulate",original)
         self.assertEqual(refresh[-1],"update")
         self.assertEqual([v for v in simulation if v!="--simulate"],apply)

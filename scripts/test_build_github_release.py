@@ -130,6 +130,7 @@ class GitHubReleasePlanTests(unittest.TestCase):
             with archive.open('payload.tar.gz') as payload,tarfile.open(fileobj=payload,mode='r|gz') as inner:
                 files={entry.name:inner.extractfile(entry).read() for entry in inner if entry.isfile()}
             self.assertEqual(json.loads(files['linux-elevhub/server/elevhub/release.json'])['release_id'],'2026.10.21')
+            self.assertIn('linux-elevhub/installation/debian/hardware-packages.json', files)
             self.assertEqual(json.loads(files['manifest.json'])['version'],'2026.10.21')
         with zipfile.ZipFile(self.output/'server-update.zip') as archive:
             candidate=json.loads(archive.read('candidate/candidate.json'));self.assertEqual(candidate['version'],'2026.10.21')

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import tempfile
 import unittest
 import os
@@ -134,7 +134,7 @@ class BatteriLayoutX11Test(unittest.TestCase):
     def test_real_bar_profile_changes_and_busy_layout(self):
         import power_controls
         from contextlib import ExitStack
-        with _Xvfb(), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+        with _Xvfb.tk_session(), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             root = Path(directory)
             config = {'computer': 'test', 'computer_visning': 'Kiosk med langt navn', 'theme': 'green'}
             (root/'admin-login.json').write_text('{}')
@@ -143,7 +143,7 @@ class BatteriLayoutX11Test(unittest.TestCase):
             stack.enter_context(patch.object(ELEVBAELKE.Bjaelke, 'meld'))
             stack.enter_context(patch.object(ELEVBAELKE.Bjaelke, 'tjek_vinduer'))
             bar = ELEVBAELKE.Bjaelke(config, config_path=root/'kiosk.json')
-            stack.callback(bar.rod.destroy)
+            stack.callback(_Xvfb.close_toolbar, bar.rod)
             bar.rod.geometry('1024x60+0+0')
             bar.rod.update()
             self.assertEqual(bar.ramme.cget('bg'), ELEVBAELKE.THEME_COLORS['green'][0])
@@ -195,6 +195,25 @@ class BatteriLayoutX11Test(unittest.TestCase):
                     target = Path(os.environ['ELEVHUB_TOOLBAR_RENDER_DIR'])
                     target.mkdir(parents=True, exist_ok=True)
                     ImageGrab.grab().save(target / ('toolbar-' + name + '.png'))
+            # A projector can force an 800x600 desktop. The USB failure and
+            # current update warning must still fit with low battery.
+            bar.rod.geometry('800x60+0+0')
+            bar.rod.update_idletasks()
+            self.assertLessEqual(bar.opdateringsstatus.winfo_reqheight(), 60)
+            bar.opdateringsstatus.grid_remove()
+            bar.vis_usb()
+            with patch.object(ELEVBAELKE, 'usb_noegler', return_value=[('/dev/test','/media/elev/Min-projektmappe')]), \
+                    patch.object(ELEVBAELKE.subprocess, 'run', return_value=Mock(returncode=1, stdout='')):
+                bar.skub_ud()
+            bar.rod.update_idletasks()
+            self.assertIn('USB', bar.tekst.cget('text'))
+            self.assertLessEqual(bar.tekst.winfo_reqheight(), 60)
+            for control in controls:
+                self.assertGreaterEqual(control.winfo_height(), 44)
+                self.assertLessEqual(control.winfo_rootx() + control.winfo_width(), 800)
+            bar.rod.geometry('1024x60+0+0')
+            bar.rod.update_idletasks()
+            self.assertIn('Min-projektmappe', bar.usb_knap.cget('text'))
             with patch.object(power_controls, 'read_status', return_value=None), \
                  patch.object(power_controls, 'request_power') as request:
                 trigger = bar.power.buttons[0]

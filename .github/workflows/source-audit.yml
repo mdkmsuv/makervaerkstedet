@@ -28,7 +28,7 @@ jobs:
       - name: Klargør Linux-prøver og elevens lokale grafikmodul
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y ansible-core python3-yaml python3-tk python3-pil python3-venv
+          sudo apt-get install -y ansible-core python3-yaml python3-tk python3-pil python3-venv python3-xlib xvfb xauth x11-xserver-utils fonts-dejavu-core
       - name: Klargør lærerpanelets lokale prøveserver og browser
         run: |
           /usr/bin/python3 -m venv "$RUNNER_TEMP/teacher-qa"
@@ -54,6 +54,12 @@ jobs:
           sudo python3 -B -m unittest discover -s system/linux-elevhub/tests -p test_power_controls.py
           cd system/linux-elevhub/tests
           python3 -B -m unittest test_startup_screen.StartupScreenTests
+      - name: Kontrollér låg, lyd, skærmskift og elevbjælke på private testskærme
+        run: |
+          cd system/linux-elevhub/tests
+          /usr/bin/python3 -B -m unittest test_lid_suspend test_hardware_role test_hardware_status test_display_outputs
+          /usr/bin/python3 -B -m unittest test_batteri_status test_screen_geometry
+          /usr/bin/python3 -B -m unittest test_audio_keys
       - name: Kontrollér opdateringscontroller og kø med syntetiske data
         run: |
           python3 -B -m unittest scripts.github_update_service.test_runtime

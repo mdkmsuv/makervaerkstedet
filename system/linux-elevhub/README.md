@@ -11,7 +11,8 @@ og ISO’er afventer den samlede verifikation.
 Læs [hovedvejledningen](../../README.md), [arkitekturen](../../docs/MAKERSPACE-ARKITEKTUR.md),
 [skoletilpasning](../../docs/SKOLETILPASNING.md) og den lokale installationsvejledning.
 [Kodeagentens indgang](../../docs/AGENTINDGANG.md) består af Markdown; læreren
-styrer den daglige drift gennem kontrolpanelet.
+styrer den daglige drift gennem kontrolpanelet. Se også
+[standby, skærm, lyd og USB på elevcomputere](docs/ELEVUDSTYR.md).
 
 ## Komponenter og data
 

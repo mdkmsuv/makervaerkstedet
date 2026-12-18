@@ -115,13 +115,7 @@ class PowerControlsTkTest(unittest.TestCase):
             from test_pause_overlay_x11 import _Xvfb
         except ImportError as exc:
             raise unittest.SkipTest(f"Tk/Xvfb integration unavailable: {exc}") from exc
-        cls._xvfb = _Xvfb()
-        cls._xvfb.__enter__()
-
-    @classmethod
-    def tearDownClass(cls):
-        if getattr(cls, "_xvfb", None):
-            cls._xvfb.__exit__(None, None, None)
+        cls.enterClassContext(_Xvfb.tk_session())
 
     def setUp(self):
         import tkinter as tk
@@ -178,6 +172,69 @@ class PowerControlsTkTest(unittest.TestCase):
             self.assertIsNone(self.controls.dialog)
             request.assert_not_called()
 
+    def test_selecting_shutdown_never_reuses_a_restart_confirmation(self):
+        self.root.deiconify()
+        with mock.patch.object(self.controls, "_dispatch") as dispatch:
+            self.controls.ask("reboot")
+            self.root.update()
+            old = self.controls.dialog
+            old.grab_release()  # A classroom pause took the grab.
+            self.controls.buttons[0].invoke()
+            self.root.update()
+            self.assertFalse(old.winfo_exists())
+            self.assertEqual(self.controls.dialog.title(), "Sluk computeren")
+            self.assertEqual(self.controls.confirm_button.cget("text"), "Ja, sluk")
+            self.assertIs(self.root.grab_current(), self.controls.dialog)
+            dispatch.assert_not_called()
+            self.controls.confirm_button.invoke()
+            dispatch.assert_called_once_with("poweroff")
+
+    def test_confirmation_with_lost_grab_is_no_longer_valid(self):
+        with mock.patch.object(self.controls, "_dispatch") as dispatch:
+            self.controls.ask("reboot")
+            self.root.update()
+            self.controls.dialog.grab_release()
+            self.controls.confirm_button.invoke()
+            self.assertIsNone(self.controls.dialog)
+            dispatch.assert_not_called()
+
+    def test_screen_change_dismisses_unconfirmed_dialog_and_centres_next_choice(self):
+        self.root.deiconify()
+        self.root.update()
+        with (
+            mock.patch.object(power_controls, "screen_size", return_value=(1366, 768)) as size,
+            mock.patch.object(power_controls, "watch_screen") as watch,
+            mock.patch.object(power_controls.PowerControls, "_dispatch") as dispatch,
+        ):
+            controls = power_controls.PowerControls(self.root, self.parent)
+            controls.ask("reboot")
+            self.root.update()
+            changed = watch.call_args.args[1]
+            old = controls.dialog
+            size.return_value = (1024, 768)
+            changed(*size.return_value)
+            self.root.update()
+            self.assertFalse(old.winfo_exists())
+            self.assertIsNone(self.root.grab_current())
+            self.assertIsNone(controls.dialog)
+            dispatch.assert_not_called()
+
+            for blocked in (True, False):
+                with mock.patch.object(power_controls, "blocks_power", return_value=blocked):
+                    controls.ask("poweroff")
+                    self.root.update()
+                    dialog = controls.dialog
+                    self.assertEqual(dialog.title(), "Opdatering i gang" if blocked else "Sluk computeren")
+                    self.assertEqual(dialog.winfo_x(), (1024 - dialog.winfo_reqwidth()) // 2)
+                    self.assertEqual(dialog.winfo_y(), (768 - dialog.winfo_reqheight()) // 2)
+                    if blocked:
+                        controls.cancel(restore_focus=False)
+            controls.confirm_button.invoke()
+            changed(1366, 768)
+            self.assertTrue(controls.pending)
+            self.assertIs(controls.dialog, dialog)
+            dispatch.assert_called_once_with("poweroff")
+
     def test_only_confirmation_dispatches_the_selected_action_once(self):
         request = mock.Mock()
         with mock.patch.object(power_controls, "request_power", request), mock.patch.object(
@@ -187,7 +244,8 @@ class PowerControlsTkTest(unittest.TestCase):
             self.root.update()
             self.controls.confirm_button.invoke()
             self.controls.confirm_button.invoke()
-            self._pump_until(lambda: request.called)
+            # Consume the worker result before destroying its private Tk root.
+            self._pump_until(lambda: request.called and not self.root.tk.call("after", "info"))
             request.assert_called_once_with("reboot")
             run.assert_not_called()
 
@@ -209,8 +267,14 @@ class PowerControlsTkTest(unittest.TestCase):
             self._pump_until(lambda: request.called)
             self.assertEqual(request.call_count, 1)
             release.set()
+            self._pump_until(lambda: not self.root.tk.call("after", "info"))
 
     def test_dispatch_failure_keeps_dialog_and_programs_available(self):
+        def finish(action, *, reason, completed):
+            action()
+            completed({"state": "completed"})
+
+        self.controls.before_power = finish
         marker = pathlib.Path(self._testMethodName + ".marker")
         marker.write_text("saved project", encoding="utf-8")
         try:
@@ -224,6 +288,7 @@ class PowerControlsTkTest(unittest.TestCase):
                 self.assertEqual(marker.read_text(encoding="utf-8"), "saved project")
                 self.assertEqual(str(self.controls.cancel_button["state"]), "normal")
                 self.assertEqual(str(self.controls.confirm_button["state"]), "normal")
+                self.assertIs(self.root.grab_current(), self.controls.dialog)
                 self.assertIn("stadig åbne", self.controls.status["text"])
         finally:
             marker.unlink(missing_ok=True)

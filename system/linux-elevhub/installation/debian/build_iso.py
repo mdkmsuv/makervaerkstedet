@@ -8,6 +8,8 @@ Debian mirror access is required. No school identities/credentials are embedded.
 import argparse,ast,gzip,hashlib,io,json,os,re,shutil,subprocess,tarfile,tempfile,sys
 from pathlib import Path
 import importlib.util
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from installation.debian.hardware_packages import hardware_packages
 sys.path.insert(0,str(Path(__file__).resolve().parents[4]))
 from repository import source_path
 _payload_spec=importlib.util.spec_from_file_location('_mkv_iso_payload',Path(__file__).with_name('install_payload.py'))
@@ -131,10 +133,12 @@ def preseed(source,payload_sha,debian_packages):
       "    /usr/lib/finish-install.d/10apt-cdrom-setup && \\\n"
       "    in-target python3 -B /opt/makervaerkstedet-install/apt-firstboot.py --payload /opt/makervaerkstedet-install --apply\n\n")
     text=text[:start]+late+text[finish:]
-    lines=[]
+    # Older templates only ask the installer to load detected firmware.
+    # Keep the component available to pkgsel even on a VM with no detected DSP.
+    lines=["d-i apt-setup/non-free-firmware boolean true"]
     replacements={"d-i passwd/user-fullname":"d-i passwd/user-fullname string Elev","d-i passwd/username":"d-i passwd/username string elev","d-i partman-auto/disk":"d-i partman-auto/disk string /dev/elevhub-unselected","tasksel tasksel/first":"tasksel tasksel/first multiselect","d-i pkgsel/include":"d-i pkgsel/include string "+" ".join(debian_packages),"d-i pkgsel/upgrade":"d-i pkgsel/upgrade select none"}
     for line in text.splitlines():
-        if line.startswith("#"):continue
+        if line.startswith(("#", "d-i apt-setup/non-free-firmware ")):continue
         for key,value in replacements.items():
             if line.startswith(key+" "):line=value;break
         lines.append(line.replace("@@NAVN@@","makervaerksted"))
@@ -149,7 +153,7 @@ def verify_recipe(packages,repo,gate,report):
         root=Path(temporary);root.chmod(0o755)
         trust=root/"debian.gpg";shutil.copyfile("/usr/share/keyrings/debian-archive-keyring.gpg",trust)
         source=root/"debian.sources"
-        source.write_text("Types: deb\nURIs: https://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main\nArchitectures: amd64\nSigned-By: "+str(trust)+"\n\nTypes: deb\nURIs: https://security.debian.org/debian-security\nSuites: trixie-security\nComponents: main\nArchitectures: amd64\nSigned-By: "+str(trust)+"\n")
+        source.write_text("Types: deb\nURIs: https://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main non-free-firmware\nArchitectures: amd64\nSigned-By: "+str(trust)+"\n\nTypes: deb\nURIs: https://security.debian.org/debian-security\nSuites: trixie-security\nComponents: main non-free-firmware\nArchitectures: amd64\nSigned-By: "+str(trust)+"\n")
         config=isolated_config(root,source,trust)
         env={"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LC_ALL":"C","HOME":str(root),"APT_CONFIG":str(config)}
         options=["-o","Acquire::Check-Valid-Until=true","-o","Acquire::Check-Date=true","-o","Acquire::https::Verify-Peer=true","-o","Acquire::https::Verify-Host=true","-o","Acquire::AllowInsecureRepositories=false","-o","APT::Get::AllowUnauthenticated=false","-o","APT::Update::Error-Mode=any"]
@@ -166,12 +170,14 @@ def verify_recipe(packages,repo,gate,report):
         (report/"recipe-gate.json").write_text(json.dumps({"packages":packages,"program_packages":gate["packages"],"target":"debian13-empty-status","isolated_paths":len(paths),"simulated":True,"installed":False},indent=2)+"\n")
 
 
-def recipe_dependencies(dependencies,release_set):
+def recipe_dependencies(dependencies,release_set,hardware=None):
+    if hardware is None:
+        hardware = strict_json(Path(__file__).with_name("hardware-packages.json").read_text())
     if release_set=='base':
         custom=set(re.findall(r'\bmakervaerkstedet-[a-z0-9+.-]+',dependencies))
         if custom-set(_payload_module.BASE_PACKAGES):raise ValueError('optional_app_in_base_recipe')
     return sorted(set([dependency.strip().split(' ')[0] for dependency in dependencies.split(',')
-                       if dependency.strip() and not dependency.strip().startswith('makervaerkstedet-')]+list(EXTRA_DEBIAN)))
+                       if dependency.strip() and not dependency.strip().startswith('makervaerkstedet-')]+list(EXTRA_DEBIAN)+hardware_packages(hardware)))
 
 def build(args):
     if sha(args.base_iso)!=BASE_SHA:raise ValueError("unverified_base_iso")
@@ -224,7 +230,10 @@ def build(args):
         core=next(p for p in packages if p["package"]=="makervaerkstedet-elev")
         gate=json.loads(args.release_receipt.read_text());corefile=args.repo/"pool"/gate["packages"][core["package"]]["file"]
         deps=subprocess.check_output(["dpkg-deb","--field",str(corefile),"Depends"],text=True)
-        debian_packages=recipe_dependencies(deps,args.release_set)
+        hardware_bytes=(installation/"debian/hardware-packages.json").read_bytes()
+        provenance["linux-elevhub/installation/debian/hardware-packages.json"]=hashlib.sha256(hardware_bytes).hexdigest()
+        hardware=strict_json(hardware_bytes)
+        debian_packages=recipe_dependencies(deps,args.release_set,hardware)
         verify_recipe(debian_packages,args.repo,gate,args.evidence_dir)
         cfg=root/"preseed.cfg";cfg.write_text(preseed(source_path("linux-elevhub/testmiljoe/vm/preseed-usb.skabelon.cfg",source),payload_sha,debian_packages))
         copy(cfg,args.evidence_dir/"preseed.cfg")
@@ -248,6 +257,7 @@ def build(args):
         (args.evidence_dir/"boot-records.txt").write_text(boot)
         os.replace(partial,args.output)
         receipt={"schema":2 if args.release_set=='base' else 1,"output":args.output.name,"sha256":sha(args.output),"bytes":args.output.stat().st_size,"base_iso_sha256":BASE_SHA,"release_gate_sha256":args.release_receipt_sha256,"payload_sha256":payload_sha,"packages":packages,"extra_debian_dependencies":list(EXTRA_DEBIAN),"disk_guard_sha256":{name:sha(extra/name) for name in ("partman-disk-guard.sh","select-install-disk.sh","disk-selection.templates")},"shell_line_endings":"LF","mirror_required":True,"school_credentials":False,"boot_tested":False,"installed":False,"public_inputs":provenance}
+        receipt["extra_debian_dependencies"].extend(hardware_packages(hardware))
         if args.release_set=='base':receipt['release_set']='base'
         (args.evidence_dir/"iso-build.json").write_text(json.dumps(receipt,indent=2)+"\n")
         print(json.dumps({k:receipt[k] for k in ("output","sha256","bytes","mirror_required","boot_tested","installed")}))

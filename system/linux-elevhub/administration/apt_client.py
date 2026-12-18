@@ -6,6 +6,7 @@ journal/outbox survives restarts and updater replacement; no session idle gate.
 """
 from __future__ import annotations
 import argparse
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -13,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import ssl
 import subprocess
@@ -110,6 +112,32 @@ def apt_options(origin,ca,source=Path("/etc/apt/sources.list.d/makervaerkstedet.
         "-o","Acquire::https::"+host+"::Verify-Peer=true","-o","Acquire::https::"+host+"::Verify-Host=true",
         "-o","Acquire::https::"+host+"::CAInfo="+str(ca),"-o","Acquire::https::"+host+"::AllowRedirect=false"]
 
+@contextmanager
+def inhibit_sleep(env):
+    """Keep APT independent of logind so a failed inhibitor never retries dpkg."""
+    holder=None
+    try:
+        try:
+            holder=subprocess.Popen([
+                "/usr/bin/systemd-inhibit","--what=sleep","--mode=block","--no-ask-password",
+                "--who=Makerværkstedet","--why=Ændrer pakker på elevcomputeren","/usr/bin/cat"],
+                env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0)
+            # cat echoes only after logind grants the lock. EOF means no lock.
+            # Closing the input on exit (including a crash) releases the holder.
+            holder.stdin.write(b"1")
+            ready=select.poll()
+            ready.register(holder.stdout,select.POLLIN)
+            ready.poll(2000)
+        except OSError:
+            pass
+        yield
+    finally:
+        if holder is not None:
+            try:holder.communicate(timeout=1)
+            except subprocess.TimeoutExpired:
+                holder.kill()
+                holder.communicate()
+
 class Commands:
     """Fixed argv only; installers are never invoked by tests using this adapter."""
     def __init__(self,options=None,*,app_root=Path('/usr/share/makervaerkstedet/apps'),archives_root=Path('/var/cache/apt/archives')):
@@ -120,8 +148,10 @@ class Commands:
         if system_dependencies:
             options=[value for i,value in enumerate(options) if not (value.startswith("Dir::Etc::") or (value=="-o" and i+1<len(options) and options[i+1].startswith("Dir::Etc::")))]
         return [*APT,*options]
-    def call(self,args,*,cwd=None,timeout=None):
-        result=subprocess.run(args,cwd=cwd,env={"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LC_ALL":"C","DEBIAN_FRONTEND":"noninteractive","HOME":"/root"},stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False,timeout=timeout)
+    def call(self,args,*,cwd=None,timeout=None,package_change=False):
+        env={"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LC_ALL":"C","DEBIAN_FRONTEND":"noninteractive","HOME":"/root"}
+        with inhibit_sleep(env) if package_change else nullcontext():
+            result=subprocess.run(args,cwd=cwd,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False,timeout=timeout)
         if result.returncode!=0:
             message=result.stderr.decode("utf-8",errors="replace")
             if "dpkg was interrupted" in message or "dpkg --configure -a" in message:
@@ -169,7 +199,7 @@ class Commands:
         args=[*self.apt(),'--yes','-o','APT::Get::AutomaticRemove=false']
         simulated=self.call([*args,'--simulate','remove',app['package']])
         removal_plan(simulated,app)
-        self.call([*args,'remove',app['package']])
+        self.call([*args,'remove',app['package']],package_change=True)
     def app_matches(self,descriptor):
         from app_catalog import validate_app_descriptor
         app=validate_app_descriptor(descriptor)
@@ -223,7 +253,7 @@ class Commands:
               '-o','APT::Get::AutomaticRemove=false','-o','Dpkg::Options::=--force-confold']
         targets=[str(path) for path in files]
         install_plan(self.call([*args,'--simulate','install',*targets]),descriptor)
-        self.call([*args,'install',*targets])
+        self.call([*args,'install',*targets],package_change=True)
     def check_app_space(self,archives):
         volumes={}
         for archive in archives:
@@ -287,7 +317,7 @@ class Commands:
         if migration_targets is not None:
             from app_migration import install_plan
             install_plan(simulation,migration_targets)
-        self.call([*args,"install",*targets])
+        self.call([*args,"install",*targets],package_change=True)
     def activate_migration(self,core_version,descriptors):
         apps={app['id']:app for app in [*getattr(self,'migration_survivors',[]),*descriptors]}
         self.activate(core_version,apps=[{**app,'port':urlsplit(app['start']).port} for app in apps.values()])

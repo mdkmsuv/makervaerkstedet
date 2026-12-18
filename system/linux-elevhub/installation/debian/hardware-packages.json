@@ -1,0 +1,19 @@
+{
+  "main": [
+    "alsa-topology-conf",
+    "alsa-ucm-conf",
+    "alsa-utils",
+    "dbus-user-session",
+    "pipewire",
+    "pipewire-alsa",
+    "pipewire-pulse",
+    "rtkit",
+    "wireplumber"
+  ],
+  "non-free-firmware": [
+    "firmware-amd-graphics",
+    "firmware-intel-graphics",
+    "firmware-intel-sound",
+    "firmware-sof-signed"
+  ]
+}

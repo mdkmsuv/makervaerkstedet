@@ -32,6 +32,9 @@ python3 /usr/local/lib/elevhub/proxy_policy.py --policy /etc/chromium/policies/m
 xset s off -dpms s noblank
 {% if kiosk_skaerm_output | default('') and kiosk_skaerm_mode | default('') %}
 xrandr --output {{ kiosk_skaerm_output | quote }} --mode {{ kiosk_skaerm_mode | quote }} || true
+{% else %}
+# Følg skærmstik og genoptagelse uden at forsinke elevens lokale opstart.
+python3 /usr/local/lib/elevhub/display_outputs.py &
 {% endif %}
 # Console-switch/grab-break server actions must not bypass a classroom pause.
 setxkbmap {{ kiosk_tastatur }} -option srvrkeys:none

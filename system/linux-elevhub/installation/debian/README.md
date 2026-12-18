@@ -1,8 +1,8 @@
 # Generic Debian student installer
 
-`build_iso.py` builds a public Debian13.7 netinstall image with the four exact
-packages accepted by `packaging/build_release.py`. Required inputs are a verified
-base ISO, the signed flat project repository, the four-package simulation receipt
+`build_iso.py` builds a public Debian 13.7 netinstall image. By default it
+uses the three base packages. The explicit legacy option accepts four packages.
+Required inputs are a verified base ISO, the signed flat project repository, its simulation receipt
 and its SHA256. The builder uses existing Python3, xorriso, cpio, gzip, OpenSSL,
 dpkg/apt and the existing BIOS/UEFI ISO builder plus disk-selection guard. It
 installs no tools, packages or services on the build machine. Native APT checks
@@ -18,6 +18,31 @@ ca-certificates. SSH starts after school enrollment. The school server can log
 in as `elevhub` using its enrolled Ed25519 key from its configured address.
 The installer also configures the console and keyboard. The recipe dependency gate simulates the program packages
 and these OS packages together before image construction.
+
+## Audio, displays and USB peripherals
+
+[`hardware-packages.json`](hardware-packages.json) lists the Debian 13 packages
+shared with managed installations. The installer and the isolated APT check
+use [`main` and `non-free-firmware`](https://www.debian.org/releases/trixie/amd64/apbs04.en.html#preseed-apt).
+Debian supplies the signed Intel SOF firmware, Intel SST firmware and Intel
+and AMD graphics firmware under their own package licences. The project
+does not copy these binaries into its own packages.
+
+The local login starts the user's PipeWire and WirePlumber services. The
+ALSA profiles describe microphones, speakers, headphone jacks and HDMI
+outputs. USB audio, UVC webcams and USB keyboards and mice use the standard
+Debian kernel drivers, with Xorg libinput for pointing devices and keyboards.
+The installed system can use those devices without a network connection.
+Browser permissions for recording remain separate. Bluetooth stays optional.
+
+For a physical check after reboot, run `wpctl status`, `aplay -l` and
+`arecord -l` in the pupil session. Check playback and microphone input with
+the built-in devices, then connect and remove a USB headset and an HDMI
+display with speakers. Check the camera with permission in the intended
+workshop, and test a USB keyboard and mouse. Repeat with the network offline.
+An APT simulation only verifies that package dependencies can be resolved.
+
+## Installation and first boot
 
 The existing disk guard selects one eligible internal disk, excludes installation
 USB/ambiguous targets and requires explicit confirmation of disk erasure. The

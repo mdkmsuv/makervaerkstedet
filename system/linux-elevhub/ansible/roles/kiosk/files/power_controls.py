@@ -2,6 +2,7 @@
 import queue
 import subprocess
 import threading
+from screen_geometry import screen_size, watch_screen
 from update_status import STATUS_PATH, blocks_power, current_boot_id, message, read_status
 
 
@@ -26,6 +27,7 @@ class PowerControls:
         self.dialog = None
         self.pending = False
         self.results = queue.Queue()
+        watch_screen(root, self._screen_changed)
         self.frame = tk.Frame(parent, bg='white')
         # Pack before optional USB/battery information, so these stay visible.
         self.frame.pack(side='right', padx=(6, 10), fill='y', pady=8)
@@ -45,10 +47,13 @@ class PowerControls:
     def ask(self, action):
         if action not in ACTIONS or self.paused() or self.pending:
             return
+        trigger = self.buttons[tuple(ACTIONS).index(action)]
         if self.dialog is not None:
-            self.dialog.lift()
-            return
-        self.trigger = self.buttons[tuple(ACTIONS).index(action)]
+            if self.trigger is trigger and self.dialog.grab_current() is self.dialog:
+                self.dialog.lift()
+                return
+            self.cancel(restore_focus=False)
+        self.trigger = trigger
         status = read_status(STATUS_PATH, boot_id=current_boot_id())
         if blocks_power(status):
             self._show_blocked(message(status))
@@ -83,23 +88,15 @@ class PowerControls:
                                       relief='flat', padx=18, pady=10)
         self.cancel_button.pack(side='left')
         self.confirm_button = tk.Button(choices, text='Ja, ' + label.lower(),
-                                       command=lambda: self.confirm(action),
+                                       command=lambda: self._confirm_dialog(dialog, action),
                                        font=('Metrophobic', 13), bg=self.accent, fg=contrast_ink(self.accent),
                                        activebackground=self.accent_dark, activeforeground=contrast_ink(self.accent_dark),
                                        relief='flat', padx=18, pady=10)
         self.confirm_button.pack(side='right')
-        dialog.update_idletasks()
-        x = max(0, (dialog.winfo_screenwidth() - dialog.winfo_reqwidth()) // 2)
-        y = max(60, (dialog.winfo_screenheight() - dialog.winfo_reqheight()) // 2)
-        dialog.geometry(f'+{x}+{y}')
-        dialog.grab_set()
-        self.cancel_button.focus_set()
+        self._present(dialog)
 
     def _show_blocked(self, text):
         tk = self.tk
-        if self.dialog is not None:
-            self.dialog.lift()
-            return
         dialog = self.dialog = tk.Toplevel(self.root)
         dialog.title('Opdatering i gang')
         dialog.configure(bg='white')
@@ -119,12 +116,29 @@ class PowerControls:
                                        font=('Metrophobic', 13), bg='#eaeaea', fg='#333333',
                                        relief='flat', padx=18, pady=10)
         self.cancel_button.pack(anchor='e')
+        self._present(dialog)
+
+    def _present(self, dialog):
         dialog.update_idletasks()
-        x = max(0, (dialog.winfo_screenwidth() - dialog.winfo_reqwidth()) // 2)
-        y = max(60, (dialog.winfo_screenheight() - dialog.winfo_reqheight()) // 2)
+        width, height = screen_size(self.root)
+        x = max(0, (width - dialog.winfo_reqwidth()) // 2)
+        y = max(60, (height - dialog.winfo_reqheight()) // 2)
         dialog.geometry(f'+{x}+{y}')
         dialog.grab_set()
         self.cancel_button.focus_set()
+
+    def _screen_changed(self, _width, _height):
+        # A transient hidden behind an editor can still hold Tk's grab.
+        # cancel() leaves an already confirmed operation alone.
+        self.cancel(restore_focus=False)
+
+    def _confirm_dialog(self, dialog, action):
+        if self.dialog is not dialog:
+            return
+        if dialog.grab_current() is not dialog:
+            self.cancel(restore_focus=False)
+            return
+        self.confirm(action)
 
     def message_colour(self):
         from toolbar_style import contrast_ink
@@ -148,7 +162,7 @@ class PowerControls:
         if self.pending or self.dialog is None:
             return
         if self.paused():
-            self.cancel()
+            self.cancel(restore_focus=False)
             return
         status = read_status(STATUS_PATH, boot_id=current_boot_id())
         if blocks_power(status):
@@ -206,3 +220,7 @@ class PowerControls:
             self.confirm_button.configure(state='normal')
             for button in self.buttons:
                 button.configure(state='normal')
+            if self.paused():
+                self.cancel(restore_focus=False)
+            else:
+                self._present(self.dialog)

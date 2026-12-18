@@ -28,6 +28,7 @@ class ComponentContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for name in (*FILES, 'app/__init__.py', 'app/simple_release.py',
+                         'linux-elevhub/installation/debian/hardware_packages.py',
                          'app/app_catalog.py', 'app/app_packages.py',
                          'apps/3dprint/validate_build.py', 'repository.py', 'REPOSITORY-LAYOUT.json'):
                 target = root / source_path(name, ROOT).relative_to(ROOT)
